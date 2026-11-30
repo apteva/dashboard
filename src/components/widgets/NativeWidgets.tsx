@@ -1,4 +1,5 @@
 import { QuickActionsWidget } from "./QuickActionsWidget";
+import { agentCountLabel, agentDirectoryDetail, orderAgentDirectory } from "./agentDirectory";
 import type { WorkspaceSystem } from "./useWorkspaceSystem";
 import { HelperWidget } from "./HelperWidget";
 import { AppIcon } from "@apteva/ui-kit";
@@ -267,7 +268,7 @@ function NativeWidgetCard({
 }: {
   title: string;
   subtitle: string;
-  count?: number;
+  count?: number | string;
   href: string;
   children: ReactNode;
 }) {
@@ -288,16 +289,17 @@ function NativeWidgetCard({
   );
 }
 
-function NativeAgentsWidget({ agents, projectNames, widgetActions, settings }: NativeWidgetContext & { settings?: Record<string, unknown> }) {
-  const rows = agents.slice(0, settingRows(settings));
-  return <NativeWidgetCard title="Agents" subtitle="Your agents and their current state." count={agents.length} href="/agents">
-    {rows.length === 0 ? <EmptyResource text="No agents in this scope yet." /> : <ul className="divide-y divide-border">{rows.map((agent) => (
+function NativeAgentsWidget({ agents, statuses, projectNames, widgetActions, settings }: NativeWidgetContext & { settings?: Record<string, unknown> }) {
+  // Active agents first: with many agents only the start of the list shows.
+  const rows = orderAgentDirectory(agents, statuses).slice(0, settingRows(settings));
+  return <NativeWidgetCard title="Agents" subtitle="Your agents, most recently active first." count={agentCountLabel(agents)} href="/agents">
+    {rows.length === 0 ? <EmptyResource text="No agents in this scope yet." /> : <ul className="divide-y divide-border">{rows.map((row) => { const agent = row.agent; return (
       <li key={agent.id}><button type="button" onClick={() => widgetActions.select({ type: "agent", id: agent.id, label: agent.name, projectId: agent.project_id })} className="flex w-full text-left min-h-[56px] items-center gap-3 px-4 py-2 transition-colors hover:bg-bg-hover">
         <AgentMark icon={agent.icon} name={agent.name} size="sm" />
-        <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-text">{agent.name}</span><span className="block truncate text-[10px] text-text-dim">{projectNames.get(agent.project_id || "") || agent.status || "Ready"}</span></span>
+        <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-text">{agent.name}</span><span className="block truncate text-[10px] text-text-dim">{agentDirectoryDetail(row, projectNames.get(agent.project_id || ""))}</span></span>
         <StatusPill status={agent.status} />
       </button></li>
-    ))}</ul>}
+    ); })}</ul>}
   </NativeWidgetCard>;
 }
 
