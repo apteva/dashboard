@@ -6,8 +6,8 @@ import { startAppNotifications, refreshAppNotifications, loadMoreAppNotification
 import { setUnreadTitleCount } from "../state/documentTitle";
 import { userNotifications, type UserNotification } from "../api";
 import { useAuth } from "../hooks/useAuth";
+import { relativeTime } from "./relativeTime";
 
-function relative(iso:string){const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(iso))/60000));return minutes<1?"Just now":minutes<60?`${minutes}m ago`:minutes<1440?`${Math.floor(minutes/60)}h ago`:`${Math.floor(minutes/1440)}d ago`;}
 function safeAppURL(value:string){return value.startsWith("/apps/")&&!value.includes("\\") ? value : "/settings?tab=notifications";}
 export function NotificationsTray(){
   const {user}=useAuth();const navigate=useNavigate();const {items,unreadCount,tabCount,nextBefore,markRead,remove}=useNotifications();
@@ -28,7 +28,7 @@ export function NotificationsTray(){
       <div className="overflow-y-auto flex-1">{!items.length?<p className="p-8 text-center text-sm text-text-muted">You’re all caught up.</p>:items.map(n=><article key={n.id} className={`flex items-start gap-2 px-3 py-3 border-b border-border/40 hover:bg-bg-hover ${n.unread?"":"opacity-60"}`}>
         <button onClick={()=>void acknowledge(n)} className="flex gap-3 min-w-0 flex-1 text-left cursor-pointer">
           <AppIcon src={n.icon||""} iconStyle={n.iconStyle} name={n.sourceLabel||n.source} size="sm" />
-          <span className="min-w-0 flex-1"><span className="flex justify-between gap-2 text-[11px] text-text-dim"><span className="truncate">{n.sourceLabel||n.source}</span><time className="shrink-0" dateTime={n.ts}>{relative(n.ts)}</time></span><span className="block text-sm font-medium truncate">{n.title}{n.count>1?` ×${n.count}`:""}</span>{n.preview&&<span className="block text-xs text-text-muted line-clamp-2 mt-0.5">{n.preview}</span>}</span>
+          <span className="min-w-0 flex-1"><span className="flex justify-between gap-2 text-[11px] text-text-dim"><span className="truncate">{n.sourceLabel||n.source}</span><time className="shrink-0" dateTime={n.ts}>{relativeTime(n.ts)}</time></span><span className="block text-sm font-medium truncate">{n.title}{n.count>1?` ×${n.count}`:""}</span>{n.preview&&<span className="block text-xs text-text-muted line-clamp-2 mt-0.5">{n.preview}</span>}</span>
         </button><button aria-label={`Dismiss ${n.title}`} onClick={()=>void dismiss(n).catch(e=>setError(e.message))} className="text-text-dim hover:text-text px-1">×</button>
       </article>)}</div>
       {(items.length>0||nextBefore>0)&&<footer className="flex items-center justify-between px-4 py-2 border-t border-border text-xs"><button disabled={busy} className="text-text-muted hover:text-text disabled:opacity-40" onClick={()=>void dismissAll()}>Dismiss shown</button>{nextBefore>0&&<button className="text-accent" disabled={busy} onClick={async()=>{setBusy(true);try{await loadMoreAppNotifications();}catch(e){setError(e instanceof Error?e.message:"Could not load more");}finally{setBusy(false);}}}>Older notifications</button>}</footer>}
