@@ -5238,3 +5238,81 @@ export const privateApps = {
   setCallers: (installId: number, callerInstallIds: number[]) =>
     request<PrivateInstall>("PUT", `/apps/private/${installId}/callers`, { caller_install_ids: callerInstallIds }),
 };
+
+// ─── Imports: pulling existing data in from a connected service ─────────
+//
+// An app declares what it can import (manifest provides.imports). The server
+// lists those declarations joined with the project's connections; starting
+// and following a run go to the app's own routes, the same in every app.
+
+export interface ImportSourceEntry {
+  install_id: number;
+  app: string;
+  app_display_name: string;
+  /** The connector's slug, and its display name. */
+  source: string;
+  source_name: string;
+  /** The install binding the import reads its connection from. */
+  role: string;
+  label: string;
+  description?: string;
+  /** The connection bound to the role; 0 when none is. */
+  bound_connection_id: number;
+  /** The caller's connections to this service that the project can use. */
+  connections: { id: number; name: string; project_id?: string }[];
+}
+
+export interface ImportItemNote {
+  external_id?: string;
+  title?: string;
+  reason: string;
+}
+
+export interface ImportRunStatus {
+  id: string;
+  source: string;
+  status: "running" | "succeeded" | "failed";
+  preview: boolean;
+  started_at?: string;
+  finished_at?: string;
+  total: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped: number;
+  failed: number;
+  current?: string;
+  error?: string;
+  skipped_items?: ImportItemNote[];
+  failed_items?: ImportItemNote[];
+}
+
+/** A source as the app itself reports it. */
+export interface AppImportSourceState {
+  source: string;
+  label?: string;
+  description?: string;
+  connected: boolean;
+  imported: number;
+  last_run?: ImportRunStatus;
+}
+
+const appImportPath = (app: string, path: string, projectId: string, extra = "") =>
+  `/apps/${encodeURIComponent(app)}${path}?project_id=${encodeURIComponent(projectId)}${extra}`;
+
+export const imports = {
+  /** Which installed apps can import from which connections. */
+  sources: (projectId: string, opts: { connectionId?: number; installId?: number } = {}) => {
+    const qs = new URLSearchParams({ project_id: projectId });
+    if (opts.connectionId) qs.set("connection_id", String(opts.connectionId));
+    if (opts.installId) qs.set("install_id", String(opts.installId));
+    return request<{ sources: ImportSourceEntry[] }>("GET", `/imports/sources?${qs.toString()}`).then((r) => r.sources || []);
+  },
+  /** The app's own view of its sources: connected, imported count, last run. */
+  appState: (app: string, projectId: string) =>
+    request<{ sources: AppImportSourceState[] }>("GET", appImportPath(app, "/imports", projectId)).then((r) => r.sources || []),
+  start: (app: string, projectId: string, source: string, preview: boolean) =>
+    request<ImportRunStatus>("POST", appImportPath(app, "/imports/start", projectId), { source, preview }),
+  run: (app: string, projectId: string, runId: string) =>
+    request<ImportRunStatus>("GET", appImportPath(app, "/imports/runs", projectId, `&id=${encodeURIComponent(runId)}`)),
+};
