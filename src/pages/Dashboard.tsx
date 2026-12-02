@@ -194,44 +194,64 @@ export function Dashboard({ page, pageProjectId }: {
   );
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="border-b border-border px-4 py-3 sm:px-6 sm:py-4">
-        <div className={`flex items-center justify-between gap-3 ${focused ? "flex-wrap sm:flex-nowrap" : "flex-wrap"}`}>
+      <header className="border-b border-border px-4 py-2.5 sm:px-6 sm:py-4">
+        {/* Phones get one row: the title and compact actions. The project
+            name is already in the app bar there, and the description and
+            button labels come back from the sm breakpoint up. */}
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-text">{page?.title || "Home"}</h1>
-                <span className="rounded border border-border bg-bg-subtle px-2 py-0.5 text-[10px] font-semibold text-text-muted">
-                  {allProjects ? "All projects" : selectedProject?.name || "Current project"}
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="truncate text-lg font-bold text-text">{page?.title || "Home"}</h1>
+              <span className="hidden shrink-0 whitespace-nowrap rounded border border-border bg-bg-subtle px-2 py-0.5 text-[10px] font-semibold text-text-muted sm:inline">
+                {allProjects ? "All projects" : selectedProject?.name || "Current project"}
+              </span>
               {errorCount > 0 && (
-                <span className="rounded border border-red/30 bg-red/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red">
-                  {errorCount} error{errorCount === 1 ? "" : "s"}
+                <span
+                  aria-label={`${errorCount} error${errorCount === 1 ? "" : "s"}`}
+                  className="shrink-0 whitespace-nowrap rounded border border-red/30 bg-red/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red"
+                >
+                  {errorCount}<span className="hidden sm:inline"> error{errorCount === 1 ? "" : "s"}</span>
                 </span>
               )}
             </div>
-            <p className="mt-1 text-xs text-text-dim">
+            <p className="mt-1 hidden text-xs text-text-dim sm:block">
               {page ? page.description || "Your workspace widgets." : "What needs attention and what your agents are doing now."}
             </p>
           </div>
-          <div className="flex max-w-full flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               data-tour="add-widget"
               onClick={openWidgetGallery}
-              className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-text-muted hover:border-accent hover:text-text"
+              aria-label="Add widget"
+              title="Add widget"
+              className="inline-flex h-9 min-w-9 items-center justify-center rounded-md border border-border px-0 text-xs font-semibold text-text-muted hover:border-accent hover:text-text sm:px-3"
             >
-              Add widget
+              <svg className="sm:hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <path d="M17.5 14.5v6M14.5 17.5h6" />
+              </svg>
+              <span className="hidden sm:inline">Add widget</span>
             </button>
             <button
               type="button"
               onClick={() => handleEditingChange(!editingLayout)}
               aria-pressed={editingLayout}
-              className={`rounded-md border px-3 py-2 text-xs font-semibold ${editingLayout ? "border-accent bg-accent/10 text-accent" : "border-border text-text-muted hover:border-accent hover:text-text"}`}
+              aria-label={editingLayout ? "Done" : page ? "Edit page" : "Edit layout"}
+              title={editingLayout ? "Done" : page ? "Edit page" : "Edit layout"}
+              className={`inline-flex h-9 min-w-9 items-center justify-center rounded-md border text-xs font-semibold sm:px-3 ${editingLayout ? "border-accent bg-accent/10 px-3 text-accent" : "border-border px-0 text-text-muted hover:border-accent hover:text-text"}`}
             >
-              {editingLayout ? "Done" : page ? "Edit page" : "Edit layout"}
+              {editingLayout ? "Done" : <>
+                <svg className="sm:hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+                <span className="hidden sm:inline">{page ? "Edit page" : "Edit layout"}</span>
+              </>}
             </button>
-            {!page && <NewAgentButton />}
+            {!page && <NewAgentButton className="h-9 !py-0 text-xs sm:h-auto sm:!py-2 sm:text-sm" />}
           </div>
         </div>
       </header>
