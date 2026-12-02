@@ -15,7 +15,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppIcon } from "@apteva/ui-kit";
 import type { AppImports, AppRow, AppSurfaces, AppUIComponent, ConnectionInfo, MarketplaceEntry } from "../../api";
-import { apps, integrations } from "../../api";
+import { apps, imports as importsAPI, integrations } from "../../api";
+import { ImportOffers } from "../imports/ImportOffers";
 import { useProjects } from "../../hooks/useProjects";
 import { AppSurfaceBadges } from "./AppSurfaceBadges";
 import { ChatComponentMount, type InstalledAppRow } from "./chatComponents";
@@ -412,7 +413,20 @@ function TabbedBody({ view, onAgentDefaultChanged, onExitGuard, initialTab }: { 
     (s?.mcp_tool_names && s.mcp_tool_names.length > 0) ||
     (s?.http_routes && s.http_routes.length > 0) ||
     (view.components && view.components.length > 0);
-  const showImports = !!view.imports?.sources?.length;
+  // Two kinds of import share the tab: what the app declares it can pull
+  // in from a connection (provides.imports), and Tables' older recipes.
+  const [importOffers, setImportOffers] = useState(0);
+  const importProject = view.projectId || currentProject?.id || "";
+  useEffect(() => {
+    let cancelled = false;
+    setImportOffers(0);
+    if (view.installId === undefined || !importProject) return;
+    importsAPI.sources(importProject, { installId: view.installId })
+      .then((list) => { if (!cancelled) setImportOffers(list.length); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [view.installId, importProject]);
+  const showImports = !!view.imports?.sources?.length || importOffers > 0;
   const tabs: { key: TabKey; label: string; visible: boolean }[] = [
     { key: "overview", label: "Overview", visible: true },
     { key: "deployment", label: "Deployment", visible: view.installId !== undefined && view.installId > 0 },
@@ -456,7 +470,18 @@ function TabbedBody({ view, onAgentDefaultChanged, onExitGuard, initialTab }: { 
           <div className="space-y-4"><Link className="inline-flex text-sm text-accent hover:underline" to={`/settings?tab=notifications&install_id=${view.installId}&project_id=${encodeURIComponent(view.projectId || currentProject?.id || "")}`}>Notification preferences →</Link><SettingsSection installId={view.installId} /></div>
         )}
         {active === "imports" && view.installId !== undefined && (
-          <ImportsSection installId={view.installId} imports={view.imports} />
+          <div className="space-y-7">
+            {importOffers > 0 && importProject && (
+              <section className="space-y-3">
+                <div>
+                  <h3 className="mb-1.5 text-base font-semibold text-text">Import from a connected service</h3>
+                  <p className="text-sm leading-relaxed text-text-dim">Bring in what you already have elsewhere. Importing again later brings in only what is new or changed.</p>
+                </div>
+                <ImportOffers projectId={importProject} installId={view.installId} showApp={false} />
+              </section>
+            )}
+            <ImportsSection installId={view.installId} imports={view.imports} />
+          </div>
         )}
         {active === "tools" && <ToolsTab view={view} />}
       </div>

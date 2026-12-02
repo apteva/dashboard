@@ -44,6 +44,7 @@ import {
 import { SuiteConnect } from "../components/SuiteConnect";
 import { CredentialValueInput } from "../components/integrations/CredentialFields";
 import { IntegrationExplorerPanel } from "../components/integrations/IntegrationExplorerPanel";
+import { ImportOffers } from "../components/imports/ImportOffers";
 import { URLPropertiesPanel } from "../components/integrations/URLPropertiesPanel";
 import { useNavigate } from "react-router-dom";
 import { useProjects } from "../hooks/useProjects";
@@ -124,6 +125,10 @@ export function Integrations() {
   const [helperIntegration, setHelperIntegration] = useState<"loading" | "inactive" | "stopped" | "attached" | "unavailable">("loading");
   const [builtInIntegration, setBuiltInIntegration] = useState<BuiltInIntegration | null>(null);
   const [detailsFor, setDetailsFor] = useState<ConnectionInfo | null>(null);
+  // The connection that was just made: apps that can import from it are
+  // offered right away, above the list.
+  const [justConnected, setJustConnected] = useState<{ id: number; name: string } | null>(null);
+  const [justConnectedOffers, setJustConnectedOffers] = useState(0);
 
   const [catalogOpen, setCatalogOpen] = useState(false);
   const catalogRequest = useRef(0);
@@ -304,6 +309,8 @@ export function Integrations() {
         pollConnection(r.connection.id, autoMCP);
       } else {
         loadConnections();
+        const made = result as unknown as ConnectionInfo;
+        if (made?.id) setJustConnected({ id: made.id, name: made.app_name || made.name });
         // Non-OAuth path: response IS the connection (ConnectionInfo).
         // Open the tool picker immediately so the user can create the
         // first MCP for this integration — but only if the operator
@@ -364,6 +371,7 @@ export function Integrations() {
         const c = await integrations.get(id);
         if (c.status === "active") {
           loadConnections();
+          setJustConnected({ id: c.id, name: c.app_name || c.name });
           // Connection finished OAuth — open the tool picker so the user
           // can pick which tools to expose as the first MCP for this
           // integration. Skip when the operator unchecked "expose to
@@ -861,6 +869,18 @@ export function Integrations() {
               which connections are scoped to the current project vs.
               visible across every project. Both sections render the
               same row component; only the heading differs. */}
+          {tab === "local" && justConnected && currentProject?.id && (
+            <section className={justConnectedOffers > 0 ? "rounded-lg border border-accent/40 bg-accent/5 p-4" : "hidden"}>
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-text">{justConnected.name} connected</h2>
+                  <p className="mt-0.5 text-xs text-text-muted">Bring in what you already have there.</p>
+                </div>
+                <button type="button" onClick={() => setJustConnected(null)} className="touch-target shrink-0 text-xs text-text-muted hover:text-text">Dismiss</button>
+              </div>
+              <ImportOffers key={justConnected.id} projectId={currentProject.id} connectionId={justConnected.id} onLoaded={setJustConnectedOffers} />
+            </section>
+          )}
           {tab === "local" && connections && connections.length > 0 && (
             <section>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -1163,6 +1183,12 @@ export function Integrations() {
             <div className="mt-5">
               <URLPropertiesPanel connections={[detailsFor]} />
             </div>
+
+            {detailsFor.status === "active" && currentProject?.id && (
+              <div className="mt-5">
+                <ImportOffers key={detailsFor.id} projectId={currentProject.id} connectionId={detailsFor.id} heading="Apps that can import from this" />
+              </div>
+            )}
 
             <div className="mt-5 grid grid-cols-2 gap-2 border-t border-border pt-4">
               <button
