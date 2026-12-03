@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppIcon } from "@apteva/ui-kit";
-import { apps, privateApps, type AppPreflight, type AppRow, type MarketplaceEntry, type PrivateInstall } from "../../api";
+import { apps, auth, privateApps, type AppPreflight, type AppRow, type MarketplaceEntry, type PrivateInstall } from "../../api";
+import { privateCallerSummary, privateTargetOptions, usableCallerKeys } from "./privateAppsAccess";
 import { Modal } from "../../components/Modal";
 import { GuidedAppSetup } from "../../components/apps/GuidedAppSetup";
 import { AppDeploymentPanel } from "../../components/apps/AppDeploymentPanel";
 import { useProjects } from "../../hooks/useProjects";
 
 // Private installations are ordinary installs of an app that serve only the
-// apps an administrator allows. They never appear in projects, agent tools or
-// the Helper, so this screen is where they are installed and managed.
+// apps and API keys an administrator allows. They never appear in projects,
+// agent tools or the Helper, so this screen is where they are installed and
+// managed: who may call each one, and which of the project's apps it may call.
 
 type Dialog =
   | { kind: "install" }
   | { kind: "callers"; app: PrivateInstall }
+  | { kind: "targets"; app: PrivateInstall }
   | { kind: "configure"; app: PrivateInstall }
   | { kind: "details"; app: PrivateInstall }
   | null;
@@ -88,7 +91,7 @@ export function PrivateAppsSettings() {
     </div>
 
     <div className="rounded-lg border border-border bg-bg-card p-4 text-sm text-text-muted">
-      Allowed apps call a private installation by its installation ID, for example <code className="text-text">install_id</code> in a Functions call. A private installation can only call other private installations that allow it.
+      Allowed apps and API keys reach a private installation by its installation ID, for example <code className="text-text">install_id</code> in a Functions call; its name never finds it. A private installation can call other private installations that allow it, and the ordinary apps you list under "Can call". Whatever it writes into an ordinary app is as visible there as anything else in that app.
     </div>
 
     {error && <p role="alert" className="text-sm text-error">{error}</p>}
@@ -110,12 +113,16 @@ export function PrivateAppsSettings() {
             </p>
             {(app.error_message || app.status_message) && <p className="mt-1 break-words text-xs text-text-muted">{app.error_message || app.status_message}</p>}
             <p className="mt-2 text-xs text-text-muted">
-              {app.callers.length ? <>Allowed: {app.callers.map(c => <span key={c.install_id} className="mr-1 inline-block rounded border border-border px-1.5 py-0.5 text-text">{c.app}{c.installation_name ? ` · ${c.installation_name}` : ""} (ID {c.install_id})</span>)}</> : "No apps allowed yet. Nothing can call it."}
+              {privateCallerSummary(app).length ? <>Allowed: {privateCallerSummary(app).map(c => <span key={c.key} className={`mr-1 inline-block rounded border border-border px-1.5 py-0.5 ${c.stale ? "text-text-muted line-through" : "text-text"}`}>{c.label}</span>)}</> : "No app or API key is allowed to call it yet."}
+            </p>
+            <p className="mt-1 text-xs text-text-muted">
+              {app.targets?.length ? <>Can call: {app.targets.map(t => <span key={t.install_id} className="mr-1 inline-block rounded border border-border px-1.5 py-0.5 text-text">{t.app}{t.installation_name ? ` · ${t.installation_name}` : ""}{t.source === "binding" ? " (setup)" : ""}</span>)}</> : "It cannot call any ordinary app."}
             </p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={button} disabled={busy === app.install_id} onClick={() => setDialog({ kind: "callers", app })}>Allowed apps</button>
+          <button type="button" className={button} disabled={busy === app.install_id} onClick={() => setDialog({ kind: "callers", app })}>Allowed callers</button>
+          <button type="button" className={button} disabled={busy === app.install_id} onClick={() => setDialog({ kind: "targets", app })}>Can call</button>
           <button type="button" className={button} disabled={busy === app.install_id} onClick={() => setDialog({ kind: "configure", app })}>Configure</button>
           <button type="button" className={button} disabled={busy === app.install_id} onClick={() => setDialog({ kind: "details", app })}>Status</button>
           <button type="button" className={button} disabled={busy === app.install_id} onClick={() => void upgrade(app)}>Update</button>
@@ -126,7 +133,8 @@ export function PrivateAppsSettings() {
     </ul>}
 
     {dialog?.kind === "install" && <InstallDialog projects={projects} onInstalled={() => void load()} onClose={() => { setDialog(null); void load(); }} />}
-    {dialog?.kind === "callers" && <CallersDialog app={dialog.app} privateInstalls={list || []} projectName={projectName} onSaved={() => { setNotice(`Allowed apps saved for ${label(dialog.app)}.`); void load(); }} onClose={() => setDialog(null)} />}
+    {dialog?.kind === "callers" && <CallersDialog app={dialog.app} privateInstalls={list || []} projectName={projectName} onSaved={() => { setNotice(`Allowed callers saved for ${label(dialog.app)}.`); void load(); }} onClose={() => setDialog(null)} />}
+    {dialog?.kind === "targets" && <TargetsDialog app={dialog.app} projectName={projectName} onSaved={() => { setNotice(`Apps ${label(dialog.app)} can call saved.`); void load(); }} onClose={() => setDialog(null)} />}
     {dialog?.kind === "configure" && <Modal open onClose={() => { setDialog(null); void load(); }} width="max-w-3xl" ariaLabel="Configure private app">
       <DialogHeader title={`Configure ${label(dialog.app)}`} onClose={() => { setDialog(null); void load(); }} />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5"><GuidedAppSetup privateInstall installId={dialog.app.install_id} projectId={dialog.app.project_id} onDone={() => { setDialog(null); void load(); }} /></div>
@@ -229,12 +237,31 @@ function InstallDialog({ projects, onInstalled, onClose }: { projects: { id: str
 function CallersDialog({ app, privateInstalls, projectName, onSaved, onClose }: { app: PrivateInstall; privateInstalls: PrivateInstall[]; projectName: (id: string) => string; onSaved: () => void; onClose: () => void }) {
   const [installs, setInstalls] = useState<AppRow[] | null>(null);
   const [selected, setSelected] = useState<number[]>(app.callers.map(c => c.install_id));
+  // API keys: an outside service that runs this installation holds a key,
+  // not an app install.
+  const [myKeys, setMyKeys] = useState<Awaited<ReturnType<typeof auth.listKeys>>>([]);
+  const [selectedKeys, setSelectedKeys] = useState<number[]>((app.caller_api_keys || []).map(k => k.id));
+  const [keyId, setKeyId] = useState("");
+  const keysSupported = app.caller_api_keys !== undefined;
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     apps.list().then(setInstalls).catch(e => setError(message(e, "Could not load installed apps")));
+    auth.listKeys().then(setMyKeys).catch(() => {});
   }, []);
+  const keyOptions = useMemo(() => {
+    const out = usableCallerKeys(myKeys).map(k => ({ id: k.id, name: k.name, detail: `${k.key_prefix}… · yours` }));
+    const known = new Set(out.map(o => o.id));
+    for (const k of app.caller_api_keys || []) if (!known.has(k.id)) out.push({ id: k.id, name: k.name || `Key ${k.id}`, detail: k.state === "active" ? `${k.prefix || ""}… · another user's` : k.state });
+    for (const id of selectedKeys) if (!known.has(id) && !out.some(o => o.id === id)) out.push({ id, name: `Key ${id}`, detail: "added by ID" });
+    return out;
+  }, [myKeys, app, selectedKeys]);
+  const addKeyById = () => {
+    const id = Number(keyId);
+    if (Number.isInteger(id) && id > 0) setSelectedKeys(old => old.includes(id) ? old : [...old, id]);
+    setKeyId("");
+  };
   type Option = { id: number; name: string; detail: string; private?: boolean };
   const options = useMemo<Option[]>(() => {
     const out: Option[] = (installs || []).map(i => ({ id: i.install_id, name: i.display_name || i.name, detail: `${i.installation_name ? `${i.installation_name} · ` : ""}${projectName(i.project_id)}` }));
@@ -246,20 +273,78 @@ function CallersDialog({ app, privateInstalls, projectName, onSaved, onClose }: 
   }, [installs, privateInstalls, app, filter, projectName]);
   const save = async () => {
     setBusy(true); setError("");
-    try { await privateApps.setCallers(app.install_id, selected); onSaved(); onClose(); }
-    catch (e) { setError(message(e, "Could not save allowed apps")); }
+    try { await privateApps.setCallers(app.install_id, { installIds: selected, ...(keysSupported ? { apiKeyIds: selectedKeys } : {}) }); onSaved(); onClose(); }
+    catch (e) { setError(message(e, "Could not save allowed callers")); }
     finally { setBusy(false); }
   };
-  return <Modal open onClose={() => { if (!busy) onClose(); }} width="max-w-xl" ariaLabel="Allowed apps">
-    <DialogHeader title={`Apps allowed to call ${app.display_name}`} onClose={() => { if (!busy) onClose(); }} />
+  return <Modal open onClose={() => { if (!busy) onClose(); }} width="max-w-xl" ariaLabel="Allowed callers">
+    <DialogHeader title={`Allowed to call ${app.display_name}`} onClose={() => { if (!busy) onClose(); }} />
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
-      <p className="text-sm text-text-muted">Only these installations can call installation {app.install_id}. They reach it by its ID; looking it up by app name never finds it.</p>
+      <p className="text-sm text-text-muted">Only these can call installation {app.install_id}. They reach it by its ID; looking it up by app name never finds it.</p>
+      <h4 className="text-sm font-semibold text-text">Apps</h4>
       <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filter installed apps" aria-label="Filter installed apps" className={input} />
       {installs === null && !error ? <p className="text-sm text-text-muted">Loading…</p> : <ul className="space-y-1">
         {options.map(o => <li key={o.id}><label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-3 py-2 hover:border-accent">
           <input type="checkbox" className="size-4 accent-accent" checked={selected.includes(o.id)} onChange={e => setSelected(old => e.target.checked ? [...old, o.id] : old.filter(id => id !== o.id))} />
           <span className="min-w-0"><span className="block text-sm text-text">{o.name} <span className="text-text-muted">· ID {o.id}</span></span><span className="block truncate text-xs text-text-muted">{o.detail}</span></span>
         </label></li>)}
+      </ul>}
+      {keysSupported && <>
+        <h4 className="pt-2 text-sm font-semibold text-text">API keys</h4>
+        <p className="text-sm text-text-muted">For a service outside Apteva that runs this installation. A listed key can use everything the installation offers, so list only keys made for that service. Read-only keys cannot be listed.</p>
+        <ul className="space-y-1">
+          {keyOptions.map(o => <li key={o.id}><label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border px-3 py-2 hover:border-accent">
+            <input type="checkbox" className="size-4 accent-accent" checked={selectedKeys.includes(o.id)} onChange={e => setSelectedKeys(old => e.target.checked ? [...old, o.id] : old.filter(id => id !== o.id))} />
+            <span className="min-w-0"><span className="block text-sm text-text">{o.name} <span className="text-text-muted">· ID {o.id}</span></span><span className="block truncate text-xs text-text-muted">{o.detail}</span></span>
+          </label></li>)}
+          {keyOptions.length === 0 && <li className="text-sm text-text-muted">You have no read-write API key. Create one in Settings, or add another user's key by its ID.</li>}
+        </ul>
+        <div className="flex items-end gap-2">
+          <label className="block flex-1 text-sm text-text-muted">Add a key by its ID
+            <input value={keyId} onChange={e => setKeyId(e.target.value)} inputMode="numeric" placeholder="Key ID" className={input} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addKeyById(); } }} />
+          </label>
+          <button type="button" className={button} disabled={!/^[1-9][0-9]*$/.test(keyId.trim())} onClick={addKeyById}>Add</button>
+        </div>
+      </>}
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" className={button} disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className={primary} disabled={busy || installs === null} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+function TargetsDialog({ app, projectName, onSaved, onClose }: { app: PrivateInstall; projectName: (id: string) => string; onSaved: () => void; onClose: () => void }) {
+  const [installs, setInstalls] = useState<AppRow[] | null>(null);
+  const [selected, setSelected] = useState<number[]>((app.targets || []).filter(t => t.source === "manual").map(t => t.install_id));
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    apps.list().then(setInstalls).catch(e => setError(message(e, "Could not load installed apps")));
+  }, []);
+  const options = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return privateTargetOptions(app, installs || [], projectName).filter(o => !q || `${o.name} ${o.detail} ${o.id}`.toLowerCase().includes(q));
+  }, [app, installs, filter, projectName]);
+  const save = async () => {
+    setBusy(true); setError("");
+    try { await privateApps.setTargets(app.install_id, selected); onSaved(); onClose(); }
+    catch (e) { setError(message(e, "Could not save")); }
+    finally { setBusy(false); }
+  };
+  return <Modal open onClose={() => { if (!busy) onClose(); }} width="max-w-xl" ariaLabel="Apps it can call">
+    <DialogHeader title={`Apps ${app.display_name} can call`} onClose={() => { if (!busy) onClose(); }} />
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+      <p className="text-sm text-text-muted">A private installation can call only the ordinary apps listed here, for example the app that bills its customers. The call is one-way: these apps cannot call it back. What it writes into them is visible to everyone who can use them.</p>
+      <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Filter installed apps" aria-label="Filter installed apps" className={input} />
+      {installs === null && !error ? <p className="text-sm text-text-muted">Loading…</p> : <ul className="space-y-1">
+        {options.map(o => <li key={o.id}><label className={`flex min-h-11 items-center gap-3 rounded-lg border border-border px-3 py-2 ${o.bound ? "" : "cursor-pointer hover:border-accent"}`}>
+          <input type="checkbox" className="size-4 accent-accent" disabled={o.bound} checked={o.bound || selected.includes(o.id)} onChange={e => setSelected(old => e.target.checked ? [...old, o.id] : old.filter(id => id !== o.id))} />
+          <span className="min-w-0"><span className="block text-sm text-text">{o.name} <span className="text-text-muted">· ID {o.id}</span></span><span className="block truncate text-xs text-text-muted">{o.bound ? `${o.detail} · connected in its setup; change it under Configure` : o.detail}</span></span>
+        </label></li>)}
+        {options.length === 0 && <li className="text-sm text-text-muted">No ordinary app is installed in this project.</li>}
       </ul>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
       <div className="flex justify-end gap-2">

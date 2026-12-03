@@ -5216,8 +5216,29 @@ export interface PrivateInstallCaller {
   project_id: string;
 }
 
+/** An API key allowed to call a private installation. */
+export interface PrivateInstallKey {
+  id: number;
+  name: string;
+  /** The start of the key, as Settings shows it. */
+  prefix?: string;
+  /** "active", or why it no longer works: "revoked", "expired", "removed". */
+  state: string;
+}
+
+/** An ordinary installation a private one may call. */
+export interface PrivateInstallTarget {
+  install_id: number;
+  app: string;
+  installation_name: string;
+  project_id: string;
+  /** "manual": listed by an administrator. "binding": bound to one of the
+   *  private installation's app roles in its setup. */
+  source: "manual" | "binding";
+}
+
 /** A private installation: hidden from projects, agents and the Helper,
- *  reachable only by the installations on its caller list. */
+ *  reachable only by the installations and API keys on its caller lists. */
 export interface PrivateInstall {
   install_id: number;
   app: string;
@@ -5231,12 +5252,22 @@ export interface PrivateInstall {
   error_message?: string;
   version: string;
   callers: PrivateInstallCaller[];
+  /** Absent on a server that predates these lists. */
+  caller_api_keys?: PrivateInstallKey[];
+  targets?: PrivateInstallTarget[];
 }
 
 export const privateApps = {
   list: () => request<PrivateInstall[]>("GET", "/apps/private"),
-  setCallers: (installId: number, callerInstallIds: number[]) =>
-    request<PrivateInstall>("PUT", `/apps/private/${installId}/callers`, { caller_install_ids: callerInstallIds }),
+  /** Sets who may call it. A list that is left out keeps its value. */
+  setCallers: (installId: number, callers: { installIds?: number[]; apiKeyIds?: number[] }) =>
+    request<PrivateInstall>("PUT", `/apps/private/${installId}/callers`, {
+      ...(callers.installIds ? { caller_install_ids: callers.installIds } : {}),
+      ...(callers.apiKeyIds ? { caller_api_key_ids: callers.apiKeyIds } : {}),
+    }),
+  /** Sets the ordinary installations it may call, beyond the ones bound in its setup. */
+  setTargets: (installId: number, targetInstallIds: number[]) =>
+    request<PrivateInstall>("PUT", `/apps/private/${installId}/targets`, { target_install_ids: targetInstallIds }),
 };
 
 // ─── Imports: pulling existing data in from a connected service ─────────
