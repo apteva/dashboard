@@ -11,6 +11,9 @@ import {
   reorderWidgetInstances,
   useProjectUILayout,
   WIDGET_CANVAS_GRID,
+  WIDGET_ROW_GAP,
+  WIDGET_ROW_HEIGHT,
+  WIDGET_SIZE_SPANS,
   WIDGET_ROW_LABELS,
   WIDGET_ROW_NAMES,
   WIDGET_ROWS,
@@ -102,6 +105,11 @@ export function WidgetCanvas({
   useEffect(() => setActivePane(null), [projectId, slot]);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
+  // While a widget is dragged the others move out of its way at once; the
+  // new order is saved on drop and dropped again if the drag is cancelled.
+  const [previewOrder, setPreviewOrder] = useState<string[] | null>(null);
+  const lastDragTarget = useRef<string | null>(null);
+  const [resizing, setResizing] = useState<{ id: string; size: WidgetSize; rows?: WidgetRows } | null>(null);
   const [configuration, setConfiguration] = useState<{
     scope: string;
     instance: WidgetInstance;
@@ -186,6 +194,76 @@ export function WidgetCanvas({
   };
   const move = (id: string, target: string) =>
     persist(reorderWidgetInstances(configured, id, target));
+  const inPreviewOrder = <T extends { id: string }>(items: T[]): T[] => {
+    if (!previewOrder) return items;
+    const position = new Map(previewOrder.map((id, index) => [id, index]));
+    return [...items].sort((a, b) => (position.get(a.id) ?? items.length) - (position.get(b.id) ?? items.length));
+  };
+  const startDrag = (id: string, event: React.DragEvent) => {
+    event.dataTransfer.effectAllowed = "move";
+    // Firefox only starts a drag that carries data.
+    event.dataTransfer.setData("text/plain", id);
+    lastDragTarget.current = null;
+    setDragging(id);
+  };
+  const dragOver = (target: string, event: React.DragEvent) => {
+    if (!editing || !dragging) return;
+    event.preventDefault();
+    // After two widgets swap, the pointer is still over the one that moved.
+    // Wait until it reaches a different widget before moving again.
+    if (target === dragging) { lastDragTarget.current = null; return; }
+    if (lastDragTarget.current === target) return;
+    lastDragTarget.current = target;
+    setPreviewOrder(reorderWidgetInstances(inPreviewOrder(configured), dragging, target).map((item) => item.id));
+  };
+  const endDrag = (commit: boolean) => {
+    if (commit && dragging && previewOrder) void persist(inPreviewOrder(configured));
+    lastDragTarget.current = null;
+    setDragging(null);
+    setPreviewOrder(null);
+  };
+  const resizeFromCorner = (instance: WidgetInstance, definition: WidgetDefinition, event: React.PointerEvent<HTMLElement>) => {
+    const frame = event.currentTarget.closest<HTMLElement>("[data-widget-id]");
+    const canvas = frame?.closest<HTMLElement>("[data-widget-canvas]");
+    const cell = frame?.querySelector<HTMLElement>("[data-widget-cell]");
+    if (!frame || !canvas || !cell) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture?.(event.pointerId);
+    const columns = getComputedStyle(canvas).gridTemplateColumns.split(" ").filter(Boolean).length;
+    const column = (canvas.getBoundingClientRect().width - WIDGET_ROW_GAP * (columns - 1)) / Math.max(1, columns);
+    const left = frame.getBoundingClientRect().left;
+    const top = cell.getBoundingClientRect().top;
+    const startY = event.clientY;
+    const rowOptions = definition.supportedRows || WIDGET_ROWS;
+    let next: { id: string; size: WidgetSize; rows?: WidgetRows } = { id: instance.id, size: instance.size, rows: instance.rows };
+    const nearest = <T,>(options: T[], wanted: number, value: (option: T) => number) =>
+      options.reduce((best, option) => Math.abs(value(option) - wanted) < Math.abs(value(best) - wanted) ? option : best);
+    const onMove = (moveEvent: PointerEvent) => {
+      // Width snaps to whole columns, and only where all four are shown.
+      const span = Math.round((moveEvent.clientX - left + WIDGET_ROW_GAP) / (column + WIDGET_ROW_GAP));
+      const size = columns === 4 ? nearest(definition.supportedSizes, Math.max(1, Math.min(4, span)), (option) => WIDGET_SIZE_SPANS[option]) : instance.size;
+      // A widget that fits its content keeps doing so until it is pulled up or down.
+      const pulled = instance.rows !== undefined || Math.abs(moveEvent.clientY - startY) > 24;
+      const wantedRows = Math.round((moveEvent.clientY - top + WIDGET_ROW_GAP) / (WIDGET_ROW_HEIGHT + WIDGET_ROW_GAP));
+      const rows = pulled && rowOptions.length ? nearest(rowOptions, Math.max(1, Math.min(3, wantedRows)), (option) => option) : instance.rows;
+      if (size === next.size && rows === next.rows) return;
+      next = { id: instance.id, size, rows };
+      setResizing(next);
+    };
+    const onEnd = (endEvent: PointerEvent) => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("pointercancel", onEnd);
+      setResizing(null);
+      if (endEvent.type === "pointerup" && (next.size !== instance.size || next.rows !== instance.rows)) {
+        void patchWidget(instance.id, { size: next.size, rows: next.rows });
+      }
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onEnd);
+  };
   const activeSettings = configuration?.scope === configurationScope ? configuration : null;
   const activeSettingsDefinition = activeSettings ? byKey.get(activeSettings.instance.component) : undefined;
 
@@ -202,7 +280,7 @@ export function WidgetCanvas({
             Editing layout
           </span>
           <span className={`text-[10px] ${saveState === "error" || saveState === "conflict" ? "text-red" : "text-text-dim"}`} aria-live="polite">
-            {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Could not save" : saveState === "conflict" ? "Changed in another tab. Showing the latest layout." : "Drag widgets to reorder"}
+            {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Could not save" : saveState === "conflict" ? "Changed in another tab. Showing the latest layout." : "Drag a widget to move it. Pull its corner to resize."}
           </span>
           <button
             type="button"
@@ -232,8 +310,14 @@ export function WidgetCanvas({
       {!definitionsReady ? (
         <WidgetCanvasLoading instances={loadingInstances} className={className} slot={slot} />
       ) : visible.length > 0 ? (
-        <div className={className} data-widget-canvas={slot}>
-          {visible.map((instance, index) => {
+        <div
+          className={className}
+          data-widget-canvas={slot}
+          onDragOver={(event) => { if (editing && dragging) event.preventDefault(); }}
+          onDrop={(event) => { if (!editing || !dragging) return; event.preventDefault(); endDrag(true); }}
+        >
+          {inPreviewOrder(visible).map((saved, index, arranged) => {
+            const instance = resizing?.id === saved.id ? { ...saved, size: resizing.size, rows: resizing.rows } : saved;
             const definition: WidgetDefinition = byKey.get(instance.component) || {
               key: instance.component, label: instance.component.split(":").pop()?.replaceAll("-", " ") || "Widget",
               supportedSizes: WIDGET_SIZES, defaultSize: instance.size,
@@ -249,13 +333,9 @@ export function WidgetCanvas({
                 key={instance.id}
                 onFocusCapture={() => setActivePane(instance.id)}
                 onPointerDownCapture={() => setActivePane(instance.id)}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(event) => editing && event.preventDefault()}
-                onDrop={() => {
-                  if (editing && dragging) move(dragging, instance.id);
-                  setDragging(null);
-                }}
-                className={`relative min-w-0 ${widgetSpanClass(instance.size)} ${editing ? "flex h-full flex-col rounded-xl border border-dashed border-border p-1.5 transition-colors hover:border-accent/50" : ""} ${dragging === instance.id ? "border-accent opacity-55 ring-2 ring-accent/35" : ""}`}
+                onDragEnd={() => endDrag(false)}
+                onDragOver={(event) => dragOver(instance.id, event)}
+                className={`relative min-w-0 ${widgetSpanClass(instance.size)} ${editing ? "flex h-full flex-col rounded-xl border border-dashed border-border p-1.5 transition-colors hover:border-accent/50" : ""} ${dragging === instance.id ? "border-accent opacity-55 ring-2 ring-accent/35" : ""} ${resizing?.id === instance.id ? "border-accent" : ""}`}
                 style={instance.rows ? { gridRow: `span ${instance.rows}` } : undefined}
                 data-widget-id={instance.id}
                 data-widget-rows={instance.rows || undefined}
@@ -269,12 +349,9 @@ export function WidgetCanvas({
                     <button
                       type="button"
                       draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = "move";
-                        setDragging(instance.id);
-                      }}
+                      onDragStart={(event) => startDrag(instance.id, event)}
                       className="hidden h-7 w-7 cursor-grab items-center justify-center rounded text-sm text-text-dim hover:bg-bg-hover hover:text-text active:cursor-grabbing sm:flex"
-                      title="Drag to reorder"
+                      title="Drag to move"
                       aria-label={`Drag ${definition.label} to reorder`}
                     >
                       ⋮⋮
@@ -338,15 +415,17 @@ export function WidgetCanvas({
                     <button
                       type="button"
                       disabled={index === 0}
-                      onClick={() => move(instance.id, visible[index - 1]?.id || instance.id)}
-                      className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded text-[11px] text-text-dim hover:bg-bg-hover disabled:opacity-25 sm:hidden"
+                      onClick={() => move(instance.id, arranged[index - 1]?.id || instance.id)}
+                      title="Move earlier"
+                      className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded text-[11px] text-text-dim hover:bg-bg-hover disabled:opacity-25"
                       aria-label={`Move ${definition.label} earlier`}
                     >↑</button>
                     <button
                       type="button"
-                      disabled={index === visible.length - 1}
-                      onClick={() => move(instance.id, visible[index + 1]?.id || instance.id)}
-                      className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded text-[11px] text-text-dim hover:bg-bg-hover disabled:opacity-25 sm:hidden"
+                      disabled={index === arranged.length - 1}
+                      onClick={() => move(instance.id, arranged[index + 1]?.id || instance.id)}
+                      title="Move later"
+                      className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded text-[11px] text-text-dim hover:bg-bg-hover disabled:opacity-25"
                       aria-label={`Move ${definition.label} later`}
                     >↓</button>
                     {workspaceLayout && <select aria-label={`Area for ${definition.label}`} className="min-h-9 rounded border border-border bg-bg-input px-2 text-xs" value={instance.placement || "main"} onChange={event => patchWidget(instance.id, { placement: event.target.value as WidgetInstance["placement"] })}>
@@ -363,13 +442,35 @@ export function WidgetCanvas({
                   </div>
                 )}
                 <div
-                  className={`min-w-0 ${fixedHeight ? "shrink-0 overflow-auto" : editing ? "min-h-0 flex-1" : "h-full"}`}
+                  className={`min-w-0 ${editing ? "relative" : ""} ${fixedHeight ? "shrink-0 overflow-auto" : editing ? "min-h-0 flex-1" : "h-full"}`}
                   style={fixedHeight ? { height: fixedHeight } : undefined}
                   data-widget-cell
                 >
                   {instance.agent_id === -1 ? <p className="rounded-lg border border-border p-4 text-sm text-text-muted">This widget is waiting for its preset agent. Retry workspace setup to finish creating it.</p> : definition.render(instance, foregroundId === instance.id ? foregroundContext : backgroundContext)}
                   {!!instance.setup?.length && <PresetConnectionGuide steps={instance.setup} projectId={projectId || undefined} compact /> }
+                  {editing && (
+                    // Covers the widget while editing: the whole tile is the
+                    // drag surface and a click cannot land inside the widget.
+                    <div
+                      draggable
+                      onDragStart={(event) => startDrag(instance.id, event)}
+                      className="absolute inset-0 z-10 hidden cursor-grab rounded-lg active:cursor-grabbing sm:block"
+                      data-widget-drag-surface
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
+                {editing && (sizes.length > 1 || rowOptions.length > 0) && (
+                  <span
+                    onPointerDown={(event) => resizeFromCorner(saved, definition, event)}
+                    className="absolute bottom-0 right-0 z-20 hidden h-6 w-6 cursor-nwse-resize touch-none items-end justify-end rounded-br-xl p-1 text-text-dim hover:text-accent sm:flex"
+                    title="Pull to resize"
+                    data-widget-resize-handle
+                    aria-hidden="true"
+                  >
+                    <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M9 1 1 9M9 5 5 9" /></svg>
+                  </span>
+                )}
               </div>
             );
           })}

@@ -78,6 +78,9 @@ export function isWidgetSize(value: unknown): value is WidgetSize {
   return WIDGET_SIZES.includes(value as WidgetSize);
 }
 
+/** Canvas columns each width takes where all four columns are shown. */
+export const WIDGET_SIZE_SPANS: Record<WidgetSize, number> = { quarter: 1, half: 2, "three-quarter": 3, full: 4 };
+
 export function widgetSpanClass(size: WidgetSize): string {
   return WIDGET_SPAN_CLASSES[size] ?? WIDGET_SPAN_CLASSES.half;
 }

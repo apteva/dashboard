@@ -134,6 +134,52 @@ describe("WidgetCanvas editing", () => {
   });
 });
 
+describe("WidgetCanvas dragging", () => {
+  const two: WidgetDefinition[] = ["one", "two", "three"].map((name) => ({
+    key: `native:${name}`, label: name, supportedSizes: ["quarter", "half", "full"], defaultSize: "quarter", defaultVisible: true,
+    render: () => <section data-testid={`content-${name}`}>{name}</section>,
+  }));
+  const order = (container: HTMLElement) => [...container.querySelectorAll("[data-widget-id]")].map((node) => node.getAttribute("data-widget-id")!.split(":").pop());
+  const transfer = { effectAllowed: "", setData: () => undefined };
+
+  test("the other widgets move aside during a drag and the order is saved on drop", async () => {
+    const { container } = render(<WidgetCanvas projectId="drag-a" slot="dashboard.home" definitions={two} editing onEditingChange={() => undefined} />);
+    const frames = () => [...container.querySelectorAll<HTMLElement>("[data-widget-id]")];
+    const saves = () => (auth.patchUILayoutSurface as ReturnType<typeof mock>).mock.calls.length;
+    const before = saves();
+    // The whole tile is the drag surface while editing.
+    fireEvent.dragStart(frames()[0]!.querySelector("[data-widget-drag-surface]")!, { dataTransfer: transfer });
+    fireEvent.dragOver(frames()[2]!, { dataTransfer: transfer });
+    expect(order(container)).toEqual(["two", "three", "one"]);
+    expect(saves()).toBe(before);
+    fireEvent.drop(container.querySelector("[data-widget-canvas]")!, { dataTransfer: transfer });
+    await waitFor(() => expect(saves()).toBe(before + 1));
+    const saved = (auth.patchUILayoutSurface as ReturnType<typeof mock>).mock.calls.at(-1)?.[2] as Array<{ component: string }>;
+    expect(saved.map((widget) => widget.component)).toEqual(["native:two", "native:three", "native:one"]);
+  });
+
+  test("a cancelled drag puts the widgets back and saves nothing", () => {
+    const { container } = render(<WidgetCanvas projectId="drag-b" slot="dashboard.home" definitions={two} editing onEditingChange={() => undefined} />);
+    const frames = () => [...container.querySelectorAll<HTMLElement>("[data-widget-id]")];
+    const before = (auth.patchUILayoutSurface as ReturnType<typeof mock>).mock.calls.length;
+    fireEvent.dragStart(screen.getByRole("button", { name: "Drag one to reorder" }), { dataTransfer: transfer });
+    fireEvent.dragOver(frames()[1]!, { dataTransfer: transfer });
+    expect(order(container)).toEqual(["two", "one", "three"]);
+    fireEvent.dragEnd(frames()[1]!, { dataTransfer: transfer });
+    expect(order(container)).toEqual(["one", "two", "three"]);
+    expect((auth.patchUILayoutSurface as ReturnType<typeof mock>).mock.calls.length).toBe(before);
+  });
+
+  test("move buttons and a resize corner are offered while editing, and neither outside it", () => {
+    const view = render(<WidgetCanvas projectId="drag-c" slot="dashboard.home" definitions={two} editing onEditingChange={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Move one later" }).className).not.toContain("sm:hidden");
+    expect(view.container.querySelectorAll("[data-widget-resize-handle]")).toHaveLength(3);
+    view.rerender(<WidgetCanvas projectId="drag-c" slot="dashboard.home" definitions={two} editing={false} onEditingChange={() => undefined} />);
+    expect(view.container.querySelector("[data-widget-resize-handle]")).toBeNull();
+    expect(view.container.querySelector("[data-widget-drag-surface]")).toBeNull();
+  });
+});
+
 describe("WidgetCanvas heights", () => {
   const tall: WidgetDefinition[] = [{
     key: "native:tall", label: "Tall widget", supportedSizes: ["quarter", "half"], defaultSize: "quarter",
