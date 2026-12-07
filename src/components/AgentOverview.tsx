@@ -8,7 +8,7 @@ import type { ToolVisualRegistry } from "./chat/toolVisuals";
 import { WidgetCanvas, type WidgetDefinition } from "./apps/WidgetCanvas";
 import { useInstalledAppsState } from "./apps/chatComponents";
 import {
-  ContributionMount, contributionsFor, defaultWidgetSettings, defaultWidgetSize,
+  ContributionMount, contributionsFor, defaultWidgetRows, defaultWidgetSettings, defaultWidgetSize, supportedWidgetRows,
   fetchEligibleContributionKeys, storedWidgetInstancesFor, supportedWidgetSizes, WIDGET_SIZES,
   useProjectUILayout, type WidgetInstance,
 } from "./apps/contributions";
@@ -72,6 +72,7 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
       key: contribution.key, label: contribution.spec.label || contribution.spec.name,
       description: contribution.spec.description, icon: contribution.app.icon, iconStyle: contribution.app.icon_style,
       supportedSizes: supportedWidgetSizes(contribution.spec), defaultSize: defaultWidgetSize(contribution.spec),
+      supportedRows: supportedWidgetRows(contribution.spec), defaultRows: defaultWidgetRows(contribution.spec),
       defaultSettings: defaultWidgetSettings(contribution.spec), settingsSchema: contribution.spec.settings_schema,
       settingsUI: contribution.spec.settings_ui, sourceApp: contribution.app.name, sourceInstallId: contribution.app.install_id,
       kind: "app", providerLabel: contribution.app.display_name || contribution.app.name, providerKey: contribution.app.name,

@@ -7,14 +7,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   isWidgetSize,
+  normalizedWidgetRows,
   reorderWidgetInstances,
   useProjectUILayout,
   WIDGET_CANVAS_GRID,
+  WIDGET_ROW_LABELS,
+  WIDGET_ROW_NAMES,
+  WIDGET_ROWS,
+  widgetRowsHeight,
   WIDGET_SIZE_LABELS,
   WIDGET_SIZE_NAMES,
   WIDGET_SIZES,
   widgetSpanClass,
   type WidgetInstance,
+  type WidgetRows,
   type WidgetSize,
 } from "./contributions";
 import {
@@ -32,6 +38,10 @@ export interface WidgetDefinition {
   iconStyle?: "image" | "monochrome";
   supportedSizes: WidgetSize[];
   defaultSize: WidgetSize;
+  /** Heights offered in the editor; all of them when absent. */
+  supportedRows?: WidgetRows[];
+  /** Height a new instance starts at; absent means it fits its content. */
+  defaultRows?: WidgetRows;
   defaultSettings?: Record<string, unknown>;
   settingsSchema?: Record<string, unknown>;
   settingsUI?: WidgetSettingsUI;
@@ -157,6 +167,7 @@ export function WidgetCanvas({
     if (definition.required && configured.some((item) => item.component === definition.key)) return;
     const instance: WidgetInstance = {
       id: newWidgetID(definition.key), component: definition.key, size: definition.defaultSize,
+      ...(definition.defaultRows ? { rows: definition.defaultRows } : {}),
       settings: { ...(definition.defaultSettings || {}) },
     };
     setGalleryOpen(false);
@@ -229,6 +240,10 @@ export function WidgetCanvas({
               render: () => <section className="h-full rounded-lg border border-dashed border-border p-4"><h3 className="text-sm font-semibold">Widget unavailable</h3><p className="mt-2 text-xs leading-relaxed text-text-muted">{instance.component} is saved here. Install or update its app and check its access to this page or agent.</p><a href="/apps" className="mt-3 inline-block text-xs text-accent">Manage apps</a></section>,
             };
             const sizes = definition.supportedSizes;
+            const rowOptions = definition.supportedRows || WIDGET_ROWS;
+            // A set height takes that many canvas rows and scrolls inside;
+            // without one the widget fits its content, as before.
+            const fixedHeight = instance.rows ? widgetRowsHeight(instance.rows) : undefined;
             return (
               <div
                 key={instance.id}
@@ -241,7 +256,9 @@ export function WidgetCanvas({
                   setDragging(null);
                 }}
                 className={`relative min-w-0 ${widgetSpanClass(instance.size)} ${editing ? "flex h-full flex-col rounded-xl border border-dashed border-border p-1.5 transition-colors hover:border-accent/50" : ""} ${dragging === instance.id ? "border-accent opacity-55 ring-2 ring-accent/35" : ""}`}
+                style={instance.rows ? { gridRow: `span ${instance.rows}` } : undefined}
                 data-widget-id={instance.id}
+                data-widget-rows={instance.rows || undefined}
                 data-widget-editing={editing || undefined}
               >
                 {editing && (
@@ -283,6 +300,31 @@ export function WidgetCanvas({
                         ))}
                       </div>
                     )}
+                    <div className="flex items-center rounded-md border border-border bg-bg-subtle p-0.5" aria-label={`${definition.label} height`}>
+                      <button
+                        type="button"
+                        onClick={() => patchWidget(instance.id, { rows: undefined })}
+                        aria-pressed={!instance.rows}
+                        aria-label="Fit content"
+                        title="Height fits the content"
+                        className={`min-h-7 rounded px-2 text-[10px] font-bold ${!instance.rows ? "bg-accent/15 text-accent" : "text-text-dim hover:bg-bg-hover hover:text-text"}`}
+                      >
+                        Auto
+                      </button>
+                      {rowOptions.map((rows) => (
+                        <button
+                          key={rows}
+                          type="button"
+                          onClick={() => patchWidget(instance.id, { rows })}
+                          aria-pressed={instance.rows === rows}
+                          aria-label={WIDGET_ROW_NAMES[rows]}
+                          title={WIDGET_ROW_NAMES[rows]}
+                          className={`min-h-7 rounded px-2 text-[10px] font-bold ${instance.rows === rows ? "bg-accent/15 text-accent" : "text-text-dim hover:bg-bg-hover hover:text-text"}`}
+                        >
+                          {WIDGET_ROW_LABELS[rows]}
+                        </button>
+                      ))}
+                    </div>
                     {definition.settingsSchema && (
                       <button
                         type="button"
@@ -320,7 +362,11 @@ export function WidgetCanvas({
                     </button>}
                   </div>
                 )}
-                <div className={`min-w-0 ${editing ? "min-h-0 flex-1" : "h-full"}`} data-widget-cell>
+                <div
+                  className={`min-w-0 ${fixedHeight ? "shrink-0 overflow-auto" : editing ? "min-h-0 flex-1" : "h-full"}`}
+                  style={fixedHeight ? { height: fixedHeight } : undefined}
+                  data-widget-cell
+                >
                   {instance.agent_id === -1 ? <p className="rounded-lg border border-border p-4 text-sm text-text-muted">This widget is waiting for its preset agent. Retry workspace setup to finish creating it.</p> : definition.render(instance, foregroundId === instance.id ? foregroundContext : backgroundContext)}
                   {!!instance.setup?.length && <PresetConnectionGuide steps={instance.setup} projectId={projectId || undefined} compact /> }
                 </div>
@@ -469,6 +515,7 @@ export function normalizeStoredWidgets(values: unknown[], definitions: WidgetDef
     const size: WidgetSize = isWidgetSize(requested) && supported.includes(requested)
       ? requested
       : definition?.defaultSize || "half";
+    const rows = normalizedWidgetRows(raw?.rows, definition?.supportedRows);
     return [{
       id: raw?.id || `legacy:${index}:${component}`,
       placement: raw?.placement,
@@ -476,6 +523,7 @@ export function normalizeStoredWidgets(values: unknown[], definitions: WidgetDef
       setup: raw?.setup,
       component,
       size,
+      ...(rows ? { rows } : {}),
       settings: {
         ...(definition?.defaultSettings || {}),
         ...(raw?.settings || {}),
