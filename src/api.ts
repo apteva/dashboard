@@ -741,6 +741,7 @@ export interface ProjectPresetAgent {
   directive: string;
   mode: "autonomous" | "cautious" | "learn";
   unconscious?: boolean;
+  memory_level?: MemoryLevel;
   apps?: string[];
 }
 
@@ -805,6 +806,7 @@ export interface ProjectPresetAppPreview {
 
 export interface ProjectPresetAgentPreview extends ProjectPresetAgent {
   unconscious: boolean;
+  memory_level?: MemoryLevel;
   apps: string[];
   app_install_ids: number[];
 }
@@ -932,6 +934,7 @@ export interface AgentTemplate {
   directive: string;
   mode: "autonomous" | "cautious" | "learn";
   unconscious: boolean;
+  memory_level?: MemoryLevel;
   recommended_apps: string[];
   // Structured setup checklist. Drives the Setup step of the wizard
   // and the card-level logo strip (after server resolution).
@@ -959,6 +962,7 @@ export interface AgentTemplateVersionContent {
   directive: string;
   mode: "autonomous" | "cautious" | "learn";
   unconscious: boolean;
+  memory_level?: MemoryLevel;
   recommended_apps: string[] | null;
   requirements: Requirement[] | null;
 }
@@ -1536,6 +1540,8 @@ export interface Agent {
   core_started_at?: string;
   target_core_version?: string;
   core_update_available?: boolean;
+  /** True when the agent's Core has memory levels. */
+  memory_levels?: boolean;
   /** The running core can't run the agent's chosen provider. */
   provider_unavailable?: ProviderUnavailable;
   /** The running core needs a restart to use the provider credentials saved now. */
@@ -1556,6 +1562,52 @@ export interface ProviderRestartResult {
   restart_error?: string;
   provider_unavailable?: ProviderUnavailable;
 }
+
+/** How an agent remembers. Core owns the behaviour; see its docs/agent-memory.md. */
+export type MemoryLevel = "off" | "notes" | "notes+flush" | "retrieval" | "learning";
+
+/** The `memory` block of an agent's config. Switches left out follow the level. */
+export interface MemoryBlock {
+  level: MemoryLevel;
+  write?: { explicit?: boolean; flush?: boolean; excerpts?: boolean; learner?: boolean };
+  read?: { recall?: boolean; search?: boolean };
+  scope?: "thread" | "agent";
+  embeddings?: "auto" | "off";
+}
+
+/** What Core reports about memory in /status. `level` is "legacy" without a block. */
+export interface MemoryStatus {
+  level: MemoryLevel | "legacy";
+  write: { explicit: boolean; flush: boolean; excerpts: boolean; learner: boolean };
+  read: { recall: boolean; search: boolean };
+  scope: "thread" | "agent";
+  retrieval?: string;
+  records?: Partial<Record<"api" | "agent" | "flush" | "excerpt" | "learner", number>>;
+  learner_running?: boolean;
+  notices?: string[];
+}
+
+export interface AgentMemorySettings {
+  memory: MemoryBlock | null;
+  level: MemoryLevel | "legacy";
+  learner: boolean;
+  /** False when the agent's Core is from before memory levels. */
+  supported: boolean;
+  running: boolean;
+  default: MemoryLevel;
+  restarted?: boolean;
+  restart_required?: boolean;
+}
+
+export interface MemoryLevelsInfo {
+  supported: boolean;
+  levels: MemoryLevel[];
+  default: MemoryLevel;
+}
+
+export const memoryLevels = {
+  info: () => request<MemoryLevelsInfo>("GET", "/memory-levels"),
+};
 
 export interface BackgroundMemoryState {
   enabled: boolean;
@@ -1636,6 +1688,9 @@ export const instances = {
       defaultProvider?: string;
       builtinOverrides?: AgentBuiltinOverrides;
       unconscious?: boolean;
+      memory_level?: MemoryLevel;
+      /** Replaces `unconscious` on a Core with memory levels. */
+      memoryLevel?: MemoryLevel;
       // Setup-step selections — explicit lists of apps + integration
       // connections the operator wants attached as MCP servers on
       // this new agent. Server writes app_agent_bindings rows for
@@ -1675,6 +1730,7 @@ export const instances = {
       ...(opts?.unconscious !== undefined
         ? { unconscious: opts.unconscious }
         : {}),
+      ...(opts?.memoryLevel ? { memory_level: opts.memoryLevel } : {}),
       ...boundAppInstallIDsPayload(opts?.boundAppInstallIDs),
       ...(opts?.boundConnectionIDs && opts.boundConnectionIDs.length > 0
         ? { bound_connection_ids: opts.boundConnectionIDs }
@@ -1726,6 +1782,14 @@ export const instances = {
 
   pause: (id: number) =>
     request<{ paused: boolean }>("POST", `/agents/${id}/pause`),
+
+  memorySettings: {
+    get: (id: number) =>
+      request<AgentMemorySettings>("GET", `/agents/${id}/memory-settings`),
+    /** `memory: null` goes back to the behaviour from before levels. */
+    set: (id: number, memory: MemoryBlock | null, restart = false) =>
+      request<AgentMemorySettings>("PUT", `/agents/${id}/memory-settings`, { memory, restart }),
+  },
 
   backgroundMemory: {
     get: (id: number) =>
@@ -3110,6 +3174,8 @@ export interface Status {
   model: string;
   threads: number;
   memories: number;
+  /** Absent on a Core from before memory levels. */
+  memory?: MemoryStatus;
   paused: boolean;
   mode: RunMode;
   proactivity?: number;
@@ -3580,6 +3646,8 @@ export const core = {
 };
 
 export interface MemoryItem {
+  /** Which writer made it; absent on a Core from before memory levels. */
+  origin?: "api" | "agent" | "flush" | "excerpt" | "learner";
   index: number;
   text: string;
   tag?: string;
