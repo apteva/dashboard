@@ -433,11 +433,20 @@ function ensureRequiredWidgets(instances: WidgetInstance[], definitions: WidgetD
 }
 
 /** A layout saved in another scope, reused as this surface's default. Widgets
- * this scope cannot provide are left out rather than shown as unavailable. */
-export function sharedWidgetLayout(stored: unknown, definitions: WidgetDefinition[]): WidgetInstance[] | undefined {
+ * this scope cannot provide are left out rather than shown as unavailable.
+ * Widgets whose app is installed here but not serving right now are kept:
+ * the first edit saves this list as the surface's own layout, and a widget
+ * dropped here would not come back with its app. */
+export function sharedWidgetLayout(
+  stored: unknown,
+  definitions: WidgetDefinition[],
+  temporarilyUnavailable?: ReadonlySet<string>,
+): WidgetInstance[] | undefined {
   if (!Array.isArray(stored)) return undefined;
   const known = new Set(definitions.map((definition) => definition.key));
-  return normalizeStoredWidgets(stored, definitions).filter((widget) => known.has(widget.component));
+  return normalizeStoredWidgets(stored, definitions).filter(
+    (widget) => known.has(widget.component) || !!temporarilyUnavailable?.has(widget.component),
+  );
 }
 
 export function normalizeStoredWidgets(values: unknown[], definitions: WidgetDefinition[]): WidgetInstance[] {
