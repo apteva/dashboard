@@ -435,6 +435,25 @@ export function contributionsFor(
   return out;
 }
 
+/** Widgets an installed app declares for this slot but cannot serve right
+ * now (stopped, failed, still starting). They are not offered in the gallery,
+ * but a saved or inherited layout keeps them until the app is back. */
+export function unavailableContributionKeys(
+  apps: InstalledAppRow[],
+  slot: string,
+  scope: DashboardScope = "project",
+): Set<string> {
+  const keys = new Set<string>();
+  for (const app of apps) {
+    if (!app.status || app.status === "running" || app.serving) continue;
+    for (const spec of app.ui_components || []) {
+      if (!spec.slots || !componentAllowedInSlot(spec, slot, scope)) continue;
+      keys.add(contributionKey(app.mcp_name || app.name, spec.name));
+    }
+  }
+  return keys;
+}
+
 interface ContributionEligibilityResponse {
   contributions?: Array<{
     app: string;

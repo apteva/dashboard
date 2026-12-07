@@ -113,6 +113,9 @@ interface NativeComponentProps {
 }
 
 const moduleCache = new Map<string, LazyExoticComponent<ComponentType<NativeComponentProps>>>();
+/** How many loads of a module URL have failed, keyed by the URL without its
+ * retry marker. */
+const failedModuleAttempts = new Map<string, number>();
 
 interface ComponentModuleScope {
   installId?: number;
@@ -171,24 +174,44 @@ function loadComponent(
   version: string,
   source?: string,
   scope?: ComponentModuleScope,
+  attempt = 0,
 ): LazyExoticComponent<ComponentType<NativeComponentProps>> {
   // Integrations live under a different path than apps. The server
   // serves /api/integrations/<slug>/ui/<file> from the embedded
   // integrations dist tree; apps come from the per-install sidecar
   // proxy at /api/apps/<slug>/<entry>.
-  const url = buildChatComponentModuleURL(appName, entry, version, source, scope);
+  const baseURL = buildChatComponentModuleURL(appName, entry, version, source, scope);
+  // A load that failed earlier moves every later mount on to the next URL.
+  const effectiveAttempt = Math.max(attempt, failedModuleAttempts.get(baseURL) ?? 0);
+  const url = componentModuleAttemptURL(baseURL, effectiveAttempt);
   let cached = moduleCache.get(url);
   if (cached) return cached;
-  cached = lazy(async () => {
-    const mod = await import(/* @vite-ignore */ url);
-    const Component = (mod.default || mod.Component) as ComponentType<NativeComponentProps>;
-    if (!Component) {
-      throw new Error(`component ${appName}@${entry} has no default export`);
+  const loading: LazyExoticComponent<ComponentType<NativeComponentProps>> = lazy(async () => {
+    try {
+      const mod = await import(/* @vite-ignore */ url);
+      const Component = (mod.default || mod.Component) as ComponentType<NativeComponentProps>;
+      if (!Component) {
+        throw new Error(`component ${appName}@${entry} has no default export`);
+      }
+      return { default: Component };
+    } catch (err) {
+      // A failed load is not kept: the app may only have been restarting,
+      // and the next mount should ask for the module again.
+      if (moduleCache.get(url) === loading) moduleCache.delete(url);
+      failedModuleAttempts.set(baseURL, Math.max(failedModuleAttempts.get(baseURL) ?? 0, effectiveAttempt + 1));
+      throw err;
     }
-    return { default: Component };
   });
+  cached = loading;
   moduleCache.set(url, cached);
   return cached;
+}
+
+/** Each retry asks for a distinct URL, because a browser may remember that
+ * a module URL failed to load and refuse to fetch it again. */
+export function componentModuleAttemptURL(url: string, attempt: number): string {
+  if (attempt <= 0) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}retry=${attempt}`;
 }
 
 // ─── Public renderer ────────────────────────────────────────────────
@@ -255,12 +278,54 @@ export function ChatComponentMount({
   if (!componentAllowedInSlot(spec, slot, dashboardScope)) {
     return <ComponentMissing reason={`component "${comp.app}:${comp.name}" not allowed in slot "${slot}"`} />;
   }
-  const Lazy = loadComponent(app.name, spec.entry, app.version, app.source, {
-    installId: app.install_id,
-    projectId,
-  });
   return (
-    <ComponentBoundary appName={app.name} componentName={comp.name}>
+    <InstalledComponentMount
+      comp={comp}
+      app={app}
+      spec={spec}
+      projectId={projectId}
+      slot={slot}
+      dashboardScope={dashboardScope}
+      widgetContext={widgetContext}
+      widgetActions={widgetActions}
+    />
+  );
+}
+
+/** Mounts an installed app's component. It owns the retry count, so one
+ * failed load can be tried again without reloading the page. */
+function InstalledComponentMount({
+  comp,
+  app,
+  spec,
+  projectId,
+  slot,
+  dashboardScope,
+  widgetContext,
+  widgetActions,
+}: {
+  comp: ChatComponent;
+  app: InstalledAppRow;
+  spec: ReturnType<typeof componentsFor>[number];
+  projectId?: string;
+  slot: string;
+  dashboardScope: "project" | "global";
+  widgetContext?: WidgetContext;
+  widgetActions?: WidgetActionBridge;
+}): ReactNode {
+  const [attempt, setAttempt] = useState(0);
+  const scope = { installId: app.install_id, projectId };
+  const Lazy = loadComponent(app.name, spec.entry, app.version, app.source, scope, attempt);
+  // A new version or a retry is a different module: the boundary forgets
+  // the earlier failure when this changes.
+  const moduleKey = `${buildChatComponentModuleURL(app.name, spec.entry, app.version, app.source, scope)}#${attempt}`;
+  return (
+    <ComponentBoundary
+      appName={app.name}
+      componentName={comp.name}
+      resetKey={moduleKey}
+      onRetry={() => setAttempt((current) => current + 1)}
+    >
       <Suspense fallback={<ComponentSkeleton />}>
         <AppIdentityProvider
           value={{
@@ -573,12 +638,17 @@ interface BoundaryState {
 }
 
 class ComponentBoundary extends Component<
-  { appName: string; componentName: string; children: ReactNode },
+  { appName: string; componentName: string; resetKey?: string; onRetry?: () => void; children: ReactNode },
   BoundaryState
 > {
   state: BoundaryState = { err: null };
   static getDerivedStateFromError(err: Error): BoundaryState {
     return { err };
+  }
+  componentDidUpdate(previous: { resetKey?: string }) {
+    if (this.state.err && previous.resetKey !== this.props.resetKey) {
+      this.setState({ err: null });
+    }
   }
   componentDidCatch(err: Error, info: ErrorInfo) {
     console.error(
@@ -592,6 +662,15 @@ class ComponentBoundary extends Component<
         <div className="border border-error/40 rounded p-2 text-error text-xs">
           [{this.props.appName}:{this.props.componentName}] crashed —{" "}
           <span className="text-text-dim">{this.state.err.message}</span>
+          {this.props.onRetry && (
+            <button
+              type="button"
+              onClick={this.props.onRetry}
+              className="ml-2 rounded border border-border px-2 py-0.5 text-text hover:bg-bg-hover"
+            >
+              Retry
+            </button>
+          )}
         </div>
       );
     }
@@ -605,8 +684,17 @@ interface InstalledAppsCacheEntry {
   apps: InstalledAppRow[];
   promise: Promise<void> | null;
   listeners: Set<() => void>;
+  /** True once a request for this scope has succeeded. A failed first
+   * request is not "no apps installed". */
   loaded: boolean;
+  /** True while the latest request failed. */
+  failed: boolean;
+  failures: number;
+  retry: ReturnType<typeof setTimeout> | null;
 }
+
+/** Waits between retries of a failed catalog request, in milliseconds. */
+const INSTALLED_APPS_RETRY_DELAYS = [1_000, 3_000, 8_000, 20_000];
 
 const installedAppsCache = new Map<string, InstalledAppsCacheEntry>();
 const GLOBAL_APPS_KEY = "__global__";
@@ -641,7 +729,7 @@ function normalizeInstalledApps(rows: unknown): InstalledAppRow[] {
 function cacheEntry(projectId: string): InstalledAppsCacheEntry {
   let entry = installedAppsCache.get(projectId);
   if (!entry) {
-    entry = { apps: [], promise: null, listeners: new Set(), loaded: false };
+    entry = { apps: [], promise: null, listeners: new Set(), loaded: false, failed: false, failures: 0, retry: null };
     installedAppsCache.set(projectId, entry);
   }
   return entry;
@@ -668,17 +756,38 @@ function loadInstalledApps(scopeKey: string, force = false): Promise<void> {
       // An unchanged catalog keeps its identity, so widgets fed from it
       // are not redrawn by every reload.
       entry.apps = keepIfEqual(entry.apps, normalizeInstalledApps(rows));
+      entry.loaded = true;
+      entry.failed = false;
+      entry.failures = 0;
     })
     .catch(() => {
-      // Preserve the last known-good catalog during transient reconnects.
+      // Keep the last known-good catalog, and never report an unloaded one
+      // as loaded: widgets would be shown as missing and an edit could then
+      // save a layout without them. Ask again shortly instead.
+      entry.failed = true;
+      entry.failures += 1;
+      if (entry.promise === request || entry.promise === null) scheduleInstalledAppsRetry(scopeKey, entry);
     })
     .finally(() => {
-      entry.loaded = true;
       if (entry.promise === request) entry.promise = null;
       notifyInstalledApps(entry);
     });
+  if (entry.retry) {
+    clearTimeout(entry.retry);
+    entry.retry = null;
+  }
   entry.promise = request;
   return request;
+}
+
+function scheduleInstalledAppsRetry(scopeKey: string, entry: InstalledAppsCacheEntry) {
+  if (entry.retry || entry.listeners.size === 0) return;
+  const delay = INSTALLED_APPS_RETRY_DELAYS[Math.min(entry.failures, INSTALLED_APPS_RETRY_DELAYS.length) - 1]
+    ?? INSTALLED_APPS_RETRY_DELAYS[0]!;
+  entry.retry = setTimeout(() => {
+    entry.retry = null;
+    if (installedAppsCache.get(scopeKey) === entry && entry.listeners.size > 0) void loadInstalledApps(scopeKey, true);
+  }, delay);
 }
 
 function ensureInstalledAppsChangeListener() {
@@ -707,7 +816,7 @@ export function refreshInstalledApps(projectId?: string) {
 export function useInstalledAppsState(
   projectId: string | null | undefined,
   scope: "project" | "global" = "project",
-): { apps: InstalledAppRow[]; ready: boolean } {
+): { apps: InstalledAppRow[]; ready: boolean; failed: boolean } {
   ensureInstalledAppsChangeListener();
   const key = scope === "global" ? GLOBAL_APPS_KEY : projectId || "";
   const subscribe = useMemo(
@@ -728,11 +837,16 @@ export function useInstalledAppsState(
     [key],
   );
   const apps = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const getFailedSnapshot = useMemo(
+    () => () => (key ? cacheEntry(key).failed : false),
+    [key],
+  );
   const ready = useSyncExternalStore(subscribe, getReadySnapshot, getReadySnapshot);
+  const failed = useSyncExternalStore(subscribe, getFailedSnapshot, getFailedSnapshot);
   useEffect(() => {
     if (key) void loadInstalledApps(key);
   }, [key]);
-  return { apps, ready };
+  return { apps, ready, failed };
 }
 
 export function useInstalledApps(projectId: string | null | undefined, scope: "project" | "global" = "project"): InstalledAppRow[] {
@@ -742,4 +856,7 @@ export function useInstalledApps(projectId: string | null | undefined, scope: "p
 export const __installedAppsTestHelpers = {
   cache: installedAppsCache,
   normalizeInstalledApps,
+  retryDelays: INSTALLED_APPS_RETRY_DELAYS,
+  moduleCache,
+  failedModuleAttempts,
 };

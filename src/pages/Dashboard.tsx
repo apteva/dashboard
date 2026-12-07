@@ -14,6 +14,7 @@ import { useProjects } from "../hooks/useProjects";
 import {
   AppWidgetMount,
   contributionsFor,
+  unavailableContributionKeys,
   defaultWidgetSettings,
   defaultWidgetSize,
   supportedWidgetSizes,
@@ -59,7 +60,7 @@ export function Dashboard({ page, pageProjectId }: {
   const [activityId, setActivityId] = useState<string>();
   const [preview, setPreview] = useState<WidgetPreview>();
   const [actionError, setActionError] = useState("");
-  const { apps: installedApps, ready: installedAppsReady } = useInstalledAppsState(
+  const { apps: installedApps, ready: installedAppsReady, failed: installedAppsFailed } = useInstalledAppsState(
     projectId,
     allProjects ? "global" : "project",
   );
@@ -189,8 +190,12 @@ export function Dashboard({ page, pageProjectId }: {
   // A project Home without a layout of its own shows the All projects layout,
   // and "Reset view" brings that layout back.
   const sharedHomeLayout = useMemo(
-    () => page || allProjects ? undefined : sharedWidgetLayout(layoutDocument.global?.slots?.[widgetSlot], widgetDefinitions),
-    [allProjects, layoutDocument.global?.slots, page, widgetDefinitions, widgetSlot],
+    () => page || allProjects ? undefined : sharedWidgetLayout(
+      layoutDocument.global?.slots?.[widgetSlot],
+      widgetDefinitions,
+      unavailableContributionKeys(installedApps, widgetSlot, "project"),
+    ),
+    [allProjects, installedApps, layoutDocument.global?.slots, page, widgetDefinitions, widgetSlot],
   );
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -258,6 +263,9 @@ export function Dashboard({ page, pageProjectId }: {
 
       <main className={`page-safe-bottom min-h-0 flex-1 p-3 sm:p-4 ${focused ? "flex flex-col overflow-hidden" : "overflow-auto"}`}>
         {(data.errors.length > 0 || actionError) && <div role="status" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-yellow/30 p-3 text-xs text-text-muted"><span className="flex-1">{actionError || data.errors.join(" ")}</span>{data.errors.length > 0 && <button className="text-accent" onClick={data.refresh}>Refresh</button>}{actionError && <button className="text-accent" onClick={() => setActionError("")}>Dismiss</button>}</div>}
+        {installedAppsFailed && <div role="status" className="mb-3 rounded-lg border border-yellow/30 p-3 text-xs text-text-muted">
+          {installedAppsReady ? "Couldn't refresh the list of apps. Showing the last known widgets and trying again." : "Couldn't load the apps for this page. Trying again."}
+        </div>}
         {page && installedAppsReady && widgetsReported && visibleWidgetComponents.length === 0 && <div className="mb-4 rounded-lg border border-dashed border-border p-6 text-center">
           <p className="text-sm text-text-muted">{editingLayout ? "Add widgets to compose this page. You can resize, reorder, and configure each one." : "This page has no widgets yet."}</p>
           <button type="button" onClick={openWidgetGallery} className="mt-3 min-h-10 rounded-md border border-accent bg-accent px-4 text-xs font-semibold text-bg hover:brightness-110">Add your first widget</button>

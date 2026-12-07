@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   contributionKey,
   contributionsFor,
+  unavailableContributionKeys,
   defaultWidgetSettings,
   enabledContributionKeys,
   preferredSidebarAppNames,
@@ -207,4 +208,21 @@ describe("generic app contributions", () => {
     ]);
   });
 
+});
+
+describe("unavailableContributionKeys", () => {
+  const component = { name: "tile", entry: "/ui/Tile.mjs", slots: ["dashboard.home"] };
+  const row = (name: string, status: string, serving = false) => ({
+    install_id: 1, name, display_name: name, version: "1.0.0", status, serving, ui_components: [component],
+  });
+
+  test("lists widgets of installed apps that are not serving, and only those", () => {
+    const apps = [row("up", "running"), row("down", "error"), row("upgrading", "pending", true), row("off", "disabled")];
+    expect([...unavailableContributionKeys(apps as never, "dashboard.home")].sort()).toEqual(["down:tile", "off:tile"]);
+    expect(contributionsFor(apps as never, "dashboard.home").map((item) => item.key).sort()).toEqual(["up:tile", "upgrading:tile"]);
+  });
+
+  test("ignores other slots", () => {
+    expect(unavailableContributionKeys([row("down", "error")] as never, "dashboard.agent_detail").size).toBe(0);
+  });
 });

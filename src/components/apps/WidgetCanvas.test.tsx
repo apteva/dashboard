@@ -147,6 +147,27 @@ describe("sharedWidgetLayout", () => {
   });
 });
 
+describe("sharedWidgetLayout with a stopped app", () => {
+  const stored = [
+    { id: "a", component: "native:kept", size: "half" },
+    { id: "b", component: "stopped:tile", size: "half" },
+    { id: "c", component: "elsewhere:tile", size: "half" },
+  ];
+  const known: WidgetDefinition[] = [{
+    key: "native:kept", label: "Kept", supportedSizes: ["half", "full"], defaultSize: "half", render: () => null,
+  }];
+
+  test("keeps the widget of an app that is installed but not serving", () => {
+    const layout = sharedWidgetLayout(stored, known, new Set(["stopped:tile"]));
+    expect(layout?.map((widget) => widget.component)).toEqual(["native:kept", "stopped:tile"]);
+  });
+
+  test("still leaves out widgets this scope cannot provide", () => {
+    const layout = sharedWidgetLayout(stored, known);
+    expect(layout?.map((widget) => widget.component)).toEqual(["native:kept"]);
+  });
+});
+
 describe("WidgetCanvas redraws", () => {
   test("an unchanged widget keeps its instance and context when the page redraws", () => {
     const seen: Array<{ instance: unknown; settings: unknown; context: unknown }> = [];
