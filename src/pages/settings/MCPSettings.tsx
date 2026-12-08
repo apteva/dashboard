@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useState, useEffect } from "react";
 
 import { Link } from "react-router-dom";
@@ -75,8 +76,8 @@ export function MCPServersTab() {
   };
   useEffect(() => {
     load();
-    const i = setInterval(load, 5000);
-    return () => clearInterval(i);
+    const i = setVisibleInterval(load, 5000);
+    return () => clearVisibleInterval(i);
   }, [currentProject?.id]);
 
   // When the user picks a connection in the "From connection" tab, load

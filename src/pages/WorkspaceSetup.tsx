@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { PresetSetupSteps } from "../components/projects/PresetSetupSteps";
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "@apteva/ui-kit";
@@ -158,13 +159,13 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
       }));
     };
     void refreshResources();
-    const resourceTimer = window.setInterval(refreshResources, 2000);
+    const resourceTimer = setVisibleInterval(refreshResources, 2000);
     const refresh = () => { void refreshResources(); };
     window.addEventListener("apteva:agents-changed", refresh);
     window.addEventListener("apteva:apps-changed", refresh);
     return () => {
       cancelled = true;
-      window.clearInterval(resourceTimer);
+      clearVisibleInterval(resourceTimer);
       window.removeEventListener("apteva:agents-changed", refresh);
       window.removeEventListener("apteva:apps-changed", refresh);
     };

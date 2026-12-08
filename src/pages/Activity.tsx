@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -141,12 +142,12 @@ export function Activity() {
     };
 
     void load(true);
-    const timer = window.setInterval(() => {
+    const timer = setVisibleInterval(() => {
       void load(false);
     }, 10000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [projectId]);
 

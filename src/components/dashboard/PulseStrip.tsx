@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Top-of-dashboard KPI strip — five tiles that summarise project state
 // at a glance. Recomputed every 5s from /telemetry/project-stats and
 // /instances. Each tile links to the most useful place to drill in.
@@ -33,8 +34,8 @@ export function PulseStrip() {
       });
     };
     load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(t); };
   }, [projectId]);
 
   // Aggregate per-instance stats into project totals. We can't trust

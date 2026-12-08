@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useEffect } from "react";
 import { core, type Thread } from "../api";
 import { StatusDot } from "../components/StatusDot";
@@ -8,8 +9,8 @@ export function Threads() {
   useEffect(() => {
     const poll = () => core.threads().then(setThreads).catch(() => {});
     poll();
-    const interval = setInterval(poll, 3000);
-    return () => clearInterval(interval);
+    const interval = setVisibleInterval(poll, 3000);
+    return () => clearVisibleInterval(interval);
   }, []);
 
   return (

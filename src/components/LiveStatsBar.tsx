@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useState, useRef } from "react";
 import type { SubscribeFn } from "./AgentView";
 import { sleepLabel, sleepTitle, type SleepLike } from "../utils/sleepStatus";
@@ -62,8 +63,8 @@ export function LiveStatsBar({
   // call — misleading.
   const [, forceTick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => forceTick((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    const t = setVisibleInterval(() => forceTick((n) => n + 1), 1000);
+    return () => clearVisibleInterval(t);
   }, []);
 
   // Reset when switching instances.

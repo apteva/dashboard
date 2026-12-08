@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useState } from "react";
 import type { Thread, TelemetryEvent } from "../api";
 
@@ -36,8 +37,8 @@ export function ThreadGraph({ threads, selectedThread, onSelectThread }: Props) 
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(iv);
+    const iv = setVisibleInterval(() => setNow(Date.now()), 250);
+    return () => clearVisibleInterval(iv);
   }, []);
 
   useEffect(() => {

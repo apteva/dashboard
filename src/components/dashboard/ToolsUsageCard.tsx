@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Top-N tools by call count over the past 24h, across every agent in
 // the project. Surfaces:
 //
@@ -31,8 +32,8 @@ export function ToolsUsageCard() {
         .catch(() => {});
     };
     load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(t); };
   }, [projectId]);
 
   // Errors first, then calls. Same call-count gets stable name sort

@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Compact agent tile grid for the project root dashboard. One tile
 // per instance in the current project; click → /instances/:id. The
 // goal is "I can see all my agents at once" without the controls
@@ -30,8 +31,8 @@ export function AgentsGrid() {
       }).catch(() => {});
     };
     load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(t); };
   }, [projectId]);
 
   // Subscribe to the chat-unread notification stream so a freshly

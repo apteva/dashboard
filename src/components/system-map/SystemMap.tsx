@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppIcon } from "@apteva/ui-kit";
 import {
@@ -151,8 +152,8 @@ export function SystemMap({
   useEffect(() => {
     const hasTimedState = nodes.some((node) => node.lastActiveAt) || edges.some((edge) => edge.lastActiveAt || edge.softActiveAt);
     if (!hasTimedState) return;
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => setClock(Date.now()), 1000);
+    return () => clearVisibleInterval(timer);
   }, [nodes, edges]);
 
   const layout = useMemo(() => autoLayout(nodes), [nodes]);
@@ -288,8 +289,8 @@ function LiveActivityList({ activity, onSelect }: { activity: SystemMapActivity[
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 5000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => setNow(Date.now()), 5000);
+    return () => clearVisibleInterval(timer);
   }, []);
 
   const recentActivity = useMemo(() => [...activity].sort((a, b) => b.time - a.time).slice(0, 8), [activity]);

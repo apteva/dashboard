@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { devices, instances, projects as projectsAPI, type AccountDevice, type Agent, type Project, type DevicePairingRequest } from "../../api";
@@ -104,8 +105,8 @@ export function DeviceSettings() {
     const load = () => devices.list().then(result => { if (active) { setRows(result.devices); setLoaded(true); } }).catch(err => { if (active) { setError(err.message); setLoaded(true); } });
     void load();
     Promise.all([projectsAPI.list(), instances.list()]).then(([projectRows, agentRows]) => { if (active) { setProjects(projectRows || []); setAgents(agentRows || []); } }).catch(err => { if (active) setError(err.message); });
-    const timer = window.setInterval(load, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    const timer = setVisibleInterval(load, 5000);
+    return () => { active = false; clearVisibleInterval(timer); };
   }, []);
   const lookup = async (value: string) => {
     setBusy(true); setError(""); setNotice(""); setPairing(null);

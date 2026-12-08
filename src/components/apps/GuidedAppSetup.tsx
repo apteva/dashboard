@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { DeploymentPlacementEditor, deploymentSelectionReady } from "./DeploymentPlacementEditor";
 import { AppDeploymentPanel } from "./AppDeploymentPanel";
 import type { DeploymentPlacement } from "../../api";
@@ -122,8 +123,8 @@ function SetupStep({frame,active,revision,onOpen,onCreated,onDone,reportState,on
   },[active,installId,scope,busy]);
   useEffect(() => {
     if (!active || busy || !installId || !state || !["pending", "starting", "installing"].includes(state.install_status)) return;
-    const timer = window.setInterval(() => void refresh(), 5000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => void refresh(), 5000);
+    return () => clearVisibleInterval(timer);
   }, [active, busy, installId, state?.install_status]);
   const dirty = (!installId && placement.type === "backend") || (!!installId && loaded.current && savedSelected === null) || JSON.stringify(config)!==JSON.stringify(originalConfig) || JSON.stringify(bindings)!==JSON.stringify(originalBindings) || (savedSelected !== null && JSON.stringify(selected)!==JSON.stringify(savedSelected)) || (!installId && !!pf && JSON.stringify(selected)!==JSON.stringify(featuresFor(pf).filter(f=>f.default || f.id===frame.feature).map(f=>f.id)));
   reportState({busy,dirty});

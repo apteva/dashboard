@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
   ReactFlow,
@@ -212,7 +213,7 @@ export function FleetGraph({ threads, activeTools, thoughts, events = [], onNode
   }, [events.length]);
 
   useEffect(() => {
-    const interval = setInterval(() => {
+    const interval = setVisibleInterval(() => {
       const now = Date.now();
       setHotEdges((prev) => {
         const next: typeof prev = {};
@@ -222,7 +223,7 @@ export function FleetGraph({ threads, activeTools, thoughts, events = [], onNode
         return Object.keys(next).length !== Object.keys(prev).length ? next : prev;
       });
     }, 500);
-    return () => clearInterval(interval);
+    return () => clearVisibleInterval(interval);
   }, []);
 
   // Track which nodes have recent messages (for the green flash)
@@ -237,7 +238,7 @@ export function FleetGraph({ threads, activeTools, thoughts, events = [], onNode
 
   // Decay message flashes (same interval as hotEdges)
   useEffect(() => {
-    const interval = setInterval(() => {
+    const interval = setVisibleInterval(() => {
       const now = Date.now();
       setMessageFlash((prev) => {
         const next: Record<string, { from: string; expiry: number }> = {};
@@ -247,7 +248,7 @@ export function FleetGraph({ threads, activeTools, thoughts, events = [], onNode
         return Object.keys(next).length !== Object.keys(prev).length ? next : prev;
       });
     }, 500);
-    return () => clearInterval(interval);
+    return () => clearVisibleInterval(interval);
   }, []);
 
   // Build final nodes

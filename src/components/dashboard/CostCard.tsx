@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // 24h cost card — sparkline + per-instance breakdown.
 //
 // Data: /telemetry/project-timeline at 1h buckets. We don't have a
@@ -33,8 +34,8 @@ export function CostCard() {
       });
     };
     load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(t); };
   }, [projectId]);
 
   const total = useMemo(
