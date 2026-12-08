@@ -1,6 +1,7 @@
 import { MEMORY_LEVELS } from "../components/memory/memoryLevels";
 import { useMemoryLevels } from "../components/memory/useMemoryLevels";
 import type { MemoryLevel } from "../api";
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { behaviorDescriptions, behaviorExplanation } from "../agentBehavior";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -135,8 +136,8 @@ export function Agents() {
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => setNow(Date.now()), 1000);
+    return () => clearVisibleInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -145,10 +146,10 @@ export function Agents() {
       if (!cancelled) setRollout(value);
     }).catch(() => {});
     void refresh();
-    const timer = window.setInterval(refresh, rollout?.state === "running" ? 1500 : 10000);
+    const timer = setVisibleInterval(refresh, rollout?.state === "running" ? 1500 : 10000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [rollout?.state]);
 
@@ -289,8 +290,8 @@ export function Agents() {
     setCapabilityCatalog({ apps: [], connections: [], inventory: [] });
     setLastActive({});
     load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const t = setVisibleInterval(load, 5000);
+    return () => clearVisibleInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey]);
 
@@ -345,8 +346,8 @@ export function Agents() {
       }));
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 30_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const timer = setVisibleInterval(() => void refresh(), 30_000);
+    return () => { cancelled = true; clearVisibleInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeProjectKey]);
 
@@ -364,8 +365,8 @@ export function Agents() {
       }
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 30_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const timer = setVisibleInterval(() => void refresh(), 30_000);
+    return () => { cancelled = true; clearVisibleInterval(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeProjectKey]);
 
@@ -444,10 +445,10 @@ export function Agents() {
       ])));
     };
     void refresh();
-    const t = setInterval(() => void refresh(), 15_000);
+    const t = setVisibleInterval(() => void refresh(), 15_000);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      clearVisibleInterval(t);
     };
     // The key changes only when fleet membership/runtime state changes; the
     // 5s list refresh no longer tears down and immediately restarts this poll.

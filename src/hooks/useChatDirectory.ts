@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useCallback, useEffect, useState } from "react";
 import { chat, instances, platformHelper, type Agent, type ChatRow, type UnreadSummaryRow } from "../api";
 import { conversationsWithoutHelper } from "../components/chat/helperConversationModel";
@@ -44,10 +45,10 @@ export function useChatDirectory(projectId: string) {
     });
 
     void load();
-    const timer = window.setInterval(() => { void load(); }, REFRESH_MS);
+    const timer = setVisibleInterval(() => { void load(); }, REFRESH_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [projectId]);
 

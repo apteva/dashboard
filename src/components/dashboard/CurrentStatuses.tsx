@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { chat, type CurrentStatusMessageRow } from "../../api";
@@ -18,14 +19,14 @@ export function useCurrentStatuses(projectId?: string) {
     };
     window.addEventListener("apteva.statusMessage", onStatus);
     window.addEventListener("apteva.chatStreamRecovered", onStatus);
-    const timer = window.setInterval(() => {
+    const timer = setVisibleInterval(() => {
       setNow(Date.now());
       load();
     }, 60_000);
     return () => {
       window.removeEventListener("apteva.statusMessage", onStatus);
       window.removeEventListener("apteva.chatStreamRecovered", onStatus);
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [load]);
 

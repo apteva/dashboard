@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -146,10 +147,10 @@ export function ContextAgentChatWidget({
     };
 
     void load();
-    const timer = window.setInterval(() => { void load(); }, REFRESH_MS);
+    const timer = setVisibleInterval(() => { void load(); }, REFRESH_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [open, projectId, rememberSelection]);
 

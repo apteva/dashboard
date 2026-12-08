@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppIcon } from "@apteva/ui-kit";
 import { apps, auth, privateApps, type AppPreflight, type AppRow, type MarketplaceEntry, type PrivateInstall } from "../../api";
@@ -56,8 +57,8 @@ export function PrivateAppsSettings() {
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     if (!list?.some(a => busyStatuses.includes(a.status))) return;
-    const timer = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => void load(), 4000);
+    return () => clearVisibleInterval(timer);
   }, [list]);
 
   const run = async (app: PrivateInstall, action: () => Promise<unknown>, done: string) => {

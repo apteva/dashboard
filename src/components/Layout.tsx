@@ -10,6 +10,7 @@ import { useProjects } from "../hooks/useProjects";
 import { normalizeProjectColor } from "./projects/projectColor";
 import { ALL_PROJECTS_VALUE, scopeFromLink } from "../hooks/projectScopeLinks";
 import { useAuth } from "../hooks/useAuth";
+import { subscribeProjectChanges } from "../state/projectChanges";
 import { useAudience, type AudienceSection } from "../hooks/useAudience";
 import { AccountMenu } from "./AccountMenu";
 import { NotificationsTray } from "./NotificationsTray";
@@ -51,6 +52,10 @@ const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/analytics": "usage",
   "/settings": "settings",
 };
+
+// App row fields the sidebar never reads. Together they are most of the
+// app list's size.
+const APP_NAV_OMIT = ["description", "publishes", "surfaces", "ui_components"];
 
 export function Layout() {
   const { t } = useTranslation();
@@ -168,23 +173,29 @@ export function Layout() {
     const id = currentProject.id;
     if (document.hidden || sidebarPending.current.has(id)) return;
     sidebarPending.current.add(id);
-    instances.list(id)
+    // The sidebar shows a name and a mark; the directive is most of the
+    // list's size and is not read here.
+    instances.list(id, { omit: ["directive"] })
       .then((rows) => { if (sidebarScope.current === id) setSidebarAgents(rows || []); })
       .catch(() => { if (sidebarScope.current === id) setSidebarAgents([]); })
       .finally(() => sidebarPending.current.delete(id));
   }, [audience, currentProject?.id]);
 
+  const sidebarProject = audience === "personal" ? currentProject?.id : undefined;
   useEffect(() => {
     refreshSidebarAgents();
     window.addEventListener("apteva:agents-changed", refreshSidebarAgents);
- document.addEventListener("visibilitychange", refreshSidebarAgents);
-    const timer = window.setInterval(refreshSidebarAgents, 10_000);
+    // The server says when the project's agents changed (and the subscription
+    // re-reads when the tab is shown again), so there is no timer here. On a
+    // server without the stream the subscription calls back every ten seconds.
+    const unsubscribe = sidebarProject
+      ? subscribeProjectChanges(sidebarProject, "agents", refreshSidebarAgents)
+      : undefined;
     return () => {
       window.removeEventListener("apteva:agents-changed", refreshSidebarAgents);
- document.removeEventListener("visibilitychange", refreshSidebarAgents);
-      window.clearInterval(timer);
+      unsubscribe?.();
     };
-  }, [refreshSidebarAgents]);
+  }, [refreshSidebarAgents, sidebarProject]);
 
   // The authenticated dashboard is a viewport shell: pages provide their own
   // scroll containers. Keep the browser document itself locked while Layout is
@@ -343,8 +354,8 @@ export function Layout() {
   // window dispatches an "apteva:apps-changed" event. The Apps page
   // fires that event after install/uninstall + while polling pending
   // rows, so a freshly-installed app's sidebar entry appears the
-  // instant the install flips to running. A 5s background poll is
-  // there as a safety net for events we somehow miss.
+  // instant the install flips to running. Changes made elsewhere (another
+  // tab, an agent, an upgrade) arrive on the project's change stream.
   const [appNav, setAppNav] = useState<
     {
       name: string;
@@ -372,7 +383,7 @@ export function Layout() {
     }
     const epoch = ++fetchEpochRef.current;
     apps
-      .list(currentProject.id)
+      .list(currentProject.id, undefined, { omit: APP_NAV_OMIT })
       .then((rows) => {
         if (epoch !== fetchEpochRef.current) return; // stale response
         const out: {
@@ -416,12 +427,17 @@ export function Layout() {
     refreshAppNav();
     const onAppsChanged = () => refreshAppNav();
     window.addEventListener("apteva:apps-changed", onAppsChanged);
-    const id = setInterval(refreshAppNav, 5000);
+    // Installs made in another tab or by an agent arrive on the project's
+    // change stream. On a server without it the subscription calls back
+    // every ten seconds, and never while the tab is hidden.
+    const unsubscribe = currentProject?.id
+      ? subscribeProjectChanges(currentProject.id, "apps", refreshAppNav)
+      : undefined;
     return () => {
       window.removeEventListener("apteva:apps-changed", onAppsChanged);
-      clearInterval(id);
+      unsubscribe?.();
     };
-  }, [refreshAppNav]);
+  }, [refreshAppNav, currentProject?.id]);
 
   const pinnedAppNames = new Set(
     preferredSidebarAppNames(appNav, projectUILayout),

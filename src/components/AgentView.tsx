@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { AgentResourcesPanel } from "./AgentResourcesPanel";
 import { useOptionalAuth } from "../hooks/useAuth";
 import { realtimeSelection, type RealtimeProviderConfig } from "../realtime/config";
@@ -511,14 +512,14 @@ export function AgentView({
       void reconcile();
     };
     void reconcile();
-    const interval = window.setInterval(() => void reconcile(), 5_000);
+    const interval = setVisibleInterval(() => void reconcile(), 5_000, { catchUp: false });
     window.addEventListener("online", recover);
     window.addEventListener("apteva.telemetry.reconnected", recover);
     window.addEventListener("apteva.telemetry.gap", recover);
     document.addEventListener("visibilitychange", recover);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      clearVisibleInterval(interval);
       window.removeEventListener("online", recover);
       window.removeEventListener("apteva.telemetry.reconnected", recover);
       window.removeEventListener("apteva.telemetry.gap", recover);
@@ -533,8 +534,8 @@ export function AgentView({
     };
     poll();
     if (instance.status !== "running") return;
-    const interval = setInterval(poll, 3000);
-    return () => clearInterval(interval);
+    const interval = setVisibleInterval(poll, 3000);
+    return () => clearVisibleInterval(interval);
   }, [instance.id, instance.status]);
 
   const advancedContent =
@@ -909,10 +910,10 @@ export function AgentRuntimePanel({
     };
     load();
     if (instance.status !== "running") return () => { cancelled = true; };
-    const t = setInterval(load, 5000);
+    const t = setVisibleInterval(load, 5000);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      clearVisibleInterval(t);
     };
   }, [instance.id, instance.project_id, instance.status]);
 
@@ -1313,8 +1314,8 @@ function statusFallbackForInstance(status: string) {
 function SleepPill({ sleep }: { sleep: Status | { sleep_state?: string } | null }) {
   const [, tick] = useState(0);
   useEffect(() => {
-    const t = window.setInterval(() => tick((n) => n + 1), 1000);
-    return () => window.clearInterval(t);
+    const t = setVisibleInterval(() => tick((n) => n + 1), 1000);
+    return () => clearVisibleInterval(t);
   }, []);
   const now = Date.now();
   const progress = sleepProgress(sleep, now);
@@ -2224,10 +2225,10 @@ function ThreadSummary({
       if (!cancelled) setThreadStats(totals);
     };
     load();
-    const timer = window.setInterval(load, 7000);
+    const timer = setVisibleInterval(load, 7000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [instanceId, running, visibleThreadIds.join("|")]);
 

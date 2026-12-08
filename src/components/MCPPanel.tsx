@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { AppIcon } from "@apteva/ui-kit";
 import { useState, useEffect } from "react";
 import { core, mcpServers, type MCPServer, type MCPServerConfig } from "../api";
@@ -46,8 +47,8 @@ export function MCPPanel({ instanceId, running }: Props) {
   useEffect(() => {
     load();
     if (!running) return;
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const t = setVisibleInterval(load, 5000);
+    return () => clearVisibleInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instanceId, running]);
 

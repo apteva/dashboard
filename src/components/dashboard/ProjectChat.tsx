@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Project-wide chat aggregator. Sidebar lists every instance in the
 // project that has the channel-chat app available; the main pane
 // embeds the existing ChatPanel for whichever instance is focused.
@@ -116,8 +117,8 @@ export function ProjectChat() {
       });
     };
     load();
-    const t = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(t); };
   }, [projectId]);
 
   // Pick a sensible default focus the first time the panel renders

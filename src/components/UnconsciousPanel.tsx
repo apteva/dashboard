@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useMemo, useState } from "react";
 import { core, instances as instancesAPI, telemetry, type BackgroundMemoryState, type Thread, type TelemetryEvent } from "../api";
 
@@ -246,8 +247,8 @@ export function UnconsciousPanel({ instanceId, compact = false, onAgentReload }:
 
   useEffect(() => {
     reload();
-    const id = setInterval(reload, 5000);
-    return () => clearInterval(id);
+    const id = setVisibleInterval(reload, 5000);
+    return () => clearVisibleInterval(id);
   }, [instanceId]);
 
   const state = useMemo(() => derive(thread, events), [thread, events]);

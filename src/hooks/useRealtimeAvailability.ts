@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { realtimeSelection } from "../realtime/config";
 import { useEffect, useState } from "react";
 import { core, type RealtimeAvailability } from "../api";
@@ -38,10 +39,10 @@ export function useRealtimeAvailability(agentId?: number, running = false): Real
       });
     };
     refresh();
-    const timer = window.setInterval(refresh, 15_000);
+    const timer = setVisibleInterval(refresh, 15_000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      clearVisibleInterval(timer);
     };
   }, [agentId, running]);
   return value;

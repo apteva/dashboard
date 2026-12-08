@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useState, useMemo } from "react";
 import { core, type MemoryItem } from "../api";
 import { Modal } from "./Modal";
@@ -87,8 +88,8 @@ export function MemoryPanel({ instanceId }: Props) {
     // Poll every 10s so new remembers show up while the agent is
     // working without hammering the core. The embedding recompute on
     // update is already the expensive part of a write; the read is cheap.
-    const t = setInterval(load, 10_000);
-    return () => clearInterval(t);
+    const t = setVisibleInterval(load, 10_000);
+    return () => clearVisibleInterval(t);
   }, [instanceId]);
 
   const tags = useMemo(() => {

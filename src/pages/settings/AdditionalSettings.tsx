@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { platform, type PlatformStatus } from "../../api";
@@ -11,9 +12,9 @@ export function PublicAddressPage() {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
-    const timer = setInterval(refresh, 15000);
+    const timer = setVisibleInterval(refresh, 15000);
     window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    return () => { clearVisibleInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
   return <div className="w-full space-y-6"><ConnectionSummary revision={revision} />{user && user.role === "admin" && <ServerTab section="public" />}</div>;
 }

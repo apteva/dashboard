@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useCallback, useEffect, useState } from "react";
 import { devices, type AccountDevice, type Agent, type Project, type DeviceToolGrant, type DeviceEventBinding, type DeviceEventDelivery } from "../../api";
 
@@ -22,7 +23,7 @@ export function DeviceAgentSettings({ device, agents, projects }: {device: Accou
     const [g,b,d] = await Promise.all([devices.grants(device.id), devices.bindings(device.id), devices.deliveries(device.id)]);
     setGrants(g.grants); setBindings(b.bindings); setDeliveries(d.deliveries);
   }, [device.id]);
-  useEffect(() => { let active=true; const load=()=>{ if (active) void reload().catch(err => { if(active) setError(err.message); }); }; load(); const timer=window.setInterval(load,5000); return ()=>{active=false;window.clearInterval(timer);}; }, [reload]);
+  useEffect(() => { let active=true; const load=()=>{ if (active) void reload().catch(err => { if(active) setError(err.message); }); }; load(); const timer=setVisibleInterval(load,5000); return ()=>{active=false;clearVisibleInterval(timer);}; }, [reload]);
   const act = async (fn: () => Promise<unknown>) => { setBusy(true);setError("");try{await fn();await reload();}catch(err){setError(err instanceof Error?err.message:"Device settings could not be saved.");}finally{setBusy(false);} };
   const label = (id: number) => {const a=agents.find(row=>row.id===id);const p=projects.find(row=>row.id===a?.project_id);return a ? `${a.name}${p ? " · "+p.name : ""}` : `Agent ${id}`;};
   const agentOptions = <><option value="">Choose an agent</option>{agents.map(a=><option key={a.id} value={a.id}>{label(a.id)}</option>)}</>;

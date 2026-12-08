@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Right-pane summary of the focused agent — gives the operator
 // situational awareness without leaving the chat.
 //
@@ -66,8 +67,8 @@ export function AgentContextCard({ instance, chatId }: Props) {
       });
     };
     load();
-    const tk = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(tk); };
+    const tk = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(tk); };
   }, [instance.id, instance.status]);
 
   const handlePause = async () => {

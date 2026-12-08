@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { telemetry, type UsageGroup, type UsageGroupBy, type UsageReport } from "../api";
@@ -162,8 +163,8 @@ export function Analytics() {
         .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Could not load usage"); });
     };
     load();
-    const timer = window.setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    const timer = setVisibleInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearVisibleInterval(timer); };
   }, [projectId, from, to, groupBy, queryKey]);
 
   // A report for other controls is stale.
