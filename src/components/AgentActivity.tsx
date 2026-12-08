@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useState } from "react";
 import type { Thread } from "../api";
 import type { RuntimeEventItem } from "./AgentView";
@@ -98,8 +99,8 @@ export function AgentActivity({ events, loading, compact = false, onDetails, too
   useEffect(() => {
     if (!hasPendingThought) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const timer = setVisibleInterval(() => setNow(Date.now()), 1000);
+    return () => clearVisibleInterval(timer);
   }, [hasPendingThought]);
 
   return <div className="min-w-0">

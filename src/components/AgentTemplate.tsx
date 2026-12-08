@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { instances, type Agent, type AgentTemplateStatus } from "../api";
@@ -25,8 +26,8 @@ export function useAgentTemplateStatus(agent: Agent) {
   }, [agent.id]);
   useEffect(() => {
     reload();
-    const interval = window.setInterval(reload, 60_000);
-    return () => window.clearInterval(interval);
+    const interval = setVisibleInterval(reload, 60_000);
+    return () => clearVisibleInterval(interval);
     // Instructions, mode and runtime changes can all change the link's state.
   }, [reload, agent.directive, agent.mode, agent.status]);
   return { status, setStatus, reload };

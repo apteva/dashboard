@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { instances, core, type Agent as InstanceType, type Thread } from "../api";
@@ -46,8 +47,8 @@ export function Agent() {
     setNotFound(false);
     setPreloadedThreads([]);
     load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const t = setVisibleInterval(load, 5000);
+    return () => clearVisibleInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instanceId]);
 

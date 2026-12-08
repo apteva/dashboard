@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useState } from "react";
 import { telemetry, type Agent, type TelemetryStats } from "../api";
 import type { SubscribeFn } from "./AgentView";
@@ -22,12 +23,12 @@ export function useAgentUsage(agentId: number, subscribe: SubscribeFn) {
       finally { loading = false; }
     };
     void load();
-    const timer = setInterval(load, 30000);
+    const timer = setVisibleInterval(load, 30000);
     const unsubscribe = subscribe((event) => {
       if (!["llm.done", "llm.error", "tool.result"].includes(event.type) || pending) return;
       pending = setTimeout(() => { pending = undefined; void load(); }, 1000);
     });
-    return () => { cancelled = true; clearInterval(timer); clearTimeout(pending); unsubscribe(); };
+    return () => { cancelled = true; clearVisibleInterval(timer); clearTimeout(pending); unsubscribe(); };
   }, [agentId, subscribe]);
   return { stats, error };
 }

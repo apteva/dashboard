@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useEffect } from "react";
 import type { Thread } from "../api";
 import type { SubscribeFn } from "./AgentView";
@@ -118,7 +119,7 @@ export function FleetCards({ threads, subscribe, activeTools, thoughts }: FleetC
 
   // Decay flashes + prune old tools
   useEffect(() => {
-    const interval = setInterval(() => {
+    const interval = setVisibleInterval(() => {
       const now = Date.now();
       setMessageFlash((prev) => {
         const next: Record<string, { from: string; text: string; expiry: number }> = {};
@@ -129,7 +130,7 @@ export function FleetCards({ threads, subscribe, activeTools, thoughts }: FleetC
       });
       setTools((prev) => prev.filter((t) => Date.now() - t.time < 30000));
     }, 1000);
-    return () => clearInterval(interval);
+    return () => clearVisibleInterval(interval);
   }, []);
 
   if (threads.length === 0) {

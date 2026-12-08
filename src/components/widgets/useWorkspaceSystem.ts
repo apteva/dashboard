@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTelemetryConnectionState, type TelemetryConnectionState } from "../../hooks/useTelemetryBus";
 import type { RuntimeEventItem } from "../../utils/runtimeActivity";
@@ -31,7 +32,7 @@ export function useWorkspaceSystem(data: WorkspaceData, rows: RuntimeEventItem[]
   const [now, setNow] = useState(Date.now);
   const connection = useTelemetryConnectionState();
   const connected = useConnectedWithGrace(connection);
-  useEffect(() => { if (!enabled) return; const timer = window.setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(timer); }, [enabled]);
+  useEffect(() => { if (!enabled) return; const timer = setVisibleInterval(() => setNow(Date.now()), 5000); return () => clearVisibleInterval(timer); }, [enabled]);
   const model = useMemo(() => workspaceModel(data), [data.agents, data.apps, data.connections, data.skills, data.inventory, data.attachments, data.statuses]);
   const activity = useMemo(() => new Map(rows.map(item => {
     const resource = activityResource(item, data, model.resources, model.edges);

@@ -1614,11 +1614,15 @@ export const platformHelper = {
 };
 
 export const instances = {
-  list: (projectId?: string) => {
-    const params = projectId
-      ? `?project_id=${encodeURIComponent(projectId)}`
-      : "";
-    return request<Agent[]>("GET", `/agents${params}`);
+  // omit names row fields the caller does not read (for example the
+  // directive, most of the list's size). The server leaves them out; an
+  // older server ignores the parameter and sends whole rows.
+  list: (projectId?: string, options?: { omit?: string[] }) => {
+    const params = new URLSearchParams();
+    if (projectId) params.set("project_id", projectId);
+    if (options?.omit?.length) params.set("omit", options.omit.join(","));
+    const q = params.toString() ? `?${params.toString()}` : "";
+    return request<Agent[]>("GET", `/agents${q}`);
   },
 
   create: (
@@ -3963,10 +3967,12 @@ export const apps = {
 
   // --- v2 Apps system (sidecar-based, see github.com/apteva/app-sdk) ---
 
-  list: (projectId?: string, scope?: "global") => {
+  // omit names row fields the caller does not read; see instances.list.
+  list: (projectId?: string, scope?: "global", options?: { omit?: string[] }) => {
     const params = new URLSearchParams();
     if (projectId) params.set("project_id", projectId);
     if (scope) params.set("scope", scope);
+    if (options?.omit?.length) params.set("omit", options.omit.join(","));
     const q = params.toString() ? `?${params.toString()}` : "";
     return request<AppRow[]>("GET", `/apps${q}`).then((rows) =>
       rows.map((row) => ({

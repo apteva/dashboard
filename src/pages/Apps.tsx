@@ -1,3 +1,4 @@
+import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { DeploymentBadge, deploymentMatches } from "../components/apps/DeploymentBadge";
 import { DeploymentPlacementEditor, deploymentSelectionReady } from "../components/apps/DeploymentPlacementEditor";
 import type { DeploymentPlacement } from "../api";
@@ -325,7 +326,7 @@ export function Apps() {
     if (!anyPending) return;
     let cancelled = false;
     const projectId = currentProject?.id;
-    const id = setInterval(() => {
+    const id = setVisibleInterval(() => {
       apps.list(projectId, listScope).then((next) => {
         if (cancelled) return;
         setRows((prev) => {
@@ -340,7 +341,7 @@ export function Apps() {
     }, 1000);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      clearVisibleInterval(id);
     };
   }, [tab, installedRows, currentProject?.id, listScope]);
 
