@@ -13,7 +13,7 @@ import { HomeAgentOperations, HomeUsageSummary } from "../dashboard/HomePanels";
 import { Link } from "react-router-dom";
 import type { InstanceStats, CurrentStatusMessageRow } from "../../api";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
-import { WIDGET_SIZES } from "../apps/contributions";
+import { WIDGET_SIZES, widgetRowsHeight, type WidgetRows } from "../apps/contributions";
 import type { WidgetActionBridge, WidgetContext, WidgetRenderContext } from "../apps/widgetContext";
 
 export interface NativeWidgetContext extends WorkspaceData {
@@ -33,6 +33,10 @@ export interface NativeWidgetContext extends WorkspaceData {
   widgetActions: WidgetActionBridge;
 }
 
+/** Heights for widgets that need more than one short canvas row to show
+ * anything useful. Short is left to widgets that are a line or two. */
+const ROOMY_ROWS: WidgetRows[] = [2, 3];
+
 const rowsSchema = {
   type: "object",
   properties: {
@@ -42,7 +46,7 @@ const rowsSchema = {
       minimum: 3,
       maximum: 12,
       default: 6,
-      description: "How many items to show before linking to the full list.",
+      description: "How many items to show before linking to the full list. With a set height the widget shows as many as fit instead.",
     },
   },
 } as Record<string, unknown>;
@@ -54,9 +58,9 @@ const rowsSchema = {
 export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDefinition[] {
   const appRows = context.apps;
   const definitions: WidgetDefinition[] = [
-    { key: "native:helper", label: "Apteva Helper", description: "Build through the existing Conversations chat widget.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
-    { key: "native:system-map", label: "Agents & capabilities", description: "Compact agent cards with live status and attached apps and integrations.", supportedSizes: WIDGET_SIZES, defaultSize: "full", kind: "builtin", render: (_instance, renderContext) => <SystemMapWidget {...context} renderContext={renderContext} /> },
-    { key: "native:result-preview", label: "Result / preview", description: "Inspect selected activity and app outputs.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <ResultPreviewWidget {...context} renderContext={renderContext} /> },
+    { key: "native:helper", supportedRows: ROOMY_ROWS, label: "Apteva Helper", description: "Build through the existing Conversations chat widget.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
+    { key: "native:system-map", supportedRows: ROOMY_ROWS, label: "Agents & capabilities", description: "Compact agent cards with live status and attached apps and integrations.", supportedSizes: WIDGET_SIZES, defaultSize: "full", kind: "builtin", render: (_instance, renderContext) => <SystemMapWidget {...context} renderContext={renderContext} /> },
+    { key: "native:result-preview", supportedRows: ROOMY_ROWS, label: "Result / preview", description: "Inspect selected activity and app outputs.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <ResultPreviewWidget {...context} renderContext={renderContext} /> },
     {
       key: "native:workspace-summary",
       label: "Workspace overview",
@@ -72,7 +76,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       ),
     },
     {
-      key: "native:quick-actions",
+      key: "native:quick-actions", supportedRows: ROOMY_ROWS,
       label: "Quick actions",
       description: "Start common workspace actions without leaving the page.",
       supportedSizes: WIDGET_SIZES,
@@ -86,7 +90,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       ),
     },
     {
-      key: "native:context-inspector",
+      key: "native:context-inspector", supportedRows: ROOMY_ROWS,
       label: "Inspector",
       description: "Inspect and act on the item selected in another widget.",
       supportedSizes: WIDGET_SIZES,
@@ -114,7 +118,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       ),
     },
     {
-      key: "native:agents",
+      key: "native:agents", supportedRows: ROOMY_ROWS,
       label: "Agents",
       description: "Your agents and their current state.",
       supportedSizes: WIDGET_SIZES,
@@ -122,10 +126,10 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       defaultSettings: { max_rows: 6 },
       settingsSchema: rowsSchema,
       kind: "builtin",
-      render: (instance) => <NativeAgentsWidget {...context} settings={instance.settings} />,
+      render: (instance) => <NativeAgentsWidget {...context} settings={instance.settings} rows={instance.rows} />,
     },
     {
-      key: "native:apps",
+      key: "native:apps", supportedRows: ROOMY_ROWS,
       label: "Apps",
       description: "Installed apps available in this workspace.",
       supportedSizes: WIDGET_SIZES,
@@ -133,10 +137,10 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       defaultSettings: { max_rows: 6 },
       settingsSchema: rowsSchema,
       kind: "builtin",
-      render: (instance) => <NativeAppsWidget apps={appRows} widgetActions={context.widgetActions} settings={instance.settings} />,
+      render: (instance) => <NativeAppsWidget apps={appRows} widgetActions={context.widgetActions} settings={instance.settings} rows={instance.rows} />,
     },
     {
-      key: "native:integrations",
+      key: "native:integrations", supportedRows: ROOMY_ROWS,
       label: "Integrations",
       description: "Connected services and the tools they provide.",
       supportedSizes: WIDGET_SIZES,
@@ -144,10 +148,10 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       defaultSettings: { max_rows: 6 },
       settingsSchema: rowsSchema,
       kind: "builtin",
-      render: (instance) => <NativeIntegrationsWidget connections={context.connections} widgetActions={context.widgetActions} settings={instance.settings} />,
+      render: (instance) => <NativeIntegrationsWidget connections={context.connections} widgetActions={context.widgetActions} settings={instance.settings} rows={instance.rows} />,
     },
     {
-      key: "native:skills",
+      key: "native:skills", supportedRows: ROOMY_ROWS,
       label: "Skills",
       description: "Reusable instructions available to your agents.",
       supportedSizes: WIDGET_SIZES,
@@ -155,10 +159,10 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       defaultSettings: { max_rows: 6 },
       settingsSchema: rowsSchema,
       kind: "builtin",
-      render: (instance) => <NativeSkillsWidget skills={context.skills} widgetActions={context.widgetActions} settings={instance.settings} />,
+      render: (instance) => <NativeSkillsWidget skills={context.skills} widgetActions={context.widgetActions} settings={instance.settings} rows={instance.rows} />,
     },
     {
-      key: "native:agent-activity",
+      key: "native:agent-activity", supportedRows: ROOMY_ROWS,
       label: "Agent activity",
       description: "Current work, progress, blockers, and next steps across your agents.",
       supportedSizes: WIDGET_SIZES,
@@ -184,7 +188,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
       render: () => <HomeUsageSummary agents={context.agents} stats={context.stats} />,
     },
     {
-      key: "native:activity",
+      key: "native:activity", supportedRows: ROOMY_ROWS,
       label: "Live activity",
       description: "Significant agent actions and tool events.",
       supportedSizes: WIDGET_SIZES,
@@ -289,9 +293,9 @@ function NativeWidgetCard({
   );
 }
 
-function NativeAgentsWidget({ agents, statuses, projectNames, widgetActions, settings }: NativeWidgetContext & { settings?: Record<string, unknown> }) {
+function NativeAgentsWidget({ agents, statuses, projectNames, widgetActions, settings, rows: height }: NativeWidgetContext & { settings?: Record<string, unknown>; rows?: WidgetRows }) {
   // Active agents first: with many agents only the start of the list shows.
-  const rows = orderAgentDirectory(agents, statuses).slice(0, settingRows(settings));
+  const rows = orderAgentDirectory(agents, statuses).slice(0, listRows(settings, height));
   return <NativeWidgetCard title="Agents" subtitle="Your agents, most recently active first." count={agentCountLabel(agents)} href="/agents">
     {rows.length === 0 ? <EmptyResource text="No agents in this scope yet." /> : <ul className="divide-y divide-border">{rows.map((row) => { const agent = row.agent; return (
       <li key={agent.id}><button type="button" onClick={() => widgetActions.select({ type: "agent", id: agent.id, label: agent.name, projectId: agent.project_id })} className="flex w-full text-left min-h-[56px] items-center gap-3 px-4 py-2 transition-colors hover:bg-bg-hover">
@@ -303,8 +307,8 @@ function NativeAgentsWidget({ agents, statuses, projectNames, widgetActions, set
   </NativeWidgetCard>;
 }
 
-function NativeAppsWidget({ apps, widgetActions, settings }: { apps: AppRow[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown> }) {
-  const rows = apps.slice(0, settingRows(settings));
+function NativeAppsWidget({ apps, widgetActions, settings, rows: height }: { apps: AppRow[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown>; rows?: WidgetRows }) {
+  const rows = apps.slice(0, listRows(settings, height));
   return <NativeWidgetCard title="Apps" subtitle="Installed apps available in this workspace." count={apps.length} href="/apps">
     {rows.length === 0 ? <EmptyResource text="No apps installed in this scope yet." action="Browse apps" href="/apps" /> : <ul className="divide-y divide-border">{rows.map((app) => (
       <li key={app.install_id}><button type="button" onClick={() => widgetActions.select({ type: "app", id: app.install_id, label: app.display_name || app.name, projectId: app.project_id })} className="flex w-full text-left min-h-[56px] items-center gap-3 px-4 py-2 transition-colors hover:bg-bg-hover">
@@ -316,8 +320,8 @@ function NativeAppsWidget({ apps, widgetActions, settings }: { apps: AppRow[]; w
   </NativeWidgetCard>;
 }
 
-function NativeIntegrationsWidget({ connections, widgetActions, settings }: { connections: ConnectionInfo[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown> }) {
-  const rows = connections.slice(0, settingRows(settings));
+function NativeIntegrationsWidget({ connections, widgetActions, settings, rows: height }: { connections: ConnectionInfo[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown>; rows?: WidgetRows }) {
+  const rows = connections.slice(0, listRows(settings, height));
   return <NativeWidgetCard title="Integrations" subtitle="Connected services and their tools." count={connections.length} href="/integrations">
     {rows.length === 0 ? <EmptyResource text="No integrations connected in this scope yet." action="Connect an integration" href="/integrations" /> : <ul className="divide-y divide-border">{rows.map((connection) => (
       <li key={connection.id}><button type="button" onClick={() => widgetActions.select({ type: "integration", id: connection.id, label: connection.name || connection.app_name, projectId: connection.project_id })} className="flex w-full text-left min-h-[56px] items-center gap-3 px-4 py-2 transition-colors hover:bg-bg-hover">
@@ -329,8 +333,8 @@ function NativeIntegrationsWidget({ connections, widgetActions, settings }: { co
   </NativeWidgetCard>;
 }
 
-function NativeSkillsWidget({ skills, widgetActions, settings }: { skills: Skill[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown> }) {
-  const rows = skills.slice(0, settingRows(settings));
+function NativeSkillsWidget({ skills, widgetActions, settings, rows: height }: { skills: Skill[]; widgetActions: WidgetActionBridge; settings?: Record<string, unknown>; rows?: WidgetRows }) {
+  const rows = skills.slice(0, listRows(settings, height));
   return <NativeWidgetCard title="Skills" subtitle="Reusable instructions for your agents." count={skills.length} href="/skills">
     {rows.length === 0 ? <EmptyResource text="No skills available in this scope yet." action="Manage skills" href="/skills" /> : <ul className="divide-y divide-border">{rows.map((skill) => (
       <li key={skill.id}><button type="button" onClick={() => widgetActions.select({ type: "skill", id: skill.id, label: skill.name, projectId: skill.project_id })} className="flex w-full text-left min-h-[56px] items-center gap-3 px-4 py-2 transition-colors hover:bg-bg-hover">
@@ -354,6 +358,18 @@ function StatusPill({ status }: { status?: string }) {
       ? "border-red/30 bg-red/10 text-red"
       : "border-yellow/30 bg-yellow/10 text-yellow";
   return <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold capitalize ${classes}`}>{normalized}</span>;
+}
+
+// A list row is 56 px plus its divider; the card header and borders take 66.
+const LIST_ROW_HEIGHT = 57;
+const LIST_CHROME_HEIGHT = 66;
+
+/** How many list rows to draw. A widget with a set height shows exactly as
+ * many as fit, so the list never scrolls inside its tile or leaves a gap;
+ * without one it follows its "Rows" setting. */
+export function listRows(settings?: Record<string, unknown>, height?: WidgetRows) {
+  if (!height) return settingRows(settings);
+  return Math.max(1, Math.floor((widgetRowsHeight(height) - LIST_CHROME_HEIGHT + 1) / LIST_ROW_HEIGHT));
 }
 
 function settingRows(settings?: Record<string, unknown>) {

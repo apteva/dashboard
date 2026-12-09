@@ -58,6 +58,10 @@ export interface UIComponentSpec {
   recommended_views?: Array<"personal" | "business" | "developer">;
   supported_sizes?: DashboardWidgetSize[];
   default_size?: DashboardWidgetSize;
+  /** Heights, in canvas rows (1 to 3), the widget is designed for. */
+  supported_rows?: number[];
+  /** Height a new instance starts at; absent means it fits its content. */
+  default_rows?: number;
   props_schema?: Record<string, unknown>;
   settings_schema?: Record<string, unknown>;
   settings_ui?: import("./widgetSettings").WidgetSettingsUI;

@@ -42,8 +42,28 @@ export const WIDGET_SIZE_NAMES: Record<WidgetSize, string> = {
   full: "Full width",
 };
 
-/** One column on phones, two from md, four from xl. */
-export const WIDGET_CANVAS_GRID = "grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4";
+/** One column on phones, two from md, four from xl. Dense flow lets a
+ * later, smaller widget fill a gap an earlier one left, so widgets of
+ * different shapes pack into a mosaic without being placed by hand. */
+export const WIDGET_CANVAS_GRID = "grid grid-flow-row-dense grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4";
+
+/** A widget's height in canvas rows. Without one it fits its content. */
+export type WidgetRows = 1 | 2 | 3;
+export const WIDGET_ROWS: WidgetRows[] = [1, 2, 3];
+export const WIDGET_ROW_LABELS: Record<WidgetRows, string> = { 1: "S", 2: "M", 3: "L" };
+export const WIDGET_ROW_NAMES: Record<WidgetRows, string> = { 1: "Short", 2: "Medium height", 3: "Tall" };
+/** Height of one canvas row and the gap between rows (gap-4), in pixels. */
+export const WIDGET_ROW_HEIGHT = 160;
+export const WIDGET_ROW_GAP = 16;
+
+export function isWidgetRows(value: unknown): value is WidgetRows {
+  return value === 1 || value === 2 || value === 3;
+}
+
+/** Pixel height of a widget that takes `rows` canvas rows. */
+export function widgetRowsHeight(rows: WidgetRows): number {
+  return rows * WIDGET_ROW_HEIGHT + (rows - 1) * WIDGET_ROW_GAP;
+}
 
 // Literal class names so Tailwind generates them. Half keeps the old xl
 // footprint (one of two columns); quarters pair up below xl.
@@ -58,6 +78,9 @@ export function isWidgetSize(value: unknown): value is WidgetSize {
   return WIDGET_SIZES.includes(value as WidgetSize);
 }
 
+/** Canvas columns each width takes where all four columns are shown. */
+export const WIDGET_SIZE_SPANS: Record<WidgetSize, number> = { quarter: 1, half: 2, "three-quarter": 3, full: 4 };
+
 export function widgetSpanClass(size: WidgetSize): string {
   return WIDGET_SPAN_CLASSES[size] ?? WIDGET_SPAN_CLASSES.half;
 }
@@ -71,6 +94,8 @@ export interface WidgetInstance {
   /** app:component manifest identity. */
   component: string;
   size: WidgetSize;
+  /** Height in canvas rows. Absent: the widget fits its content. */
+  rows?: WidgetRows;
   settings?: Record<string, unknown>;
 }
 
@@ -530,6 +555,23 @@ export function supportedWidgetSizes(spec: UIComponentSpec): WidgetSize[] {
   return [spec.default_width === 2 ? "full" : "half"];
 }
 
+/** Heights the widget can be set to. A manifest that names none allows all. */
+export function supportedWidgetRows(spec: UIComponentSpec): WidgetRows[] {
+  const declared = (spec.supported_rows || []).filter(isWidgetRows);
+  return declared.length ? WIDGET_ROWS.filter((rows) => declared.includes(rows)) : WIDGET_ROWS;
+}
+
+/** Height a new instance starts at, or undefined to fit its content. */
+export function defaultWidgetRows(spec: UIComponentSpec): WidgetRows | undefined {
+  const rows = spec.default_rows;
+  return isWidgetRows(rows) && supportedWidgetRows(spec).includes(rows) ? rows : undefined;
+}
+
+/** A saved height, kept only while the widget still supports it. */
+export function normalizedWidgetRows(requested: unknown, supported: WidgetRows[] = WIDGET_ROWS): WidgetRows | undefined {
+  return isWidgetRows(requested) && supported.includes(requested) ? requested : undefined;
+}
+
 export function defaultWidgetSize(spec: UIComponentSpec): WidgetSize {
   const sizes = supportedWidgetSizes(spec);
   if (spec.default_size && sizes.includes(spec.default_size)) return spec.default_size;
@@ -583,6 +625,7 @@ export function storedWidgetInstancesFor(
           id: `suggested:${item.key}`,
           component: item.key,
           size: defaultWidgetSize(item.spec),
+          ...(defaultWidgetRows(item.spec) ? { rows: defaultWidgetRows(item.spec) } : {}),
           settings: defaultWidgetSettings(item.spec),
         }));
 
@@ -607,6 +650,9 @@ export function storedWidgetInstancesFor(
       size: contribution
         ? normalizedWidgetSize(contribution.spec, legacy ? undefined : entry.size)
         : fallbackSize,
+      ...(!legacy && normalizedWidgetRows(entry.rows, contribution ? supportedWidgetRows(contribution.spec) : WIDGET_ROWS)
+        ? { rows: normalizedWidgetRows(entry.rows, contribution ? supportedWidgetRows(contribution.spec) : WIDGET_ROWS) }
+        : {}),
       settings: legacy
         ? contribution ? defaultWidgetSettings(contribution.spec) : {}
         : { ...(contribution ? defaultWidgetSettings(contribution.spec) : {}), ...(entry.settings || {}) },
@@ -631,6 +677,7 @@ export function serializeWidgetInstances(
     id: item.id,
     component: item.component,
     size: item.size,
+    ...(isWidgetRows(item.rows) ? { rows: item.rows } : {}),
     ...(item.placement ? { placement: item.placement } : {}),
     ...(item.agent_id !== undefined ? { agent_id: item.agent_id } : {}),
     ...(item.setup?.length ? { setup: item.setup } : {}),
@@ -793,6 +840,7 @@ export function ContributionMount({
             slot,
             widgetId: instance.id,
             widgetSize: instance.size,
+            widgetRows: instance.rows,
             widgetSettings: instance.settings || NO_WIDGET_SETTINGS,
             pageContext,
             ...(composerRef ? { composerRef } : {}),

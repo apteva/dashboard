@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import {
   contributionKey,
   contributionsFor,
+  defaultWidgetRows,
+  supportedWidgetRows,
+  widgetRowsHeight,
+  WIDGET_CANVAS_GRID,
   unavailableContributionKeys,
   defaultWidgetSettings,
   enabledContributionKeys,
@@ -224,5 +228,34 @@ describe("unavailableContributionKeys", () => {
 
   test("ignores other slots", () => {
     expect(unavailableContributionKeys([row("down", "error")] as never, "dashboard.agent_detail").size).toBe(0);
+  });
+});
+
+describe("widget heights", () => {
+  const spec = (extra: Record<string, unknown>) => ({ name: "tile", entry: "/ui/Tile.mjs", slots: ["dashboard.home"], ...extra }) as never;
+
+  test("a manifest without heights allows every height and starts at fit-content", () => {
+    expect(supportedWidgetRows(spec({}))).toEqual([1, 2, 3]);
+    expect(defaultWidgetRows(spec({}))).toBeUndefined();
+  });
+
+  test("declared heights are kept in order and bad values are ignored", () => {
+    expect(supportedWidgetRows(spec({ supported_rows: [2, 1, 7, "x"] }))).toEqual([1, 2]);
+    expect(defaultWidgetRows(spec({ supported_rows: [1, 2], default_rows: 2 }))).toBe(2);
+    expect(defaultWidgetRows(spec({ supported_rows: [1, 2], default_rows: 3 }))).toBeUndefined();
+  });
+
+  test("row heights include the gaps between rows, and the grid packs densely", () => {
+    expect([1, 2, 3].map((rows) => widgetRowsHeight(rows as 1 | 2 | 3))).toEqual([160, 336, 512]);
+    expect(WIDGET_CANVAS_GRID).toContain("grid-flow-row-dense");
+  });
+
+  test("a saved height is serialized, and absent when not set", () => {
+    const stored = serializeWidgetInstances([
+      { id: "a", component: "x:y", size: "half", rows: 2 },
+      { id: "b", component: "x:y", size: "half" },
+    ]);
+    expect(stored[0]).toMatchObject({ rows: 2 });
+    expect("rows" in stored[1]!).toBe(false);
   });
 });
