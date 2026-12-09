@@ -1,3 +1,4 @@
+import { useMemoryLevels } from "../components/memory/useMemoryLevels";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -65,6 +66,7 @@ export function Personal() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [templateId, setTemplateId] = useState<string | null>(null);
+  const memoryInfo = useMemoryLevels();
   const [error, setError] = useState("");
   const [surface, setSurface] = useState<ResolvedWidgetInstance | null>(null);
   const [surfaceState, setSurfaceState] = useState<"loading" | "ready" | "missing" | "unavailable">("loading");
@@ -208,7 +210,9 @@ export function Personal() {
         {
           icon: suggestedAgentIcon(template?.icon),
           includeChannels: false,
-          unconscious: template?.unconscious ?? true,
+          ...(memoryInfo.supported
+            ? { memoryLevel: template?.memory_level || memoryInfo.default }
+            : { unconscious: template?.unconscious ?? true }),
           boundAppInstallIDs,
           templateId: template?.id,
         },

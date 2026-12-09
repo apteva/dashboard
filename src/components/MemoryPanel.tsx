@@ -29,6 +29,11 @@ const TAG_COLORS: Record<string, string> = {
   user: "text-accent",
 };
 
+const ORIGIN_LABELS: Record<string, string> = {
+  agent: "saved by the agent", flush: "saved at compaction", excerpt: "passage",
+  learner: "learner", api: "added by hand",
+};
+
 function tagClass(tag?: string): string {
   if (!tag) return "text-text-muted";
   return TAG_COLORS[tag.toLowerCase()] || "text-text-muted";
@@ -56,6 +61,9 @@ export function MemoryPanel({ instanceId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  // Conversation passages can number in the thousands, so they are left out
+  // of "all" until asked for.
+  const [originFilter, setOriginFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<MemoryItem | null>(null);
   const [editText, setEditText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -90,14 +98,22 @@ export function MemoryPanel({ instanceId }: Props) {
     return Array.from(s).sort();
   }, [items]);
 
+  const origins = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const it of items) if (it.origin) counts.set(it.origin, (counts.get(it.origin) || 0) + 1);
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
+  const hiddenPassages = originFilter === null ? items.filter((it) => it.origin === "excerpt").length : 0;
+
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return items.filter((it) => {
+      if (originFilter ? it.origin !== originFilter : it.origin === "excerpt") return false;
       if (tagFilter && it.tag?.toLowerCase() !== tagFilter) return false;
       if (q && !it.text.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [items, filter, tagFilter]);
+  }, [items, filter, tagFilter, originFilter]);
 
   const confirmDelete = async () => {
     if (!deleting) return;
@@ -164,6 +180,28 @@ export function MemoryPanel({ instanceId }: Props) {
         </button>
       </div>
 
+      {origins.length > 1 && (
+        <div className="border-b border-border px-4 py-2 flex gap-2 flex-wrap" role="group" aria-label="Filter by who saved it">
+          <button
+            onClick={() => setOriginFilter(null)}
+            aria-pressed={originFilter === null}
+            className={`text-[10px] px-2 py-0.5 rounded border ${originFilter === null ? "border-accent text-accent" : "border-border text-text-muted hover:text-text"}`}
+          >
+            all{hiddenPassages > 0 ? " but passages" : ""}
+          </button>
+          {origins.map(([origin, count]) => (
+            <button
+              key={origin}
+              onClick={() => setOriginFilter(originFilter === origin ? null : origin)}
+              aria-pressed={originFilter === origin}
+              className={`text-[10px] px-2 py-0.5 rounded border ${originFilter === origin ? "border-accent text-accent" : "border-border text-text-muted hover:text-text"}`}
+            >
+              {ORIGIN_LABELS[origin] || origin} {count}
+            </button>
+          ))}
+        </div>
+      )}
+
       {tags.length > 0 && (
         <div className="border-b border-border px-4 py-2 flex gap-2 flex-wrap">
           <button
@@ -218,6 +256,12 @@ export function MemoryPanel({ instanceId }: Props) {
                 <span>#{it.index}</span>
                 <span>·</span>
                 <span>{fmtTime(it.time)}</span>
+                {it.origin && (
+                  <>
+                    <span>·</span>
+                    <span className="rounded border border-border px-1">{ORIGIN_LABELS[it.origin] || it.origin}</span>
+                  </>
+                )}
                 {it.namespace && (
                   <>
                     <span>·</span>

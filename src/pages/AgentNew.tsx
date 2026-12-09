@@ -3,6 +3,10 @@ import { ProviderBuiltinsEditor } from "../components/ProviderBuiltins";
 import type { RuntimeConnection, AgentBuiltinOverrides } from "../api";
 import { PickerOption } from "../components/PickerOption";
 import { ProactivityControl } from "../components/ProactivityControl";
+import { MemoryLevelPicker } from "../components/memory/MemoryLevelPicker";
+import { memoryLevelLabel } from "../components/memory/memoryLevels";
+import { useMemoryLevels } from "../components/memory/useMemoryLevels";
+import type { MemoryLevel } from "../api";
 import { defaultProactivity, proactivityLabel } from "../agentBehavior";
 import { behaviorDescriptions, behaviorExplanation } from "../agentBehavior";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -93,6 +97,8 @@ export interface WizardState {
   mode: Mode;
   proactivity: number;
   unconscious: boolean;
+  /** Chosen memory level; undefined uses the server's default. */
+  memoryLevel?: MemoryLevel;
   includeChannels: boolean;
   optionalAppSlugs?: string[]; // Explicit setup choices, installed through the usual app flow
   highlights: string[];
@@ -259,6 +265,7 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
   const { currentProject } = useProjects();
   const [stepIdx, setStepIdx] = useState(0);
   const [state, setState] = useState<WizardState>(INITIAL);
+  const memoryInfo = useMemoryLevels();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const [runtimeProviders, setRuntimeProviders] = useState<RuntimeConnection[]>([]);
@@ -486,6 +493,7 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
         directive: t.directive || "",
         mode: t.mode as Mode,
         unconscious: t.unconscious,
+        memoryLevel: t.memory_level || undefined,
         optionalAppSlugs: [],
         highlights: t.highlights || [],
         followTemplate: undefined,
@@ -533,7 +541,10 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
           icon: state.icon,
           proactivity: state.proactivity,
           includeChannels: state.includeChannels,
-          unconscious: state.unconscious,
+          // A Core with memory levels takes the level; an older one the switch.
+          ...(memoryInfo.supported
+            ? { memoryLevel: state.memoryLevel || memoryInfo.default }
+            : { unconscious: state.unconscious }),
           boundAppInstallIDs: effectiveAppInstallIDs,
           boundConnectionIDs: Array.from(state.boundConnectionIDs),
           boundAppGrants,
@@ -879,6 +890,7 @@ interface DetailsStepProps {
 // Behavior step thinned out enough that combining was cleaner than
 // keeping a tab with two controls.
 function DetailsStep({ state, setState, nameError, nameInputRef }: DetailsStepProps) {
+  const memoryInfo = useMemoryLevels();
   const modes: { id: Mode; label: string; description: string }[] = [
     {
       id: "learn",
@@ -971,6 +983,20 @@ function DetailsStep({ state, setState, nameError, nameInputRef }: DetailsStepPr
       <ProactivityControl value={state.proactivity} onChange={(proactivity) => setState((s) => ({ ...s, proactivity }))} />
       </section>
 
+      {memoryInfo.supported ? (
+      <section aria-labelledby="agent-memory-label" className="rounded-lg border border-border bg-bg-card p-5">
+        <h3 id="agent-memory-label" className="text-sm font-semibold text-text">Memory</h3>
+        <p className="mb-3 mt-1 text-xs leading-relaxed text-text-muted">
+          How much the agent remembers between conversations. You can change this later; what it has stored is kept.
+        </p>
+        <MemoryLevelPicker
+          value={state.memoryLevel || memoryInfo.default}
+          onChange={(memoryLevel) => setState((s) => ({ ...s, memoryLevel }))}
+          recommended={memoryInfo.default}
+          name="new-agent-memory-level"
+        />
+      </section>
+      ) : (
       <section aria-labelledby="agent-memory-label" className="rounded-lg border border-border bg-bg-card p-5">
         <div className="flex items-center justify-between gap-4">
           <h3 id="agent-memory-label" className="text-sm font-semibold text-text">Activate memory</h3>
@@ -992,6 +1018,7 @@ function DetailsStep({ state, setState, nameError, nameInputRef }: DetailsStepPr
           Enable the agent’s memory system to learn from its activity, retain useful knowledge, and draw on past context in future work.
         </p>
       </section>
+      )}
       </div>
       </div>
     </div>
@@ -1956,6 +1983,7 @@ interface ReviewStepProps {
 }
 
 function ReviewStep({ state, hasProvider, onEdit, onFollowTemplateChange, installProgress, installedApps, connections, template, marketplace }: ReviewStepProps) {
+  const memoryInfo = useMemoryLevels();
   const requiredSlugs = wizardAppRequirements(template, state).filter((r) => r.kind === "app" && r.required && r.slug).map((r) => r.slug!);
   const appIDs = new Set(effectiveAgentAppInstallIDs(state.boundAppInstallIDs, installedApps, requiredSlugs));
   const selectedApps = installedApps.filter((app) => appIDs.has(app.install_id));
@@ -1998,7 +2026,7 @@ function ReviewStep({ state, hasProvider, onEdit, onFollowTemplateChange, instal
         <Row label="Directive"   value={directivePreview} multiline       onEdit={() => onEdit(1)} />
         <Row label="Mode"        value={state.mode}                       onEdit={() => onEdit(1)} />
         <Row label="Proactivity" value={`${state.proactivity}% — ${proactivityLabel(state.proactivity)}`} onEdit={() => onEdit(1)} />
-        <Row label="Memory" value={state.unconscious ? "Active" : "Inactive"} onEdit={() => onEdit(1)} />
+        <Row label="Memory" value={memoryInfo.supported ? memoryLevelLabel(state.memoryLevel || memoryInfo.default) : state.unconscious ? "Active" : "Inactive"} onEdit={() => onEdit(1)} />
         <Row label="Apps" value={appNames.join(", ") || "None selected"} onEdit={() => onEdit(2)} />
         <Row label="Integrations" value={connectionNames.join(", ") || "None selected"} onEdit={() => onEdit(2)} />
         {template && template.id !== "empty" && (

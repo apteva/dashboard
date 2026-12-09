@@ -1,3 +1,6 @@
+import { MEMORY_LEVELS } from "../components/memory/memoryLevels";
+import { useMemoryLevels } from "../components/memory/useMemoryLevels";
+import type { MemoryLevel } from "../api";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { behaviorDescriptions, behaviorExplanation } from "../agentBehavior";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -105,6 +108,8 @@ export function Agents() {
   // AgentView configuration controls.
   const [createMode, setCreateMode] = useState<RunMode>("learn");
   const [createUnconscious, setCreateUnconscious] = useState(true);
+  const memoryInfo = useMemoryLevels();
+  const [createMemoryLevel, setCreateMemoryLevel] = useState<MemoryLevel | "">("");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [rollout, setRollout] = useState<AgentCoreRollout | null>(null);
@@ -464,8 +469,11 @@ export function Agents() {
         icon: createIcon,
         // includeChannels deliberately omitted: the server default is
         // now false — the conversations app owns the chat surface.
-        unconscious: createUnconscious,
+        ...(memoryInfo.supported
+          ? { memoryLevel: createMemoryLevel || memoryInfo.default }
+          : { unconscious: createUnconscious }),
       });
+      setCreateMemoryLevel("");
       setName("");
       setCreateIcon("robot");
       setDirective("");
@@ -928,6 +936,21 @@ export function Agents() {
                 behaviorDescriptions.autonomous + " " + behaviorExplanation}
             </div>
           </div>
+          {memoryInfo.supported ? (
+          <label className="block rounded-lg border border-border bg-bg-hover/30 p-3">
+            <span className="text-sm font-medium text-text">Memory</span>
+            <select
+              value={createMemoryLevel || memoryInfo.default}
+              onChange={(event) => setCreateMemoryLevel(event.target.value as MemoryLevel)}
+              className="mt-2 min-h-9 w-full rounded-md border border-border bg-bg-input px-2 text-sm text-text"
+            >
+              {MEMORY_LEVELS.map((option) => <option key={option.level} value={option.level}>{option.label}{option.level === memoryInfo.default ? " (recommended)" : ""}</option>)}
+            </select>
+            <span className="mt-1.5 block text-xs leading-relaxed text-text-muted">
+              {MEMORY_LEVELS.find((option) => option.level === (createMemoryLevel || memoryInfo.default))?.summary}
+            </span>
+          </label>
+          ) : (
           <div className="flex items-start justify-between gap-4 rounded-lg border border-border bg-bg-hover/30 p-3">
             <div>
               <div className="text-sm font-medium text-text">Background memory</div>
@@ -948,6 +971,7 @@ export function Agents() {
               {createUnconscious ? "On" : "Off"}
             </button>
           </div>
+          )}
           {error && <div className="text-red text-sm">{error}</div>}
           <div className="flex justify-end gap-3 pt-2">
             <button

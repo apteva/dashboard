@@ -1,3 +1,5 @@
+import { MEMORY_LEVELS, memoryLevelLabel } from "../components/memory/memoryLevels";
+import type { MemoryLevel } from "../api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
@@ -313,6 +315,10 @@ function VersionContent({ content, previous }: { content: AgentTemplateVersionCo
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[10rem_1fr]">
         <dt className="text-xs text-text-muted">Mode</dt>
         <dd className="text-text">{content.mode}{changed(content.mode, previous?.mode || "")}</dd>
+        {content.memory_level && <>
+          <dt className="text-xs text-text-muted">Memory level</dt>
+          <dd className="text-text">{memoryLevelLabel(content.memory_level)}{changed(content.memory_level, previous?.memory_level || "")}</dd>
+        </>}
         <dt className="text-xs text-text-muted">Background memory</dt>
         <dd className="text-text">
           {content.unconscious ? "On" : "Off"}
@@ -353,6 +359,7 @@ function TemplateEditor({ template, onCancel, onSaved, onReload }: {
   const [directive, setDirective] = useState(template.directive);
   const [mode, setMode] = useState(template.mode);
   const [unconscious, setUnconscious] = useState(template.unconscious);
+  const [memoryLevel, setMemoryLevel] = useState<MemoryLevel | "">(template.memory_level || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -364,7 +371,7 @@ function TemplateEditor({ template, onCancel, onSaved, onReload }: {
     try {
       const next = await agentTemplates.update(
         template.id,
-        { ...rest, name: name.trim(), description: description.trim(), directive, mode, unconscious },
+        { ...rest, name: name.trim(), description: description.trim(), directive, mode, unconscious, memory_level: memoryLevel || undefined },
         template.version,
       );
       const newVersion = (next.version || 0) > (template.version || 0);
@@ -404,6 +411,13 @@ function TemplateEditor({ template, onCancel, onSaved, onReload }: {
       <div>
         <label htmlFor="template-edit-directive" className="mb-1 block text-xs text-text-muted">Instructions</label>
         <textarea id="template-edit-directive" value={directive} onChange={(e) => setDirective(e.target.value)} rows={12} className={`${field} font-mono text-xs leading-relaxed`} />
+      </div>
+      <div>
+        <label htmlFor="template-edit-memory" className="mb-1 block text-xs text-text-muted">Memory level for new agents</label>
+        <select id="template-edit-memory" value={memoryLevel} onChange={(e) => setMemoryLevel(e.target.value as MemoryLevel | "")} className={field}>
+          <option value="">Not set (the usual default, or the switch below on an older Core)</option>
+          {MEMORY_LEVELS.map((option) => <option key={option.level} value={option.level}>{option.label}</option>)}
+        </select>
       </div>
       <label className="flex items-center gap-2 text-sm text-text">
         <input type="checkbox" checked={unconscious} onChange={(e) => setUnconscious(e.target.checked)} className="accent-accent" />

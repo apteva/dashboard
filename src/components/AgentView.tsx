@@ -47,6 +47,7 @@ export type EventListener = (event: TelemetryEvent) => void;
 export type SubscribeFn = (listener: EventListener) => () => void;
 import { MemoryPanel } from "./MemoryPanel";
 import { UnconsciousPanel } from "./UnconsciousPanel";
+import { AgentMemorySettings } from "./memory/AgentMemorySettings";
 import { InjectPanel } from "./InjectPanel";
 import { ThreadDetailModal, formatContextResetResult } from "./ThreadDetailModal";
 import { AppPanels } from "./AppPanels";
@@ -156,6 +157,7 @@ export function AgentView({
 
   // Track threads, tools, and active LLM calls for the runtime summary.
   const [graphThreads, setGraphThreads] = useState<Thread[]>(initialThreads);
+  const [memoryLearner, setMemoryLearner] = useState({ supported: false, learner: false });
   const [graphActiveTools, setGraphActiveTools] = useState<Record<string, string>>({});
   const [graphThinking, setGraphThinking] = useState<Record<string, boolean>>({});
   const [runtimeEvents, setRuntimeEvents] = useState<RuntimeEventItem[]>([]);
@@ -539,7 +541,10 @@ export function AgentView({
   const advancedContent =
     view === "memory" ? (
       <div className="h-full min-h-0 flex flex-col">
-          <UnconsciousPanel instanceId={instance.id} compact onAgentReload={onReload} />
+          <AgentMemorySettings instanceId={instance.id} running={instance.status === "running"} onChanged={onReload} onLearnerChange={setMemoryLearner} />
+          {/* The learner's own view: always on a Core without levels, and
+              with levels only while the learner is on. */}
+          {(!memoryLearner.supported || memoryLearner.learner) && <UnconsciousPanel instanceId={instance.id} compact onAgentReload={onReload} />}
           {instance.status === "running" ? (
           <div className="flex-1 min-h-0">
             <MemoryPanel instanceId={instance.id} />
