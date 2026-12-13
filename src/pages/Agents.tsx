@@ -5,11 +5,11 @@ import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterv
 import { behaviorDescriptions, behaviorExplanation } from "../agentBehavior";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { instances, core, instanceSkills, agentCoreRollouts, apps as appsAPI, integrations, mcpServers as mcpServersAPI, telemetry, type Agent, type AgentCoreRollout, type InstanceSkill, type MCPServerConfig, type RunMode } from "../api";
+import { instances, core, instanceSkills, agentCoreRollouts, apps as appsAPI, integrations, mcpServers as mcpServersAPI, type Agent, type AgentCoreRollout, type InstanceSkill, type MCPServerConfig, type RunMode } from "../api";
 import { useProjects } from "../hooks/useProjects";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Modal } from "../components/Modal";
-import { sleepClassName, sleepLabel, sleepTitle, type SleepLike } from "../utils/sleepStatus";
+import { sleepClassName, sleepLabel, sleepTitle } from "../utils/sleepStatus";
 import { AgentInstructionsEditor } from "../components/AgentInstructionsEditor";
 import { AppContributionArea, ContributionManager } from "../components/apps/contributions";
 import { AgentIconPicker, AgentMark, suggestedAgentIcon } from "../components/AgentMark";
@@ -17,7 +17,8 @@ import { AgentRuntimeFields, useAgentRuntimeChoice } from "../components/AgentRu
 import { providerSaveNotice, restartNeededMessage } from "../utils/providerRestart";
 import { AgentCapabilityIcons, type AgentCapabilityCatalog } from "../components/AgentCapabilityIcons";
 
-type AgentLiveStatus = { threads: number; iter: number; rate: string } & SleepLike;
+import { mapWithConcurrency, relativeActivityTime, useAgentRuntime, type AgentLiveStatus } from "../hooks/useAgentRuntime";
+
 type AgentsViewMode = "cards" | "list";
 const EMPTY_SKILLS: InstanceSkill[] = [];
 const EMPTY_MCP_CONFIGS: MCPServerConfig[] = [];
@@ -116,16 +117,11 @@ export function Agents() {
   const [rolloutError, setRolloutError] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
 
-  // Per-instance live thread count, keyed by instance id. Updated every
-  // poll from core.status so the list reflects how active each instance is
-  // without needing full thread data.
-  const [liveStatus, setLiveStatus] = useState<Record<number, AgentLiveStatus | null>>({});
   // Per-instance saved MCP attachments. Sourced from /config so the
   // fleet row renders the same list while the agent is running or
   // stopped.
   const [mainMCPs, setMainMCPs] = useState<Record<number, MCPServerConfig[]>>({});
   const [capabilityCatalog, setCapabilityCatalog] = useState<AgentCapabilityCatalog>({ apps: [], connections: [], inventory: [] });
-  const [lastActive, setLastActive] = useState<Record<number, string>>({});
   const [viewMode, setViewMode] = useState<AgentsViewMode>(() => {
     try {
       return localStorage.getItem("apteva.agents.view") === "list" ? "list" : "cards";
@@ -285,10 +281,8 @@ export function Agents() {
     setList([]);
     setAgentSkills({});
     setLoaded(false);
-    setLiveStatus({});
     setMainMCPs({});
     setCapabilityCatalog({ apps: [], connections: [], inventory: [] });
-    setLastActive({});
     load();
     const t = setVisibleInterval(load, 5000);
     return () => clearVisibleInterval(t);
@@ -317,7 +311,6 @@ export function Agents() {
     });
   };
 
-  const runtimeAgentsKey = list.map((inst) => `${inst.id}:${inst.status}`).join("|");
   const mcpConfigKey = list.map((inst) => `${inst.id}:${inst.config}`).join("|");
 
   // Project capability metadata is loaded once for all cards, then refreshed
@@ -327,6 +320,7 @@ export function Agents() {
     () => (allProjects ? projects.map((project) => project.id) : projectId ? [projectId] : []),
     [allProjects, projects, projectId],
   );
+  const { liveStatus, lastActive } = useAgentRuntime(list, scopeProjectIds);
   const scopeProjectKey = scopeProjectIds.join("|");
   useEffect(() => {
     if (scopeProjectIds.length === 0) return;
@@ -344,25 +338,6 @@ export function Agents() {
         connections: connections.length ? uniqueBy(connections.flat(), (connection) => connection.id) : previous.connections,
         inventory: inventory.length ? uniqueBy(inventory.flat(), (server) => server.id) : previous.inventory,
       }));
-    };
-    void refresh();
-    const timer = setVisibleInterval(() => void refresh(), 30_000);
-    return () => { cancelled = true; clearVisibleInterval(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeProjectKey]);
-
-  // Fetch one activity timestamp per agent with one query per project.
-  useEffect(() => {
-    if (scopeProjectIds.length === 0) return;
-    let cancelled = false;
-    const refresh = async () => {
-      if (document.visibilityState === "hidden") return;
-      const results = await Promise.allSettled(scopeProjectIds.map((id) => telemetry.agentsLastActive(id)));
-      const rows = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-      // Retain the last known activity when every refresh is temporarily unavailable.
-      if (!cancelled && results.some((result) => result.status === "fulfilled")) {
-        setLastActive(Object.fromEntries(rows.map((row) => [row.agent_id, row.last_active_at])));
-      }
     };
     void refresh();
     const timer = setVisibleInterval(() => void refresh(), 30_000);
@@ -405,55 +380,6 @@ export function Agents() {
     // The key changes only when agent membership or stored config changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mcpConfigKey]);
-
-  // Poll core status as a slow backstop. Requests are bounded
-  // to six in flight and state commits are batched once per refresh; the old
-  // implementation fired 2–3 requests and 2–3 React updates per agent every
-  // five seconds (about 60 requests/sec for a 100-agent fleet).
-  useEffect(() => {
-    if (list.length === 0) return;
-    let cancelled = false;
-    const agents = list;
-    const refresh = async () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const rows = await mapWithConcurrency(agents, 6, async (inst) => {
-        const statusResult = inst.status === "running"
-          ? await core.status(inst.id).catch(() => undefined)
-          : null;
-        const live: AgentLiveStatus | null | undefined = statusResult === null
-          ? null
-          : statusResult
-            ? {
-                threads: statusResult.threads,
-                iter: statusResult.iteration,
-                rate: statusResult.rate,
-                sleep_state: statusResult.sleep_state,
-                sleep_thread_id: statusResult.sleep_thread_id,
-                sleep_started_at: statusResult.sleep_started_at,
-                next_wake_at: statusResult.next_wake_at,
-                sleep_total_ms: statusResult.sleep_total_ms,
-                sleep_remaining_ms: statusResult.sleep_remaining_ms,
-                sleep_iteration: statusResult.sleep_iteration,
-              }
-            : undefined;
-        return { id: inst.id, live };
-      });
-      if (cancelled) return;
-      setLiveStatus((previous) => Object.fromEntries(rows.map((row) => [
-        row.id,
-        row.live === undefined ? previous[row.id] ?? null : row.live,
-      ])));
-    };
-    void refresh();
-    const t = setVisibleInterval(() => void refresh(), 15_000);
-    return () => {
-      cancelled = true;
-      clearVisibleInterval(t);
-    };
-    // The key changes only when fleet membership/runtime state changes; the
-    // 5s list refresh no longer tears down and immediately restarts this poll.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtimeAgentsKey]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1031,16 +957,11 @@ function AgentActivityLine({ live, running, lastActiveAt, now }: {
   const working = running && live?.sleep_state === "active";
   const paused = running && live?.sleep_state === "paused";
   const timestamp = Date.parse(lastActiveAt || live?.sleep_started_at || "");
-  const age = Number.isFinite(timestamp) ? Math.max(0, now - timestamp) : null;
-  const relative = age === null ? ""
-    : age < 60_000 ? "just now"
-      : age < 3_600_000 ? `${Math.floor(age / 60_000)}m ago`
-        : age < 86_400_000 ? `${Math.floor(age / 3_600_000)}h ago`
-          : `${Math.floor(age / 86_400_000)}d ago`;
+  const relative = relativeActivityTime(timestamp, now);
   const label = working ? "Working now" : paused ? "Paused"
     : relative ? `Last active ${relative}` : "No recent activity";
   return <div className="mt-3 flex min-w-0 items-center gap-2 text-xs text-text-muted"
-    title={age === null ? undefined : new Date(timestamp).toLocaleString()}>
+    title={!relative ? undefined : new Date(timestamp).toLocaleString()}>
     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${working ? "bg-green" : "bg-text-dim"}`} aria-hidden="true" />
     <span className="truncate">{label}</span>
   </div>;
@@ -1253,24 +1174,6 @@ function AgentActionsMenu({
       )}
     </div>
   );
-}
-
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  mapper: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
-    while (true) {
-      const index = cursor++;
-      if (index >= items.length) return;
-      results[index] = await mapper(items[index]!);
-    }
-  });
-  await Promise.all(workers);
-  return results;
 }
 
 function skillTitle(skill: InstanceSkill): string {

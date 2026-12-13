@@ -58,10 +58,10 @@ export function agentCardCapabilities(
     );
     const installId = installIdFromURL(server.url) || row?.owner_app_install_id || 0;
     const slug = normalized(appSlugFromURL(server.url));
-    const app = catalog.apps.find((candidate) =>
-      (installId > 0 && candidate.install_id === installId)
-      || (slug && normalized(candidate.name) === slug),
-    );
+    // A project install can have the same slug as a shared install.
+    const app = installId > 0
+      ? catalog.apps.find(candidate => candidate.install_id === installId)
+      : catalog.apps.find(candidate => slug && normalized(candidate.name) === slug);
     if (app) {
       add({ key: `app:${app.install_id}`, name: app.display_name || app.name, kind: "app", src: app.icon, iconStyle: app.icon_style });
       continue;

@@ -77,7 +77,7 @@ export function isCurrentActivity(item: RuntimeEventItem, rows: RuntimeEventItem
   return item.status === "running" && connected && now - Date.parse(item.raw.time || item.time) < 120_000
     && !rows.some(later => later !== item && later.raw.instance_id === item.raw.instance_id && later.threadId === item.threadId
       && Date.parse(later.time) >= Date.parse(item.time)
-      && (["thread.done", "thread.killed"].includes(later.raw.type) || item.kind === "thought" && ["llm.done", "llm.error"].includes(later.raw.type)));
+      && (["thread.done", "thread.killed"].includes(later.raw.type) || item.kind === "thought" && ["llm.done", "llm.error", "llm.cancelled"].includes(later.raw.type)));
 }
 
 export function activityState(item: RuntimeEventItem, now: number, connected: boolean, rows: RuntimeEventItem[] = []) {

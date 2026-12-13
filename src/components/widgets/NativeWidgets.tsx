@@ -1,3 +1,5 @@
+import { agentCardCapabilities } from "../AgentCapabilityIcons";
+import { LiveTeam } from "./live-team/LiveTeam";
 import { QuickActionsWidget } from "./QuickActionsWidget";
 import { agentCountLabel, agentDirectoryDetail, orderAgentDirectory } from "./agentDirectory";
 import type { WorkspaceSystem } from "./useWorkspaceSystem";
@@ -59,6 +61,17 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
   const appRows = context.apps;
   const definitions: WidgetDefinition[] = [
     { key: "native:helper", supportedRows: ROOMY_ROWS, label: "Apteva Helper", description: "Build through the existing Conversations chat widget.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
+    { key: "native:live-team", supportedRows: ROOMY_ROWS, label: "Live team", description: "Watch agent creation, messages and tool calls across apps and integrations.", supportedSizes: ["half", "full"], defaultSize: "full", kind: "builtin", settingsSchema: { type: "object", properties: { project_only: { type: "boolean", title: "Only show project installs and tools attached to this team", default: false } } },
+      render: (instance, renderContext) => {
+        const scoped = !context.allProjects && context.projectId && instance.settings?.project_only === true;
+        // Shared app skills can be visible even when the corresponding tools are not attached.
+        const linked = new Set(scoped ? context.agents.flatMap(agent =>
+          agentCardCapabilities(context.attachments[agent.id]?.servers || [], [], context).map(cap => cap.key)
+        ) : []);
+        return <LiveTeam key={context.allProjects ? "*" : context.projectId} {...context} apps={scoped ? context.apps.filter(a => a.project_id === context.projectId || linked.has("app:" + a.install_id)) : context.apps}
+          connections={scoped ? context.connections.filter(c => c.project_id === context.projectId || linked.has("connection:" + c.id)) : context.connections}
+          renderContext={renderContext} />;
+      } },
     { key: "native:system-map", supportedRows: ROOMY_ROWS, label: "Agents & capabilities", description: "Compact agent cards with live status and attached apps and integrations.", supportedSizes: WIDGET_SIZES, defaultSize: "full", kind: "builtin", render: (_instance, renderContext) => <SystemMapWidget {...context} renderContext={renderContext} /> },
     { key: "native:result-preview", supportedRows: ROOMY_ROWS, label: "Result / preview", description: "Inspect selected activity and app outputs.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <ResultPreviewWidget {...context} renderContext={renderContext} /> },
     {
