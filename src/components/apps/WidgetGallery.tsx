@@ -6,7 +6,7 @@ import type { WidgetInstance } from "./contributions";
 
 type Group = { id: string; label: string; builtin: boolean; definitions: WidgetDefinition[] };
 const control = "min-h-10 rounded-lg border border-border bg-bg-input px-3 text-xs text-text outline-none focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent";
-const commonWidgets = ["native:workspace-summary", "native:agents", "native:apps", "native:agent-activity", "native:integrations", "native:usage"];
+const commonWidgets = ["native:workspace-summary", "native:agents", "native:live-team", "native:apps", "native:agent-activity", "native:integrations", "native:usage"];
 function browseOrder(definition: WidgetDefinition) {
   const index = commonWidgets.indexOf(definition.key);
   return index < 0 ? commonWidgets.length : index;

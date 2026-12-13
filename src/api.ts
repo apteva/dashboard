@@ -3372,6 +3372,16 @@ export interface TelemetryEvent {
   seq?: number;
 }
 
+import type { ActivityEvent, InstalledSnapshot } from "./api/activity";
+export type { ActivitySnapshot } from "./api/activity";
+
+export const projectActivity = {
+  snapshots: (scope: string, signal: AbortSignal) =>
+    request<InstalledSnapshot[]>("GET", "/telemetry/activity/snapshots?" + scope, undefined, undefined, signal),
+  history: (scope: string, signal: AbortSignal) =>
+    request<{ events: ActivityEvent[]; next_cursor?: string }>("GET", "/telemetry?format=page&activity=true&limit=100&" + scope, undefined, undefined, signal),
+};
+
 // Telemetry stats from server
 export interface TelemetryStats {
   total_events: number;
@@ -4314,7 +4324,18 @@ export interface MarketplaceEntry {
   surfaces: AppSurfaces;
 }
 
+export interface AppExport {
+  id: string;
+  contract: string;
+  label: string;
+  endpoint: string;
+  changes_on?: string[];
+  permissions?: string[];
+}
+
 export interface AppRow {
+  exports?: AppExport[];
+  activity_view?: "activity" | "pipeline" | "conversation" | "progress" | "tasks" | "files" | "publication";
   mcp_name?: string;
   installation_key?: string;
   installation_name?: string;

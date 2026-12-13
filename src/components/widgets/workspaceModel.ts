@@ -28,11 +28,16 @@ export function workspaceModel(data: WorkspaceData) {
   for (const skill of data.skills) add({ ref: { type: "skill", id: skill.id, label: skill.name, projectId: skill.project_id }, name: skill.name,
     description: skill.description, status: skill.enabled ? "Enabled" : "Disabled", href: "/skills", configureHref: "/skills", fields: [["Source", skill.app_name || skill.source], ["Version", skill.version]] });
   const edges = new Map<number, string[]>();
+  const toolEdges = new Map<number, string[]>();
   for (const agent of data.agents) {
     const attachments = data.attachments[agent.id];
     if (!attachments) continue;
     const catalog = { apps: data.apps.filter(app => !app.project_id || app.project_id === agent.project_id), connections: data.connections.filter(c => !c.project_id || c.project_id === agent.project_id), inventory: data.inventory.filter(row => !row.project_id || row.project_id === agent.project_id) };
-    const attached = agentCardCapabilities(attachments.servers, attachments.skills, catalog);
+    // A shared skill may name the same app as a project MCP installation.
+    // Only the configured tools can identify the target of an active call.
+    const tools = agentCardCapabilities(attachments.servers, [], catalog);
+    toolEdges.set(agent.id, tools.map(tool => tool.key.replace(/^connection:/, "integration:")));
+    const attached = attachments.skills.length ? agentCardCapabilities(attachments.servers, attachments.skills, catalog) : tools;
     const keys: string[] = [];
     for (const capability of attached) {
       let key = capability.key.replace(/^connection:/, "integration:");
@@ -47,5 +52,5 @@ export function workspaceModel(data: WorkspaceData) {
     }
     edges.set(agent.id, keys);
   }
-  return { resources, edges };
+  return { resources, edges, toolEdges };
 }

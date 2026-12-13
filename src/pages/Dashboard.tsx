@@ -68,10 +68,10 @@ export function Dashboard({ page, pageProjectId }: {
   );
   const scopeReady = allProjects || (projectsLoaded && (!!projectId || projects.length === 0));
   const needsData = visibleWidgetComponents.some(component => component.startsWith("native:")) || !!selectedResource || !!preview;
-  const needsRelationships = visibleWidgetComponents.some(component => ["native:system-map", "native:context-inspector", "native:activity", "native:result-preview", "native:quick-actions"].includes(component)) || !!selectedResource;
+  const needsRelationships = visibleWidgetComponents.some(component => ["native:live-team", "native:system-map", "native:context-inspector", "native:activity", "native:result-preview", "native:quick-actions"].includes(component)) || !!selectedResource;
   const data = useWorkspaceData(projectId, allProjects, scopeReady && needsData, needsRelationships, projects.map(project => project.id));
   const { agents, stats } = data;
-  const activity = useWorkspaceActivity(agents, projectId, needsData && visibleWidgetComponents.some(component => ["native:activity", "native:result-preview", "native:system-map", "native:context-inspector"].includes(component)));
+  const activity = useWorkspaceActivity(agents, projectId, needsData && visibleWidgetComponents.some(component => ["native:live-team", "native:activity", "native:result-preview", "native:system-map", "native:context-inspector"].includes(component)));
 
   const system = useWorkspaceSystem(data, activity.rows, allProjects ? "global" : projectId || "", needsData);
 

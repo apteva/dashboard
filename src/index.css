@@ -1,3 +1,4 @@
+@import "./components/widgets/live-team/studio.css";
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
 

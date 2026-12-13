@@ -14,6 +14,7 @@ export interface RuntimeEventItem {
   reasoningDetail?: string;
   responseDetail?: string;
   toolName?: string;
+  toolCall?: { time: string; reason?: string };
   toolArgs?: string;
   toolResult?: string;
   threadId?: string;
@@ -54,7 +55,7 @@ function orderedRuntimeEvents(events: RuntimeEventItem[]): RuntimeEventItem[] {
 function thoughtEventKey(ev: TelemetryEvent): string {
   const data = ev.data || {};
   const iteration = data.iteration != null ? String(data.iteration) : "";
-  if (ev.type === "llm.done" || ev.type === "llm.error") {
+  if (ev.type === "llm.done" || ev.type === "llm.error" || ev.type === "llm.cancelled") {
     return `thought:${ev.thread_id || "main"}:${ev.id || ev.time || iteration}`;
   }
   return `thought:${ev.thread_id || "main"}:${iteration || ev.id || ev.time}`;
@@ -106,12 +107,15 @@ function normalizeRuntimeEvent(ev: TelemetryEvent): RuntimeEventItem | null {
     const name = compactText(data.name);
     if (!name) return null;
     if (["pace", "done", "channels_respond", "channels_send", "channels_status", "channels_publish", "channels_set_status"].includes(name)) return null;
-    const reason = compactText(data.reason);
+    const reason = typeof data.reason === "string" ? compactText(data.reason) : "";
+    const visibleReason = reason && (!data.reason_source || data.reason_source === "model")
+      ? Array.from(reason).slice(0, 160).join("") : undefined;
     const args = formatToolPayload(toolArgsValue(data));
     return {
       ...base,
       key: toolEventKey(ev, name),
       kind: "tool",
+      toolCall: { time: ev.time, reason: visibleReason },
       label: runtimeToolLabel(name, reason, `Running ${name}`),
       detail: name,
       toolName: name,
@@ -191,6 +195,10 @@ function normalizeRuntimeEvent(ev: TelemetryEvent): RuntimeEventItem | null {
     };
   }
 
+  if (ev.type === "llm.cancelled") {
+    return { ...base, key: thoughtEventKey(ev), kind: "thought", label: "Cancelled", status: "info" };
+  }
+
   if (ev.type === "llm.error") {
     return {
       ...base,
@@ -255,12 +263,12 @@ function normalizeRuntimeEvent(ev: TelemetryEvent): RuntimeEventItem | null {
     };
   }
 
-  if (ev.type === "thread.done") {
+  if (ev.type === "thread.done" || ev.type === "thread.killed") {
     return {
       ...base,
       key: ev.id || `thread-done:${threadId}:${ev.time}`,
       kind: "thread",
-      label: `Finished ${threadId}`,
+      label: ev.type === "thread.killed" ? `Stopped ${threadId}` : `Finished ${threadId}`,
       status: "success",
     };
   }
@@ -339,7 +347,7 @@ export function mergeRuntimeEvent(prev: RuntimeEventItem[], ev: TelemetryEvent):
   if (idx < 0 && item.kind === "tool" && item.toolName) {
     idx = findRecentRuntimeTool(prev, item);
   }
-  if (idx < 0 && (ev.type === "llm.done" || ev.type === "llm.error")) {
+  if (idx < 0 && (ev.type === "llm.done" || ev.type === "llm.error" || ev.type === "llm.cancelled")) {
     idx = findRecentRuntimeThought(prev, item);
   }
   if (idx >= 0) {
@@ -350,7 +358,7 @@ export function mergeRuntimeEvent(prev: RuntimeEventItem[], ev: TelemetryEvent):
       // Historical starts may add the reason/arguments, but cannot reopen a
       // finished call, replace its result timestamp, or replay streamed args.
       if (ev.type === "tool.call") {
-        next[idx] = { ...prevItem, toolArgs: item.toolArgs || prevItem.toolArgs,
+        next[idx] = { ...prevItem, toolCall: item.toolCall, toolArgs: item.toolArgs || prevItem.toolArgs,
           label: item.label || prevItem.label };
       }
       return orderedRuntimeEvents(next);
@@ -413,7 +421,7 @@ function findCompletedRuntimeThought(prev: RuntimeEventItem[], ev: TelemetryEven
   const startedMs = telemetryTimeMs(ev);
   if (!iteration || !startedMs) return -1;
   return prev.findIndex((candidate) => {
-    if (candidate.raw.type !== "llm.done" && candidate.raw.type !== "llm.error") return false;
+    if (candidate.raw.type !== "llm.done" && candidate.raw.type !== "llm.error" && candidate.raw.type !== "llm.cancelled") return false;
     if (candidate.threadId !== (ev.thread_id || "main")) return false;
     if (runtimeEventIteration(candidate.raw) !== iteration) return false;
     const finishedMs = telemetryTimeMs(candidate.raw);

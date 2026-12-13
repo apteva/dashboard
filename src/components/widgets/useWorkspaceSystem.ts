@@ -35,7 +35,7 @@ export function useWorkspaceSystem(data: WorkspaceData, rows: RuntimeEventItem[]
   useEffect(() => { if (!enabled) return; const timer = setVisibleInterval(() => setNow(Date.now()), 5000); return () => clearVisibleInterval(timer); }, [enabled]);
   const model = useMemo(() => workspaceModel(data), [data.agents, data.apps, data.connections, data.skills, data.inventory, data.attachments, data.statuses]);
   const activity = useMemo(() => new Map(rows.map(item => {
-    const resource = activityResource(item, data, model.resources, model.edges);
+    const resource = activityResource(item, data, model.resources, model.toolEdges);
     return [activityID(item), { item, resource, ...activitySummary(item, resource) }];
   })), [rows, model, data.apps, data.connections]);
   const states = useMemo(() => new Map(data.agents.map(agent => {
@@ -44,10 +44,16 @@ export function useWorkspaceSystem(data: WorkspaceData, rows: RuntimeEventItem[]
     const report = data.statuses.filter(row => row.instance_id === agent.id && !row.stale).sort((a, b) => Date.parse(b.updated_at || "") - Date.parse(a.updated_at || ""))[0];
     const reportedWorking = report?.state === "working" && now - Date.parse(report.updated_at || "") < 120_000;
     const live = agent.status === "running" && connected && (!!current || reportedWorking);
-    const label = agent.status !== "running" ? agent.status : live ? current?.kind === "thought" ? "Thinking" : "Working" : report?.state === "blocked" ? "Blocked" : report?.state === "waiting" ? "Waiting" : "Online";
-    return [agent.id, { label, live, attention: ["blocked", "error", "failed"].includes(label.toLowerCase()),
+    const resource = current ? activity.get(activityID(current))?.resource : undefined;
+    const work = current?.kind === "thought" ? current.raw.type === "llm.chunk" ? "Writing" : "Thinking"
+      : resource ? `Using ${resource.name}` : "Working";
+    const label = agent.status !== "running" ? agent.status : live ? work
+      : report?.state === "blocked" ? "Blocked" : report?.state === "waiting" ? "Waiting" : "Online";
+    const latest = own.find(item => item.kind === "thought" || item.kind === "tool" || item.kind === "error" || item.kind === "thread");
+    return [agent.id, { label, live, lastActivityAt: latest?.time,
+      attention: ["blocked", "error", "failed"].includes(label.toLowerCase()),
       detail: live ? current ? activity.get(activityID(current))?.summary : report?.title : report?.state === "blocked" || report?.state === "waiting" ? report.title : agent.status === "running" ? "No current work confirmed" : "Agent is not running",
-      resource: live && current ? activity.get(activityID(current))?.resource : undefined }];
+      resource: live ? resource : undefined }];
   })), [data.agents, data.statuses, rows, activity, now, connected]);
   const baseline = useRef<{ scope: string; snapshot: Snapshot } | undefined>(undefined);
   const [journal, setJournal] = useState<{ scope: string; changes: WorkspaceChange[] }>({ scope, changes: [] });
