@@ -1690,6 +1690,8 @@ export const instances = {
       idempotencyKey?: string;
       includeChannels?: boolean;
       defaultProvider?: string;
+      modelOverride?: string;
+      reasoning?: string;
       builtinOverrides?: AgentBuiltinOverrides;
       unconscious?: boolean;
       memory_level?: MemoryLevel;
@@ -1715,7 +1717,12 @@ export const instances = {
   ) =>
     request<Agent & { warning?: string }>("POST", "/agents", {
       name,
-      ...(opts?.defaultProvider || opts?.builtinOverrides ? { config: JSON.stringify({ ...(opts.defaultProvider ? { default_provider: opts.defaultProvider } : {}), ...(opts.builtinOverrides ? { builtin_overrides: opts.builtinOverrides } : {}) }) } : {}),
+      ...(opts?.defaultProvider || opts?.builtinOverrides || opts?.reasoning ? { config: JSON.stringify({
+        ...(opts.defaultProvider ? { default_provider: opts.defaultProvider } : {}),
+        ...(opts.modelOverride && opts.defaultProvider ? { model_override: { provider: opts.defaultProvider, model: opts.modelOverride } } : {}),
+        ...(opts.reasoning ? { reasoning: opts.reasoning } : {}),
+        ...(opts.builtinOverrides ? { builtin_overrides: opts.builtinOverrides } : {}),
+      }) } : {}),
       icon: opts?.icon || "robot",
       icon_color: opts?.iconColor || "accent",
       directive: directive || "",
@@ -1830,6 +1837,7 @@ export const instances = {
       proactivity?: number;
       providers?: Array<{ name: string; default: boolean; service_tier?: string | null; realtime_execution?: RealtimeExecutionConfig }>;
       modelOverride?: string;
+      reasoning?: string;
       serviceTierOverrides?: Record<string, string | null>;
       builtinOverrides?: AgentBuiltinOverrides;
       realtimeEnabled?: boolean;
@@ -1846,6 +1854,7 @@ export const instances = {
       ...(opts.providers ? { providers: opts.providers } : {}),
       ...(opts.serviceTierOverrides ? { service_tier_overrides: opts.serviceTierOverrides } : {}),
       ...(opts.builtinOverrides ? { builtin_overrides: opts.builtinOverrides } : {}),
+      ...(opts.reasoning !== undefined ? { reasoning: opts.reasoning } : {}),
       ...(opts.modelOverride !== undefined
         ? { model_override: opts.modelOverride }
         : {}),
@@ -3172,6 +3181,7 @@ export interface APIEvent {
 }
 
 export interface Status {
+  reasoning?: string;
   uptime_seconds: number;
   iteration: number;
   rate: string;
@@ -3232,6 +3242,7 @@ export interface ExecutionCheckpointMeta {
 }
 
 export interface Thread {
+  reasoning?: string;
   id: string;
   name?: string; // human-readable label, separate from id; empty = render id
   parent_id?: string;
@@ -3538,6 +3549,7 @@ export const core = {
   // entry annotated with `connected: true`).
   config: (instanceId: number) =>
     request<{
+      reasoning?: string;
       builtin_overrides?: AgentBuiltinOverrides;
       directive: string;
       mode: RunMode;

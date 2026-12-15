@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { core, instances, integrations, type Agent, type ModelInfo, type RuntimeConnection } from "../api";
 import { useAudience } from "../hooks/useAudience";
@@ -10,6 +10,7 @@ import { resolveEffectiveAgentProvider, savedAgentModelOverride } from "../utils
 export interface AgentRuntimePatch {
   providers: Array<{ name: string; default: boolean }>;
   modelOverride?: string;
+  reasoning?: string;
 }
 
 export interface AgentRuntimeChoice {
@@ -19,6 +20,8 @@ export interface AgentRuntimeChoice {
   connections: RuntimeConnection[];
   provider: string;
   model: string;
+  reasoning: string;
+  setReasoning: (effort: string) => void;
   catalog: ModelInfo[];
   loadingModels: boolean;
   setProvider: (provider: string) => void;
@@ -47,8 +50,7 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
   // The agents list leaves `config` out, so the saved choice comes from the
   // agent itself.
   const [savedConfig, setSavedConfig] = useState("");
-  const [catalog, setCatalog] = useState<ModelInfo[]>([]);
-  const [loadingModels, setLoadingModels] = useState(false);
+  const [reasoning, setReasoning] = useState("auto");
 
   useEffect(() => {
     setConnections([]);
@@ -56,6 +58,7 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
     setProviderState("");
     setModel("");
     setSavedConfig("");
+    setReasoning("auto");
     setError("");
     if (!agent || !visible) {
       setLoading(false);
@@ -80,6 +83,7 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
           ? resolved
           : text[0]?.provider_key || "";
         setSavedConfig(config);
+        setReasoning(savedReasoning(config));
         setConnections(text);
         setInitialProvider(initial);
         setProviderState(initial);
@@ -96,22 +100,7 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
 
   const selected = connections.find((row) => row.provider_key === provider) || null;
 
-  useEffect(() => {
-    let cancelled = false;
-    setCatalog([]);
-    if (!selected) {
-      setLoadingModels(false);
-      return;
-    }
-    setLoadingModels(true);
-    integrations
-      .connectionModels(selected.id)
-      .then((models) => { if (!cancelled) setCatalog(models || []); })
-      // A provider without model discovery still accepts a typed model id.
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setLoadingModels(false); });
-    return () => { cancelled = true; };
-  }, [selected?.id]);
+  const { catalog, loadingModels } = useAgentModels(selected);
 
   const setProvider = (next: string) => {
     setProviderState(next);
@@ -122,9 +111,11 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
   if (visible && agent && provider && connections.length > 0) {
     const providerChanged = provider !== initialProvider;
     const modelChanged = model.trim() !== savedAgentModelOverride(savedConfig, provider);
-    if (providerChanged || modelChanged) {
+    const effortChanged = reasoning !== savedReasoning(savedConfig);
+    if (providerChanged || modelChanged || effortChanged) {
       patch = {
         providers: connections.map((row) => ({ name: row.provider_key, default: row.provider_key === provider })),
+        ...(effortChanged ? { reasoning } : {}),
         ...(modelChanged ? { modelOverride: model.trim() } : {}),
       };
     }
@@ -141,6 +132,8 @@ export function useAgentRuntimeChoice(agent: Agent | null): AgentRuntimeChoice {
     loadingModels,
     setProvider,
     setModel,
+    reasoning,
+    setReasoning,
     patch,
   };
 }
@@ -166,10 +159,6 @@ export function AgentRuntimeFields({ runtime, disabled }: { runtime: AgentRuntim
   }
 
   const selected = runtime.connections.find((row) => row.provider_key === runtime.provider) || null;
-  const models = runtime.catalog.filter((row, index, rows) => rows.findIndex((other) => other.id === row.id) === index);
-  const sharedLarge = String(selected?.runtime_config?.model_large || "").trim();
-  const defaultLabel = sharedLarge ? `Provider default (${sharedLarge})` : "Provider default";
-
   return (
     <div className="space-y-2">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -187,41 +176,98 @@ export function AgentRuntimeFields({ runtime, disabled }: { runtime: AgentRuntim
             ))}
           </select>
         </div>
-        <div>
-          <label htmlFor="agent-quick-model" className="block text-text-muted text-sm mb-2">
-            Model{runtime.loadingModels && <span className="text-text-dim text-xs"> · loading…</span>}
-          </label>
-          {models.length > 0 ? (
-            <select
-              id="agent-quick-model"
-              value={runtime.model}
-              onChange={(event) => runtime.setModel(event.target.value)}
-              disabled={disabled}
-              className={selectClass}
-            >
-              <option value="">{defaultLabel}</option>
-              {runtime.model && !models.some((row) => row.id === runtime.model) && (
-                <option value={runtime.model}>{runtime.model}</option>
-              )}
-              {models.map((row) => (
-                <option key={row.id} value={row.id}>{row.name && row.name !== row.id ? `${row.name} (${row.id})` : row.id}</option>
-              ))}
-            </select>
-          ) : (
-            <input
-              id="agent-quick-model"
-              value={runtime.model}
-              onChange={(event) => runtime.setModel(event.target.value)}
-              disabled={disabled || runtime.loadingModels}
-              placeholder={defaultLabel}
-              className={`${selectClass} font-mono placeholder:font-sans placeholder:text-text-dim`}
-            />
-          )}
-        </div>
+        <AgentModelFields connection={selected} catalog={runtime.catalog} loading={runtime.loadingModels}
+          model={runtime.model} setModel={runtime.setModel} reasoning={runtime.reasoning} setReasoning={runtime.setReasoning} disabled={disabled} />
       </div>
       <p className="text-text-dim text-xs leading-relaxed">
         With the provider default, the agent moves between the provider's Large, Medium and Small models as the work needs. A model you pick is used for all of this agent's work. Other agents are unaffected.
       </p>
     </div>
   );
+}
+
+export function savedReasoning(config?: string) {
+  try {
+    const value = JSON.parse(config || "{}")?.reasoning;
+    return typeof value === "string" && value ? value : "auto";
+  } catch { return "auto"; }
+}
+
+export function useAgentModels(selected?: RuntimeConnection | null) {
+  const [catalog, setCatalog] = useState<ModelInfo[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setCatalog([]);
+    if (!selected) {
+      setLoadingModels(false);
+      return;
+    }
+    setLoadingModels(true);
+    integrations
+      .connectionModels(selected.id)
+      .then((models) => { if (!cancelled) setCatalog(models || []); })
+      // A provider without model discovery still accepts a typed model id.
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingModels(false); });
+    return () => { cancelled = true; };
+  }, [selected?.id]);
+
+  return { catalog, loadingModels };
+}
+
+const effortNames: Record<string, string> = {
+  none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High",
+  xhigh: "Extra high", max: "Max", ultra: "Ultra", persistent: "Persistent",
+};
+
+export function AgentModelFields({ connection, catalog, loading, model, setModel, reasoning, setReasoning, disabled, sharedModel }: {
+  connection?: RuntimeConnection | null;
+  catalog: ModelInfo[];
+  loading: boolean;
+  model: string;
+  setModel: (value: string) => void;
+  reasoning: string;
+  setReasoning: (value: string) => void;
+  disabled?: boolean;
+  sharedModel?: string;
+}) {
+  const id = useId();
+  const models = catalog.filter((row, i, rows) => rows.findIndex(other => other.id === row.id) === i);
+  const fallback = sharedModel ?? String(connection?.runtime_config?.model_large || "");
+  const defaultLabel = fallback ? "Provider default (" + fallback + ")" : "Provider default";
+  const caps = models.find(row => row.id === (model || fallback))?.capabilities;
+  const provider = connection?.provider_key || "";
+  const supports = ["openai-codex", "openai", "grok-build", "anthropic", "opencode-go", "xai"].includes(provider);
+  const advertised = caps?.supported_reasoning_levels?.map(level => level.effort);
+  const levels = supports ? [...new Set(advertised?.length ? advertised : ["low", "medium", "high"])].filter(level => Object.hasOwn(effortNames, level)) : [];
+  const unavailable = reasoning !== "auto" && !levels.includes(reasoning);
+  return <>
+    <div className="min-w-0">
+      <label htmlFor={id + "-model"} className="block text-text-muted text-sm mb-2">Model</label>
+      {models.length ? (
+        <select id={id + "-model"} value={model} onChange={event => setModel(event.target.value)} disabled={disabled || loading} className={selectClass}>
+          <option value="">{defaultLabel}</option>
+          {model && !models.some(row => row.id === model) && <option value={model}>{model}</option>}
+          {models.map(row => <option key={row.id} value={row.id}>{row.name && row.name !== row.id ? row.name + " (" + row.id + ")" : row.id}</option>)}
+        </select>
+      ) : (
+        <input id={id + "-model"} value={model} onChange={event => setModel(event.target.value)} disabled={disabled || loading}
+          placeholder={loading ? "Loading models…" : defaultLabel} className={selectClass + " font-mono placeholder:font-sans placeholder:text-text-dim"} />
+      )}
+    </div>
+    {(levels.length > 0 || unavailable) && <div className="min-w-0">
+      <label htmlFor={id + "-effort"} className="block text-text-muted text-sm mb-2">Reasoning effort</label>
+      <select id={id + "-effort"} value={reasoning} disabled={disabled || loading} className={selectClass} onChange={event => setReasoning(event.target.value)}>
+        <option value="auto">Auto · Let the agent decide</option>
+        {unavailable && <option disabled value={reasoning}>{reasoning} (unavailable)</option>}
+        {levels.map(level => <option key={level} value={level}>{effortNames[level]}{caps?.default_reasoning_level === level ? " (model default)" : ""}</option>)}
+      </select>
+      {!loading && (unavailable
+        ? <p className="mt-1 text-xs text-warn">Choose Auto or a supported effort for this model.</p>
+        : <p className="mt-1 text-xs text-text-dim">{reasoning === "auto"
+          ? "The agent can adjust effort as it works."
+          : "Applies to this agent and threads without their own setting."}</p>)}
+    </div>}
+  </>;
 }

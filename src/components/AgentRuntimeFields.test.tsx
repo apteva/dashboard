@@ -209,3 +209,38 @@ test("if the agent's saved settings can't be read it changes nothing", async () 
   expect(screen.queryByLabelText("Provider")).toBeNull();
   expect(lastPatch).toBeNull();
 });
+
+test("Codex preserves Auto independently of the model default and can pin Astra at medium", async () => {
+  const codex = connection(11, "openai-codex", "Codex", { runtime_config: { model_large: "terra" } });
+  modelsByConnection[11] = [
+    { id: "terra", name: "Terra", capabilities: { supported_reasoning_levels: [{ effort: "low" }] } },
+    { id: "gpt-6.3-astra", name: "Astra", capabilities: {
+      default_reasoning_level: "medium", supported_reasoning_levels: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].map(effort => ({ effort })),
+    } },
+  ];
+  setup([codex]);
+  await renderFor(agent({ default_provider: "openai-codex" }));
+  const select = (await screen.findByRole("option", { name: "Astra (gpt-6.3-astra)" })).closest("select")!;
+  const effort = screen.getByLabelText("Reasoning effort") as HTMLSelectElement;
+  expect(effort.value).toBe("auto");
+  expect(lastPatch).toBeNull();
+  expect(screen.queryByText("Persistent")).toBeNull();
+  fireEvent.change(select, { target: { value: "gpt-6.3-astra" } });
+  expect(effort.value).toBe("auto");
+  expect(lastPatch?.reasoning).toBeUndefined();
+  expect(screen.getByText("Medium (model default)")).toBeTruthy();
+  expect(screen.getByText("Persistent")).toBeTruthy();
+  fireEvent.change(effort, { target: { value: "medium" } });
+  expect(lastPatch).toEqual({ providers: [{ name: "openai-codex", default: true }], modelOverride: "gpt-6.3-astra", reasoning: "medium" });
+});
+
+test("clearing an agent's effort sends auto without replacing its model", async () => {
+  setup([anthropic]);
+  await renderFor(agent({ default_provider: "anthropic", reasoning: "medium" }));
+  const effort = screen.getByLabelText("Reasoning effort") as HTMLSelectElement;
+  expect(effort.value).toBe("medium");
+  expect(lastPatch).toBeNull();
+  fireEvent.change(effort, { target: { value: "auto" } });
+  expect(lastPatch?.reasoning).toBe("auto");
+  expect(lastPatch?.modelOverride).toBeUndefined();
+});

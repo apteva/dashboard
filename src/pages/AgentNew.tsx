@@ -1,4 +1,5 @@
 import { agentAppRecommendations } from "./agentAppRecommendations";
+import { AgentModelFields, useAgentModels } from "../components/AgentRuntimeFields";
 import { ProviderBuiltinsEditor } from "../components/ProviderBuiltins";
 import type { RuntimeConnection, AgentBuiltinOverrides } from "../api";
 import { PickerOption } from "../components/PickerOption";
@@ -275,6 +276,10 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
   const [builtinsValid, setBuiltinsValid] = useState(true);
   const effectiveProvider = selectedProvider || providerDefault || runtimeProviders[0]?.provider_key || "";
   const builtinConnection = runtimeProviders.find((c) => c.provider_key === effectiveProvider);
+  const [agentModel, setAgentModel] = useState("");
+  const [reasoning, setReasoning] = useState("auto");
+  const { catalog, loadingModels } = useAgentModels(builtinConnection);
+  useEffect(() => { setAgentModel(""); setReasoning("auto"); }, [builtinConnection?.id, currentProject?.id]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameValidationAttempted, setNameValidationAttempted] = useState(false);
@@ -536,7 +541,9 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
         currentProject?.id,
         startNow,
         {
-          defaultProvider: selectedProvider || undefined,
+          defaultProvider: (agentModel || reasoning !== "auto" ? effectiveProvider : selectedProvider) || undefined,
+          modelOverride: agentModel.trim() || undefined,
+          reasoning: reasoning === "auto" ? undefined : reasoning,
           builtinOverrides,
           icon: state.icon,
           proactivity: state.proactivity,
@@ -596,6 +603,10 @@ export function AgentNew({ onCreated, onBack, reviewContent }: { reviewContent?:
                   {runtimeProviders.map((c) => <option key={c.id} value={c.provider_key}>{c.app_name}</option>)}
                 </select>
               </label>
+              {builtinConnection && <div className="grid gap-3 sm:grid-cols-2">
+                <AgentModelFields connection={builtinConnection} catalog={catalog} loading={loadingModels}
+                  model={agentModel} setModel={setAgentModel} reasoning={reasoning} setReasoning={setReasoning} />
+              </div>}
               <ProviderBuiltinsEditor key={effectiveProvider} connection={builtinConnection} inherit value={builtinOverrides[effectiveProvider] || {}} onValidityChange={setBuiltinsValid} onChange={(value) => setBuiltinOverrides((old) => ({ ...old, [effectiveProvider]: value }))} />
             </div>}
             </>

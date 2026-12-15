@@ -84,6 +84,9 @@ export function AgentDiagnostics({ instance, status, execution, connection, thre
   const contextThread = selectedThreadId || "main";
   const thread = threads.find(row => row.id === contextThread);
   const mainContext = contextThread === "main";
+  const lastCall = events.find(event => event.type === "llm.done" && (event.thread_id || "main") === contextThread);
+  const lastEffort = lastCall?.data?.reasoning_effective;
+  const runtimeEffort = thread?.reasoning || (mainContext ? status?.reasoning : undefined);
   const runtimeModel = thread?.model || (mainContext ? status?.model : undefined);
   const runtimeIteration = thread?.iteration ?? (mainContext ? status?.iteration : undefined);
   const state = instance.status !== "running" ? instance.status : activeTools[contextThread] ? `Tool: ${activeTools[contextThread]}` : thinking[contextThread] ? "Thinking" : thread?.sleep_state ? sleepLabel(thread, { compact: true }) : mainContext && status ? sleepLabel(status, { compact: true }) : thread ? thread.rate || "Waiting" : "Thread no longer live";
@@ -144,6 +147,9 @@ export function AgentDiagnostics({ instance, status, execution, connection, thre
           <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[11px]">
             <dt className="text-text-muted">State</dt><dd className="truncate" title={state}>{state}</dd>
             <dt className="text-text-muted">Model</dt><dd className="truncate" title={runtimeModel}>{runtimeModel || "—"}</dd>
+            {runtimeEffort && <><dt className="text-text-muted">Reasoning</dt><dd>{runtimeEffort}</dd></>}
+            {typeof lastEffort === "string" && lastEffort && <><dt className="text-text-muted">Last call</dt>
+              <dd className="truncate" title={lastCall?.time}>{lastCall?.data?.model} · {lastEffort === "provider-default" ? "Provider default" : lastEffort}</dd></>}
             <dt className="text-text-muted">Iteration</dt><dd className="tabular-nums">{number(runtimeIteration)}</dd>
             <dt className="text-text-muted">Execution</dt><dd>{execution.mode}{execution.waiting ? " · waiting" : ""}</dd>
             <dt className="text-text-muted">Live threads</dt><dd>{instance.status === "running" ? new Set(["main", ...threads.map(row => row.id)]).size : 0}</dd><dt className="text-text-muted">Uptime</dt><dd>{status ? `${Math.floor(status.uptime_seconds / 60)}m` : "—"}</dd>

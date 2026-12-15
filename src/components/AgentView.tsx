@@ -40,7 +40,8 @@ import { useTelemetryConnectionState, useTelemetryEvents } from "../hooks/useTel
 import { sleepClassName, sleepLabel, sleepProgress, sleepTitle } from "../utils/sleepStatus";
 import { useAssistantPageDetails } from "./chat/pageContext";
 import { useProjects } from "../hooks/useProjects";
-import { resolveEffectiveAgentProvider } from "../utils/providerSelection";
+import { AgentModelFields, savedReasoning } from "./AgentRuntimeFields";
+import { resolveEffectiveAgentProvider, savedAgentModelOverride } from "../utils/providerSelection";
 import { splitToolTelemetryPaintFrame } from "../utils/toolTelemetryPaint";
 
 export type EventListener = (event: TelemetryEvent) => void;
@@ -2486,6 +2487,8 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
   const [availableModels, setAvailableModels] = useState<Record<number, ModelInfo[]>>({});
   const [loadingModels, setLoadingModels] = useState<number | null>(null);
   const [defaultProvider, setDefaultProvider] = useState("");
+  const [agentModel, setAgentModel] = useState("");
+  const [reasoning, setReasoning] = useState("auto");
   const [modelLarge, setModelLarge] = useState("");
   const [modelMedium, setModelMedium] = useState("");
   const [modelSmall, setModelSmall] = useState("");
@@ -2519,6 +2522,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
     setError("");
 
     setDefaultProvider("");
+    setReasoning(savedReasoning(instance.config));
     setServiceTierOverrides(agentServiceTiers(instance.config));
     setBuiltinOverrides(agentBuiltins(instance.config));
     setSavedBuiltinConfig(instance.config);
@@ -2569,6 +2573,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
   }, [open, instance.id]);
 
   // When provider selection changes, load its current model settings
+  useEffect(() => { setAgentModel(savedAgentModelOverride(instance.config, defaultProvider)); }, [defaultProvider, instance.config]);
   const selectedDetail = providerList.find((c) => c.provider_key === defaultProvider);
   const selectedData = selectedDetail?.runtime_config ?? null;
 
@@ -2655,6 +2660,8 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
         mode: mode || undefined,
         proactivity,
         providers: provs,
+        ...(defaultProvider && agentModel.trim() !== savedAgentModelOverride(instance.config, defaultProvider) ? { modelOverride: agentModel.trim() } : {}),
+        ...(reasoning !== savedReasoning(instance.config) ? { reasoning } : {}),
         serviceTierOverrides: serviceTierPatch(instance.config, serviceTierOverrides),
         builtinOverrides: agentBuiltinPatch(savedBuiltinConfig, builtinOverrides),
         realtimeEnabled,
@@ -2741,6 +2748,10 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
           </div>
         )}
 
+        {shows("agent.provider") && selectedDetail && <div className="grid gap-3 sm:grid-cols-2">
+          <AgentModelFields connection={selectedDetail} catalog={models || []} loading={loadingModels === selectedDetail.id}
+            model={agentModel} setModel={setAgentModel} reasoning={reasoning} setReasoning={setReasoning} sharedModel={modelLarge} disabled={saving} />
+        </div>}
         {shows("agent.provider") && <ServiceTierSelect connection={selectedDetail} inherit value={serviceTierOverrides[defaultProvider]} disabled={saving} onChange={(value) => setServiceTierOverrides((current) => ({ ...current, [defaultProvider]: value }))} />}
         {shows("agent.provider") && <ProviderBuiltinsEditor key={defaultProvider} connection={selectedDetail} inherit value={builtinOverrides[defaultProvider] || {}} disabled={saving} onValidityChange={setBuiltinsValid} onChange={(value) => setBuiltinOverrides((current) => ({ ...current, [defaultProvider]: value }))} />}
 
@@ -2748,7 +2759,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
         {shows("agent.provider") && selectedDetail && (
           <div className="border border-border rounded-lg p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-text-muted text-[10px] font-bold uppercase tracking-wide">Models</span>
+              <span className="text-text-muted text-[10px] font-bold uppercase tracking-wide">Shared provider models</span>
               <button
                 onClick={handleRefreshModels}
                 disabled={loadingModels === selectedDetail.id}

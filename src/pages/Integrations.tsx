@@ -6,6 +6,7 @@ import {
   invites,
   mcpServers,
   type AppDetail,
+  type Project,
   type ConnectionInfo,
   type BuiltInIntegration,
   type ConnectionTestResult,
@@ -56,13 +57,20 @@ import {
 } from "../utils/integrationAuth";
 
 import { IntegrationCatalogModal, type IntegrationSuite } from "../components/integrations/IntegrationCatalogModal";
+import { isAppOwned, loadConnectionUsage, type ConnectionUsage } from "../components/integrations/connectionUsage";
 
 type SourceTab = "local" | "usage";
 
 export function Integrations() {
   usePageTitle("Integrations");
 
-  const { currentProject } = useProjects();
+  const { currentProject, loaded } = useProjects();
+  if (!loaded) return <p className="p-4 text-sm text-text-muted">Loading integrations…</p>;
+  // Clear project-specific details, credentials and pending actions on scope changes.
+  return <ProjectIntegrations key={currentProject?.id} currentProject={currentProject} />;
+}
+
+function ProjectIntegrations({ currentProject }: { currentProject: Project | null }) {
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<SourceTab>("local");
@@ -134,6 +142,15 @@ export function Integrations() {
   const catalogRequest = useRef(0);
   useEffect(() => () => { catalogRequest.current++; }, []);
   const [connectionSearch, setConnectionSearch] = useState("");
+  const [ownership, setOwnership] = useState("all");
+  const [usage, setUsage] = useState<ConnectionUsage | null>(null);
+  const [connectionsFailed, setConnectionsFailed] = useState(false);
+  const [disconnectFor, setDisconnectFor] = useState<number | null>(null);
+  const [disconnectBusy, setDisconnectBusy] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
+  const disconnectTarget = connections.find(c => c.id === disconnectFor);
+  const consumers = (id: number) => usage?.consumers.get(id)?.join(", ");
+  const connectionRequest = useRef(0);
   const [activeSuite, setActiveSuite] = useState<IntegrationSuite | null>(null);
   const [selectedLocalApp, setSelectedLocalApp] = useState<AppDetail | null>(null);
   // Setup opens this existing connection flow in another tab, retaining the
@@ -168,10 +185,22 @@ export function Integrations() {
   const [oauthCallbackURL, setOAuthCallbackURL] = useState("");
 
   const loadConnections = useCallback(() => {
-    integrations.connections(currentProject?.id).then((next) => {
+    const request = ++connectionRequest.current;
+    const projectId = currentProject?.id;
+    integrations.connections(projectId, { includeAppOwned: true }).then((next) => {
+      if (request !== connectionRequest.current) return;
+      setConnectionsFailed(false);
       setConnections(next);
       setDetailsFor((current) => current ? next.find((connection) => connection.id === current.id) || null : null);
-    }).catch(() => {});
+      setUsage(null);
+      loadConnectionUsage(next, projectId).then(result => {
+        if (request === connectionRequest.current) setUsage(result);
+      }).catch(() => {
+        if (request === connectionRequest.current) setUsage({ consumers: new Map(), incomplete: true });
+      });
+    }).catch(() => {
+      if (request === connectionRequest.current) setConnectionsFailed(true);
+    });
   }, [currentProject?.id]);
 
   useEffect(() => {
@@ -188,6 +217,7 @@ export function Integrations() {
 
   useEffect(() => {
     loadConnections();
+    return () => { connectionRequest.current++; };
   }, [loadConnections]);
 
   useEffect(() => {
@@ -451,8 +481,19 @@ export function Integrations() {
   }, [deviceAuth?.auth.session_id, deviceAuthStatus?.status, deviceAuthStatus?.next_poll_seconds, deviceAuthPollTick, autoMCP, loadConnections]);
 
   const handleDisconnect = async (id: number) => {
-    await integrations.disconnect(id);
-    loadConnections();
+    setDisconnectBusy(true);
+    setDisconnectError("");
+    try {
+      await integrations.disconnect(id);
+      setDisconnectFor(null);
+      loadConnections();
+    } catch (error: any) {
+      setDisconnectError(error?.status === 409
+        ? "An app still uses this connection. Change its binding in Apps before disconnecting."
+        : "Couldn’t disconnect this connection. Check your permissions and try again.");
+    } finally {
+      setDisconnectBusy(false);
+    }
   };
 
   // handleTestConnection runs the catalog's health_check probe
@@ -697,11 +738,13 @@ export function Integrations() {
                 {c.is_group_child ? `${c.app_name} ${c.name}` : c.name}
               </span>
               <span className="text-xs px-1.5 py-0.5 rounded bg-bg-hover text-text-dim">{c.source || "local"}</span>
+              {isAppOwned(c) && <span className="text-xs px-1.5 py-0.5 rounded bg-accent/10 text-accent">App-owned</span>}
               {isGlobal && <span className="text-xs px-1.5 py-0.5 rounded bg-accent/20 text-accent" title="Visible from every project">global</span>}
             </div>
             {!c.is_group_child && c.name.trim().toLowerCase() !== c.app_name.trim().toLowerCase() && (
               <span className="block text-text-muted text-xs mt-1">{c.app_name}</span>
             )}
+            {consumers(c.id) && <span className="block text-xs text-text-muted mt-1 break-words">Used by {consumers(c.id)}</span>}
           </div>
           <span className="hidden text-xs text-text-dim transition-colors group-hover:text-text sm:inline">View →</span>
         </button>
@@ -790,7 +833,7 @@ export function Integrations() {
                 <div className="border-t border-border" />
                 <button
                   className="block w-full text-left px-3 py-2 text-sm text-red hover:bg-bg-hover transition-colors"
-                  onClick={() => { setOpenMenuFor(null); handleDisconnect(c.id); }}
+                  onClick={() => { setOpenMenuFor(null); setDisconnectError(""); setDisconnectFor(c.id); }}
                 >
                   Disconnect
                 </button>
@@ -881,20 +924,36 @@ export function Integrations() {
               <ImportOffers key={justConnected.id} projectId={currentProject.id} connectionId={justConnected.id} onLoaded={setJustConnectedOffers} />
             </section>
           )}
-          {tab === "local" && connections && connections.length > 0 && (
+          {tab === "local" && (connectionsFailed || usage?.incomplete) && (
+            <p className="text-sm text-warn" role="status">
+              {connectionsFailed ? "Couldn’t load connections." : "Some app usage information is unavailable."}{" "}
+              <button onClick={loadConnections} className="underline">Retry</button>
+            </p>
+          )}
+          {tab === "local" && connections.length > 0 && (
             <section>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <h2 className="text-text text-base font-bold">Connected ({connections.length})</h2>
-                <input type="search" aria-label="Search connected integrations" placeholder="Search connections…"
-                  value={connectionSearch} onChange={(e) => setConnectionSearch(e.target.value)}
-                  className="w-full sm:w-80 bg-bg-input border border-border rounded-lg px-3 py-2 text-sm text-text focus:outline-none focus:border-accent" />
+                <div className="flex flex-wrap gap-2">
+                  <select aria-label="Connection ownership" value={ownership} onChange={e => setOwnership(e.target.value)}
+                    className="bg-bg-input border border-border rounded-lg px-3 py-2 text-sm text-text focus:outline-none focus:border-accent">
+                    <option value="all">All</option>
+                    <option value="standalone">Standalone</option>
+                    <option value="app">App-owned</option>
+                  </select>
+                  <input type="search" aria-label="Search connected integrations" placeholder="Search connections or apps…"
+                    value={connectionSearch} onChange={(e) => setConnectionSearch(e.target.value)}
+                    className="min-w-0 flex-1 sm:w-72 sm:flex-none bg-bg-input border border-border rounded-lg px-3 py-2 text-sm text-text focus:outline-none focus:border-accent" />
+                </div>
               </div>
               {(() => {
                 const query = connectionSearch.trim().toLowerCase();
-                const filtered = connections.filter((c) => `${c.name} ${c.app_name}`.toLowerCase().includes(query));
+                const filtered = connections.filter(c =>
+                  (ownership === "all" || isAppOwned(c) === (ownership === "app")) &&
+                  [c.name, c.app_name, c.app_slug, "#" + c.id, consumers(c.id)].join(" ").toLowerCase().includes(query));
                 const globals = filtered.filter((c) => !c.project_id);
                 const local = filtered.filter((c) => c.project_id);
-                if (filtered.length === 0) return <p className="text-text-muted text-sm py-6">No connections match your search.</p>;
+                if (filtered.length === 0) return <p className="text-text-muted text-sm py-6">No connections match these filters.</p>;
                 return (
                   <>
                     {local.length > 0 && (
@@ -925,7 +984,7 @@ export function Integrations() {
             </section>
           )}
 
-          {tab === "local" && connections.length === 0 && (
+          {tab === "local" && !connectionsFailed && usage && connections.length === 0 && (
             <div className="rounded-lg border border-dashed border-border p-8 sm:p-12 text-center">
               <h2 className="text-text font-bold">No integrations connected yet</h2>
               <p className="text-text-muted text-sm mt-2">Choose Add integration to find and connect an app or service.</p>
@@ -1165,6 +1224,11 @@ export function Integrations() {
               </button>
             </div>
 
+            <div className="mt-3 text-xs text-text-muted">
+              <span className={isAppOwned(detailsFor) ? "text-accent" : ""}>{isAppOwned(detailsFor) ? "App-owned" : "Standalone"}</span>
+              {" · #"}{detailsFor.id}
+              {consumers(detailsFor.id) && <p className="mt-1 break-words">Used by {consumers(detailsFor.id)}</p>}
+            </div>
             <div className="mt-4 grid grid-cols-3 overflow-hidden rounded-lg border border-border bg-bg-card text-center">
               <div className="border-r border-border px-2 py-2.5">
                 <div className="text-[10px] uppercase tracking-wide text-text-dim">Status</div>
@@ -1226,11 +1290,7 @@ export function Integrations() {
           group={activeSuite}
           projectId={currentProject?.id}
           onClose={() => setActiveSuite(null)}
-          onConnectionsChanged={() => {
-            // Refresh the flat connections list after fan-out so the
-            // new "service • project" rows show up immediately.
-            integrations.connections(currentProject?.id).then(setConnections).catch(() => {});
-          }}
+          onConnectionsChanged={loadConnections}
         />
       )}
 
@@ -1334,6 +1394,33 @@ export function Integrations() {
           </div>
         </div>
       </Modal>
+
+      {disconnectTarget && (
+        <Modal open width="max-w-md" ariaLabel="Disconnect connection" onClose={() => !disconnectBusy && setDisconnectFor(null)}>
+          <div className="p-4 sm:p-6 space-y-3">
+            <h2 className="text-base font-bold text-text">Disconnect {disconnectTarget.name}?</h2>
+            {!usage && <p className="text-sm text-text-muted">Checking app usage…</p>}
+            {consumers(disconnectTarget.id) && (
+              <p className="text-sm text-warn break-words">Used by {consumers(disconnectTarget.id)}. Change these bindings in Apps before disconnecting.</p>
+            )}
+            {usage?.incomplete && <p className="text-sm text-warn">Some app bindings could not be verified.</p>}
+            <p className="text-sm text-text-muted">
+              Disconnecting removes the connection and can interrupt apps and agents that use it.
+              {!disconnectTarget.project_id && " This global connection may also be used in other projects."}
+            </p>
+            {disconnectError && <p role="alert" className="text-sm text-red">{disconnectError}</p>}
+            <div className="flex justify-end gap-3">
+              <button disabled={disconnectBusy} onClick={() => setDisconnectFor(null)}
+                className="px-4 py-2 border border-border rounded-lg text-sm text-text-muted">Cancel</button>
+              <button disabled={!usage || disconnectBusy || !!consumers(disconnectTarget.id)}
+                onClick={() => handleDisconnect(disconnectTarget.id)}
+                className="px-4 py-2 bg-red text-bg font-bold rounded-lg text-sm disabled:opacity-50">
+                {disconnectBusy ? "Disconnecting…" : "Disconnect"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       <Modal open={!!credsFor} onClose={closeCreds}>
         <div className="p-4 sm:p-6 w-full max-w-[560px] space-y-3">
