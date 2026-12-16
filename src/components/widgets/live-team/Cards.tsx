@@ -27,10 +27,15 @@ import {
   Move,
   Globe,
   Activity,
+  Play,
+  Clock,
+  Code2,
+  X,
 } from "lucide-react";
 import type { CardSnapshot } from "./summaries";
 import { AgentMark, AppIcon } from "@apteva/ui-kit";
 import type { Member, Station, Kind } from "./activity";
+import { rowView, type AutomationStep, type RunState } from "./automation";
 
 const symbols = [Compass, Search, PanelsTopLeft, PenLine, CheckCheck, Palette];
 const accents = ["--blue", "--hot", "--pur", "--gr", "--blue", "--hot"];
@@ -82,6 +87,7 @@ export function AppMark({ app }: { app: Station }) {
     progress: Target,
     tasks: ListChecks,
     publication: PanelsTopLeft,
+    automation: Workflow,
     activity: Box,
   }[app.view];
   return <Icon />;
@@ -111,6 +117,89 @@ export function AttachedApps({ apps, active, compact }: { apps: Station[]; activ
         </span>
       )}
     </span>
+  );
+}
+
+// Trigger kinds are the producer's words; unknown ones get the neutral mark.
+const triggers: Record<string, typeof Activity> = { http: Globe, webhook: Globe, event: Zap, manual: Play, schedule: Clock, cron: Clock };
+const stepKinds: Record<string, typeof Activity> = { code: Code2, script: Code2, http: Globe, wait: Clock, delay: Clock };
+export type StepTarget = (step: AutomationStep) => Station | undefined;
+const visibleRows = 3;
+
+function AutomationCount({ snapshot }: { snapshot?: CardSnapshot }) {
+  const a = snapshot?.automation;
+  if (!a) return null;
+  const more = a.enabled - Math.min(a.rows.length, visibleRows);
+  return (
+    <>
+      <span className={"auto-count" + (a.enabled ? "" : " none")}>{a.enabled} enabled</span>
+      {more > 0 && <span className="auto-more">+{more} more</span>}
+    </>
+  );
+}
+
+function AutomationRows({
+  snapshot,
+  runs,
+  target,
+  fallback,
+}: {
+  snapshot?: CardSnapshot;
+  runs?: Map<string, RunState>;
+  target?: StepTarget;
+  fallback: string;
+}) {
+  const a = snapshot?.automation;
+  if (!a) return <span className="auto-empty">{fallback}</span>;
+  if (!a.rows.length) return <span className="auto-empty">No enabled workflows</span>;
+  // A run in progress is never hidden behind "+N more".
+  const live = (id: string) => runs?.get(id);
+  const order = [...a.rows].sort((x, y) => Number(!!rowView(y, live(y.id)).running) - Number(!!rowView(x, live(x.id)).running));
+  const shown = new Set(order.slice(0, visibleRows).map((r) => r.id));
+  return (
+    <>
+      {a.rows
+        .filter((r) => shown.has(r.id))
+        .map((row) => {
+          const view = rowView(row, live(row.id));
+          const Trigger = triggers[row.trigger] || Workflow;
+          const state = view.failed ? "failed" : view.running ? "running" : view.confirmed ? "confirmed" : undefined;
+          return (
+            <span className="auto-row" key={row.id} data-state={state} data-automation={row.id}>
+              <span className="auto-trigger" title={row.trigger + " trigger"}>
+                <Trigger />
+              </span>
+              <span className="auto-name" title={row.name}>
+                {row.name}
+              </span>
+              <span className="auto-flow">
+                {row.steps.slice(0, 5).map((step, i) => {
+                  const station = target?.(step);
+                  const Local = stepKinds[step.kind || ""] || Box;
+                  const status = view.steps[i];
+                  const name = station?.name || step.app || step.kind || "Step";
+                  return (
+                    <Fragment key={step.id}>
+                      {!!i && <ChevronRight className="auto-next" />}
+                      <i
+                        role="img"
+                        aria-label={name + (status === "failed" ? " failed" : status === "on" ? " running" : "")}
+                        title={name + (status === "failed" ? " · step failed" : "")}
+                        data-step={status === "idle" ? undefined : status}
+                      >
+                        {station ? <AppMark app={station} /> : <Local />}
+                        {status === "failed" && <X className="auto-flag" />}
+                        {status === "done" && view.confirmed && <Check className="auto-flag" />}
+                      </i>
+                    </Fragment>
+                  );
+                })}
+                {row.steps.length > 5 && <span className="dim">+{row.steps.length - 5}</span>}
+              </span>
+            </span>
+          );
+        })}
+    </>
   );
 }
 
@@ -258,6 +347,8 @@ export function StationCard({
   snapshot,
   last,
   demo,
+  runs,
+  target,
 }: {
   app: Station;
   index: number;
@@ -270,11 +361,14 @@ export function StationCard({
   snapshot?: CardSnapshot;
   last?: string;
   demo: boolean;
+  runs?: Map<string, RunState>;
+  target?: StepTarget;
 }) {
+  const automation = app.view === "automation";
   return (
     <button
       type="button"
-      className={"station " + (active ? "engaged" : related ? "related" : "")}
+      className={"station " + (automation ? "automation " : "") + (active ? "engaged" : related ? "related" : "")}
       style={vars({ "--kind": appTone(index) })}
       data-node={app.key}
       aria-label={"Open " + app.name}
@@ -291,7 +385,8 @@ export function StationCard({
         <span className="title-text" title={app.name}>
           {app.name}
         </span>
-        {!grouped && (
+        {automation && <AutomationCount snapshot={snapshot} />}
+        {!grouped && !automation && (
           <span className="badges" title={occupants.map((a) => a.name).join(", ")}>
             {occupants.slice(0, 2).map((a) => (
               <i key={a.index} style={vars({ "--tone": tone(a.index) })}>
@@ -301,10 +396,14 @@ export function StationCard({
             {occupants.length > 2 && <i>+{occupants.length - 2}</i>}
           </span>
         )}
-        <ArrowUpRight />
+        {!(automation && snapshot?.automation) && <ArrowUpRight />}
       </span>
       <span className="mini">
-        <Mini app={app} snapshot={snapshot} last={last} demo={demo} />
+        {automation ? (
+          <AutomationRows snapshot={snapshot} runs={runs} target={target} fallback={last || app.status} />
+        ) : (
+          <Mini app={app} snapshot={snapshot} last={last} demo={demo} />
+        )}
       </span>
     </button>
   );

@@ -1384,3 +1384,150 @@
 @keyframes team-working {
   50% { opacity: 0.4; }
 }
+
+/* Automation card: enabled automations as rows, with the apps each touches. */
+.live-team .studio .station.automation .heading .title-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-team .studio .auto-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--gr);
+}
+.live-team .studio .auto-count::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.live-team .studio .auto-count.none {
+  color: var(--mut);
+}
+.live-team .studio .auto-more {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--mut);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.live-team .studio .station.automation .mini {
+  gap: 0;
+  justify-content: flex-start;
+}
+.live-team .studio .auto-empty {
+  color: var(--mut);
+  padding: 6px 0;
+}
+.live-team .studio .auto-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  flex-shrink: 0;
+  font-size: 12px;
+  min-width: 0;
+}
+.live-team .studio .auto-trigger {
+  color: var(--mut);
+  display: grid;
+  place-items: center;
+}
+.live-team .studio .auto-trigger svg {
+  width: 14px;
+  height: 14px;
+}
+.live-team .studio .auto-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-team .studio .auto-flow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hot);
+  flex-shrink: 0;
+}
+.live-team .studio .auto-flow > i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  font-style: normal;
+}
+.live-team .studio .auto-flow > i svg,
+.live-team .studio .auto-flow > i img {
+  width: 16px;
+  height: 16px;
+}
+.live-team .studio .auto-flow .auto-next {
+  width: 11px;
+  height: 11px;
+  color: var(--mut);
+}
+.live-team .studio .auto-row[data-state="running"] .auto-trigger {
+  color: var(--hot);
+}
+.live-team .studio .auto-row[data-state="running"] .auto-name {
+  font-weight: 700;
+}
+.live-team .studio .auto-flow > i[data-step="on"] {
+  background: var(--hot);
+  color: var(--card);
+}
+.live-team .studio .auto-flow > i[data-step="on"] :is(svg, .text-accent) {
+  color: var(--card);
+}
+.live-team .studio .auto-flow > i[data-step="done"] {
+  color: var(--gr);
+}
+.live-team .studio .auto-flow > i[data-step="done"] .text-accent {
+  color: var(--gr);
+}
+.live-team .studio .auto-flow > i[data-step="failed"] {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 12%, var(--card));
+}
+.live-team .studio .auto-flow > i[data-step="failed"] .text-accent {
+  color: var(--error);
+}
+.live-team .studio .auto-flow .auto-flag {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--card);
+  stroke-width: 3;
+}
+.live-team .studio .auto-row[data-state="failed"] .auto-name {
+  color: var(--error);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-team .studio .auto-flow > i {
+    transition: background-color 0.25s, color 0.25s;
+  }
+  .live-team .studio .auto-flow > i[data-step="on"] {
+    animation: auto-shine 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes auto-shine {
+  to {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--hot) 17%, transparent);
+  }
+}

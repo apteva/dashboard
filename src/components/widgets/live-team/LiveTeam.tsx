@@ -367,6 +367,21 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
     );
   }
   const focus = available.find((a) => a.key === hover);
+  // A step names an app by catalog name or a connection by ID. Only what
+  // this viewer already has on the board gets an icon; the rest stay generic.
+  function stepTarget(step: { app?: string; connection_id?: number }, owner: Station) {
+    if (step.connection_id) return catalog.get("integration:" + step.connection_id);
+    if (!step.app) return;
+    const project = owner.resource?.ref.projectId || projectId;
+    let global: Station | undefined;
+    for (const s of catalog.values()) {
+      if (s.slug !== step.app) continue;
+      const at = s.resource?.ref.projectId;
+      if (at && at === project) return s;
+      if (!at) global = s;
+    }
+    return global;
+  }
   function station(app: Station, index: number) {
     const occupants = members.filter((a) => at[a.key] === app.key);
     const row = live.snapshots.get(app.key);
@@ -390,6 +405,8 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
           grouped={grouped}
           snapshot={snapshot}
           demo={demo}
+          runs={demo || replay ? undefined : live.runs.get(app.key)}
+          target={(step) => stepTarget(step, app)}
           last={last?.label || (last && titles[last.kind])}
           occupants={members
             .filter((m) => m.links.includes(app.key) || at[m.key] === app.key)

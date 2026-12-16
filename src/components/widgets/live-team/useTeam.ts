@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { activityReasons, toolWindows } from "./reasons";
 import { useSummaries } from "./summaries";
+import { useAutomationRuns } from "./automation";
 import { useProjectActivity } from "../../../hooks/useProjectActivity";
 import type { InstalledSnapshot } from "../../../api/activity";
 import type { SystemWidgetProps } from "../WorkspaceWidgetUI";
@@ -26,6 +27,7 @@ export function useTeam(props: SystemWidgetProps, enabled: boolean, push: (e: Si
       stations.push({
         key,
         name: a.display_name || a.name,
+        slug: a.name,
         view: viewFor(a),
         tools: a.surfaces?.mcp_tool_names || [],
         status: a.status,
@@ -78,9 +80,11 @@ export function useTeam(props: SystemWidgetProps, enabled: boolean, push: (e: Si
   const scope = enabled ? (allProjects ? "*" : projectId) : undefined;
   const feed = useProjectActivity(scope, (event) => {
     summaries.onEvent(event);
+    automation.onEvent(event);
     const signal = projectSignal(event, projectId, allProjects);
     if (signal) push(signal);
   });
+  const automation = useAutomationRuns();
   const summaries = useSummaries(apps, scope === "*" && focus ? focus : scope, feed.resync);
   const snapshots = useMemo(() => {
     // Global installs can publish a different revision sequence per project.
@@ -103,5 +107,5 @@ export function useTeam(props: SystemWidgetProps, enabled: boolean, push: (e: Si
     new Map(agents.map(a => [a.id, a.project_id || ""]))), [system.activity, agents]);
   const reasons = useMemo(() => activityReasons([...feed.history, ...feed.recent], windows),
     [feed.history, feed.recent, windows]);
-  return { ...data, summaries: summaries.cards, snapshots, recent, status: feed.status, windows, reasons };
+  return { ...data, runs: automation.runs, summaries: summaries.cards, snapshots, recent, status: feed.status, windows, reasons };
 }
