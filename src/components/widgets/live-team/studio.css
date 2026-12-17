@@ -1420,9 +1420,14 @@
   border-radius: 4px;
   padding: 2px 6px;
 }
+/* Three rows fit the height every other app card has. */
 .live-team .studio .station.automation .mini {
   gap: 0;
-  justify-content: flex-start;
+  justify-content: center;
+}
+/* Cards in one grid row share its height. */
+.live-team .studio .slot > .station {
+  flex: 1;
 }
 .live-team .studio .auto-empty {
   color: var(--mut);
@@ -1431,10 +1436,9 @@
 .live-team .studio .auto-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 30px;
+  gap: 7px;
+  height: 22px;
   flex-shrink: 0;
-  font-size: 12px;
   min-width: 0;
 }
 .live-team .studio .auto-trigger {
@@ -1443,8 +1447,8 @@
   place-items: center;
 }
 .live-team .studio .auto-trigger svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 }
 .live-team .studio .auto-name {
   flex: 1;
@@ -1456,7 +1460,7 @@
 .live-team .studio .auto-flow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   color: var(--hot);
   flex-shrink: 0;
 }
@@ -1464,15 +1468,24 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 4px;
   font-style: normal;
 }
 .live-team .studio .auto-flow > i svg,
 .live-team .studio .auto-flow > i img {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
+}
+/* App marks come at a fixed size from the shared icon; fit them to the row. */
+.live-team .studio .auto-flow > i > span {
+  width: 20px;
+  height: 20px;
+}
+.live-team .studio .auto-flow > i > span > span:last-child {
+  width: 14px;
+  height: 14px;
 }
 .live-team .studio .auto-flow .auto-next {
   width: 11px;
