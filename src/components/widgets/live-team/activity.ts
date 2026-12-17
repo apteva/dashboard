@@ -36,6 +36,8 @@ export interface Station {
   view: NonNullable<AppRow["activity_view"]>;
   status: string;
   tools: string[];
+  // The app's catalog name, for display references from other apps.
+  slug?: string;
   resource?: WorkspaceResource;
 }
 export const agentKey = (id: number) => "agent:" + id;

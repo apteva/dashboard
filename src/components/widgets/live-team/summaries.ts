@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BASE, type AppRow } from "../../../api";
 import type { ActivityEvent, ActivitySnapshot } from "../../../api/activity";
 import { appKey, viewFor, type Station } from "./activity";
+import { parseAutomation, type AutomationOverview } from "./automation";
 
 const contract = "apteva.summary/v1";
 type View = Station["view"];
 // Export percentages are measurements, not counts of completed tasks.
-export type CardSnapshot = ActivitySnapshot & { percent?: number; status?: string };
+export type CardSnapshot = ActivitySnapshot & { percent?: number; status?: string; automation?: AutomationOverview };
 type Target = { id: number; project: string; url: string; topics: string[]; view: View };
 
 // A single overview is unambiguous. Never select another summary by list order.
@@ -57,8 +58,12 @@ const count = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 // The SDK leaves metric IDs to the producer. These IDs are display conventions
 // for the existing views. No app names or app-specific payloads are interpreted.
 export function summaryCard(value: unknown, view: View): CardSnapshot | undefined {
-  const data = value as { contract?: string; sections?: Section[] } | null;
+  const data = value as { contract?: string; sections?: Section[]; automation?: unknown } | null;
   if (data?.contract !== contract || !Array.isArray(data.sections) || data.sections.length > 200) return;
+  if (view === "automation") {
+    const automation = parseAutomation(data.automation);
+    return automation && { title: "Automations", automation };
+  }
   if (view === "progress" && !data.sections.length) return { title: "No progress yet" };
   const section = data.sections.find((s) => s?.id === "overview") ?? data.sections[0];
   if (!section || !label(section.label)) return;

@@ -4347,7 +4347,7 @@ export interface AppExport {
 
 export interface AppRow {
   exports?: AppExport[];
-  activity_view?: "activity" | "pipeline" | "conversation" | "progress" | "tasks" | "files" | "publication";
+  activity_view?: "activity" | "pipeline" | "conversation" | "progress" | "tasks" | "files" | "publication" | "automation";
   mcp_name?: string;
   installation_key?: string;
   installation_name?: string;
