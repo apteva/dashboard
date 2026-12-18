@@ -1694,7 +1694,6 @@ export const instances = {
       reasoning?: string;
       builtinOverrides?: AgentBuiltinOverrides;
       unconscious?: boolean;
-      memory_level?: MemoryLevel;
       /** Replaces `unconscious` on a Core with memory levels. */
       memoryLevel?: MemoryLevel;
       // Setup-step selections — explicit lists of apps + integration
@@ -3660,21 +3659,36 @@ export const core = {
   // [correction], …) — the UI uses it for coloring/filtering.
   listMemory: (instanceId: number) =>
     request<MemoryItem[]>("GET", `/agents/${instanceId}/memory`),
-  updateMemory: (instanceId: number, index: number, text: string) =>
-    request<{ ok: boolean }>("PUT", `/agents/${instanceId}/memory/${index}`, {
-      text,
-    }),
-  deleteMemory: (instanceId: number, index: number) =>
+  // Edits and deletes name the memory by its id. A position in the list can
+  // point at another memory once the agent has written in between; it is used
+  // only for a Core too old to return ids.
+  updateMemory: (instanceId: number, item: Pick<MemoryItem, "id" | "index" | "tags" | "weight">, text: string) =>
+    item.id
+      ? request<{ id: string; action: string }>("POST", `/agents/${instanceId}/memory`, {
+          id: item.id,
+          content: text,
+          tags: item.tags ?? [],
+          weight: item.weight ?? 0,
+          reason: "edited via dashboard",
+        })
+      : request<{ ok: boolean }>("PUT", `/agents/${instanceId}/memory/${item.index}`, { text }),
+  deleteMemory: (instanceId: number, item: Pick<MemoryItem, "id" | "index">) =>
     request<{ ok: boolean; count: number }>(
       "DELETE",
-      `/agents/${instanceId}/memory/${index}`,
+      item.id
+        ? `/agents/${instanceId}/memory/by-id/${encodeURIComponent(item.id)}?reason=${encodeURIComponent("deleted via dashboard")}`
+        : `/agents/${instanceId}/memory/${item.index}`,
     ),
 };
 
 export interface MemoryItem {
   /** Which writer made it; absent on a Core from before memory levels. */
   origin?: "api" | "agent" | "flush" | "excerpt" | "learner";
+  /** Stable id; absent on a Core from before id-addressed memory. */
+  id?: string;
   index: number;
+  tags?: string[];
+  weight?: number;
   text: string;
   tag?: string;
   namespace?: string;

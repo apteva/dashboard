@@ -119,10 +119,8 @@ export function MemoryPanel({ instanceId }: Props) {
     if (!deleting) return;
     setDeletingBusy(true);
     try {
-      await core.deleteMemory(instanceId, deleting.index);
-      // Indices shift after a delete — reload the whole list to resync.
-      // Cheap (<5KB typically) and avoids off-by-one bugs for rapid
-      // multi-deletes.
+      await core.deleteMemory(instanceId, deleting);
+      // Reload so the list shows what the agent holds now.
       setDeleting(null);
       await load();
     } catch (e: any) {
@@ -149,7 +147,7 @@ export function MemoryPanel({ instanceId }: Props) {
     if (!text) return;
     setSaving(true);
     try {
-      await core.updateMemory(instanceId, editing.index, text);
+      await core.updateMemory(instanceId, editing, text);
       setEditing(null);
       setEditText("");
       await load();
