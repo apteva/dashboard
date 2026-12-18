@@ -752,12 +752,12 @@ function AgentDefaultSection({
         aria-label="Attach to new agents by default"
         disabled={saving}
         onClick={toggle}
-        className={`relative h-6 w-11 rounded-full border transition-colors disabled:opacity-50 ${
+        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors disabled:opacity-50 ${
           enabled ? "bg-accent border-accent" : "bg-bg-input border-border"
         }`}
       >
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-text transition-transform ${
-          enabled ? "translate-x-5" : "translate-x-1"
+        <span className={`absolute left-0.5 top-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform ${
+          enabled ? "translate-x-5" : "translate-x-0"
         }`} />
       </button>
     </section>

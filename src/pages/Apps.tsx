@@ -6,7 +6,7 @@ import { GuidedAppSetup } from "../components/apps/GuidedAppSetup";
 import { RolePicker, requiredConfigFields, RequiredConfigFields, hasBindingSelection, addBindingSelection, multiBinding, type RoleIntent } from "../components/apps/SetupFields";
 import { useState, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 import { useAssistantPageDetails } from "../components/chat/pageContext";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AppIcon as SharedAppIcon } from "@apteva/ui-kit";
 import {
   appDeployments,
@@ -1340,6 +1340,7 @@ function AppListRow({
   const [busy, setBusy] = useState(false);
   const [permissionPrompt, setPermissionPrompt] = useState<UpgradePermissionPrompt | null>(null);
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
+  const navigate = useNavigate();
 
   const remove = async () => {
     setBusy(true);
@@ -1390,6 +1391,13 @@ function AppListRow({
       ? app.surfaces.ui_app_mount
       : null;
   const showOpen = app.status === "running" && (!!projectPagePanel || !!staticAppMount);
+  // Clicking a row opens the app itself when it has a page in the
+  // dashboard. Apps without one (no UI, not running, or served at their
+  // own address) open their details, which is also in the row's menu.
+  const pagePath = app.status === "running" && projectPagePanel
+    ? `/apps/${app.name}/page?install_id=${app.install_id}`
+    : null;
+  const openRow = () => (pagePath ? navigate(pagePath) : onOpenDetails());
 
   // The "middle text" of the row is context-dependent:
   //   pending → live status_message (Cloning… / Building… / Linking…)
@@ -1412,13 +1420,14 @@ function AppListRow({
     <>
     <div
       className="relative rounded-lg border border-border bg-bg-card px-3 py-3 flex items-center gap-3 hover:bg-bg-hover transition-colors cursor-pointer md:rounded-none md:border-0 md:bg-transparent md:px-4"
-      onClick={onOpenDetails}
+      onClick={openRow}
       role="button"
       tabIndex={0}
+      title={pagePath ? `Open ${app.display_name}` : `${app.display_name} details`}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
-          onOpenDetails();
+          openRow();
         }
       }}
     >
@@ -1479,6 +1488,7 @@ function AppListRow({
         </button>
         {actionMenuOpen && (
           <div className="absolute right-0 top-9 z-20 min-w-36 rounded-md border border-border bg-bg-card p-1 shadow-xl">
+            <button type="button" onClick={() => { setActionMenuOpen(false); onOpenDetails(); }} className="block w-full rounded px-3 py-2 text-left text-xs text-text hover:bg-bg-hover">Details and settings</button>
             {showOpen && (
               <Link to={`/apps/${app.name}/page?install_id=${app.install_id}`} onClick={() => setActionMenuOpen(false)} className="block rounded px-3 py-2 text-xs text-text hover:bg-bg-hover">Open</Link>
             )}
