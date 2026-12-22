@@ -72,6 +72,7 @@ export function SystemRuntimePanel({
     };
   }, [projectId, refresh, cursor, routesOnly, captureOnly]);
 
+  const problems = ["failed", "unknown", "unanswered"];
   const traces = new Map<string, Interaction>();
   for (const item of history?.interactions ?? []) {
     const current = traces.get(item.trace_id);
@@ -79,8 +80,8 @@ export function SystemRuntimePanel({
     if (
       !current ||
       (item.action === "receive" && item.status === "completed") ||
-      (!["failed", "unknown"].includes(current.status) &&
-        (["failed", "unknown"].includes(item.status) || (!item.parent_id && item.status === "pending")))
+      (!problems.includes(current.status) &&
+        (problems.includes(item.status) || (!item.parent_id && item.status === "pending")))
     ) {
       traces.set(item.trace_id, item);
     }

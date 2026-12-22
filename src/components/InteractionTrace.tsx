@@ -4,11 +4,11 @@ import { ArrowRight } from "lucide-react";
 import { projectSystems, type Interaction, type InteractionHistory } from "../api";
 
 const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
-const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name;
+const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name;
 function Status({ item }: {item: Interaction}) {
-  const status = item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
+  const status = item.status === "unanswered" ? "No answer" : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
     item.outcome === "failed" && ["delivered","settled"].includes(item.status) ? "failed" : item.status;
-  const problem = status === "failed" || status === "unknown";
+  const problem = status === "failed" || status === "unknown" || status === "No answer";
   const waiting = status === "pending" || status === "delivering";
   return <span className={"inline-flex items-center gap-1.5 text-xs capitalize " +
     (problem ? "text-red" : waiting ? "text-accent" : status === "Turn finished" ? "text-text-muted" : "text-green")}>

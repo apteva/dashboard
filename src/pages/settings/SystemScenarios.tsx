@@ -147,6 +147,8 @@ function CheckEditor({
                 "delegate",
                 "publish",
                 "reply",
+                "remind",
+                "notice",
                 "tool",
                 "failed_tool",
                 "approval",

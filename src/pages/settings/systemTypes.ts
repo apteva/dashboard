@@ -69,7 +69,8 @@ export interface ScenarioInput {
   agent?: string;
 }
 export interface Substitute {
-  replies: string[];
+  replies?: string[];
+  silent?: boolean;
 }
 export interface Scope {
   agents?: string[];
@@ -130,6 +131,8 @@ export interface Observation {
     | "delegate"
     | "publish"
     | "reply"
+    | "remind"
+    | "notice"
     | "tool"
     | "approval"
     | "failed_tool";
