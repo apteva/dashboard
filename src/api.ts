@@ -5515,6 +5515,8 @@ export interface Interaction {
   /** One exact tool call that waits for the owner. */
   approval?: {capability: string; tool: string; arguments?: Record<string, unknown>};
   decision?: "approve" | "reject";
+  /** The time trigger that sent this message. */
+  trigger?: string;
 }
 /** A delegation or accepted work. Its id is the id of the interaction. */
 export interface WorkItem {
@@ -5525,6 +5527,10 @@ export interface WorkItem {
   created_at: string; updated_at: string;
 }
 export interface WorkUpdate { id: string; action: "cancel" | "due"; reason?: string; due?: string }
+/** A time trigger as it runs now. */
+export interface ScheduleStatus {
+  trigger: string; agent: string; paused?: boolean; next_at?: string; last_at?: string; skipped_at?: string;
+}
 export interface BudgetStatus {
   agent?: string; budget: import("./pages/settings/systemTypes").Budget; used: import("./pages/settings/systemTypes").Usage;
   percent: number; extra?: number; paused?: boolean; resets: string;
@@ -5554,7 +5560,7 @@ export interface SimulationRun {
   status: string; score: number; passed: boolean; started_at: string; updated_at: string; error?: string;
   checks?: {name:string; passed:boolean; detail?:string; critical?:boolean}[];
   turns:number; tokens:number; cost_usd:number; participants: Record<string,number> | null;
-  inputs?: {number:number;kind:string;time:string;topic?:string;source?:string;agent:string;interaction:string}[];
+  inputs?: {number:number;kind:string;time:string;topic?:string;source?:string;agent:string;interaction:string;skipped?:string}[];
   trace?: Interaction[]; tools?: {agent:string;name:string;time:string;execution_id?:string;failed?:boolean;arguments?:Record<string,unknown>;result?:string;blocked?:"approval"|"denied"}[];
   answer?:string; clock?:string;
 }
@@ -5662,6 +5668,10 @@ export const projectSystems = {
   /** What waits for an answer of the project owner. */
   requests: (id: string) => request<{requests: Interaction[]}>("GET", systemPath(id) + "/requests"),
   answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
+  /** What agents told the owner while nobody waited for it. */
+  news: (id: string) => request<{interactions: Interaction[]}>("GET", systemPath(id) + "/news"),
+  schedules: (id: string) => request<{schedules: ScheduleStatus[]}>("GET", systemPath(id) + "/schedules"),
+  runTrigger: (id: string, trigger: string) => request<Interaction>("POST", systemPath(id) + "/schedules", {trigger}),
   budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),
   interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,

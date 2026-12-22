@@ -17,7 +17,9 @@ import {
   type Contribution,
   type ResolvedWidgetInstance,
 } from "../components/apps/contributions";
+import { AgentChat } from "../components/AgentChat";
 import { AgentMark, suggestedAgentIcon } from "../components/AgentMark";
+import { subscribeProjectChanges } from "../state/projectChanges";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useProjects } from "../hooks/useProjects";
 import { useAudience } from "../hooks/useAudience";
@@ -65,11 +67,12 @@ export function Personal() {
   const [loadedProjectId, setLoadedProjectId] = useState("");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [instructions, setInstructions] = useState("");
   const [templateId, setTemplateId] = useState<string | null>(null);
   const memoryInfo = useMemoryLevels();
   const [error, setError] = useState("");
   const [surface, setSurface] = useState<ResolvedWidgetInstance | null>(null);
-  const [surfaceState, setSurfaceState] = useState<"loading" | "ready" | "missing" | "unavailable">("loading");
+  const [surfaceState, setSurfaceState] = useState<"loading" | "ready" | "missing" | "native" | "error">("loading");
 
   const selectedId = Number(searchParams.get("agent") || 0);
   const selectedAgent = agents.find((agent) => agent.id === selectedId) || null;
@@ -80,6 +83,9 @@ export function Personal() {
     () => selectPersonalConversationsContribution(appRows, projectId),
     [appRows, projectId],
   );
+  // The built-in chat needs no app. An installed app that is not running must
+  // not silently show another history.
+  const installed = appRows.some((row) => row.name === "conversations");
 
   const refresh = useCallback(async () => {
     if (!projectId) {
@@ -111,8 +117,13 @@ export function Personal() {
     agentTemplates.list().then(setTemplates).catch(() => setTemplates([]));
     const onAppsChanged = () => void refresh();
     window.addEventListener("apteva:apps-changed", onAppsChanged);
-    return () => window.removeEventListener("apteva:apps-changed", onAppsChanged);
-  }, [refresh]);
+    // Agents start, stop and join while the chat is open.
+    const unsubscribe = subscribeProjectChanges(projectId, "agents", onAppsChanged);
+    return () => {
+      window.removeEventListener("apteva:apps-changed", onAppsChanged);
+      unsubscribe();
+    };
+  }, [refresh, projectId]);
 
   useEffect(() => {
     if (loading || !projectId || loadedProjectId !== projectId) return;
@@ -131,15 +142,16 @@ export function Personal() {
     setSurface(null);
     if (!selectedAgent || !projectId || createOpen) return;
     if (!contribution) {
-      setSurfaceState("missing");
+      setSurfaceState(installed ? "missing" : "native");
       return;
     }
     setSurfaceState("loading");
     void fetchEligibleContributionKeys(projectId, CONVERSATIONS_SLOT, selectedAgent.id)
       .then((eligible) => {
         if (cancelled) return;
+        // This agent does not use the app, so it keeps the built-in chat.
         if (!eligible.has(contribution.key)) {
-          setSurfaceState("unavailable");
+          setSurfaceState("native");
           return;
         }
         setSurface({
@@ -158,12 +170,12 @@ export function Personal() {
         setSurfaceState("ready");
       })
       .catch(() => {
-        if (!cancelled) setSurfaceState("unavailable");
+        if (!cancelled) setSurfaceState("error");
       });
     return () => {
       cancelled = true;
     };
-  }, [contribution, createOpen, projectId, selectedAgent, audience, initialConversationId]);
+  }, [contribution, installed, createOpen, projectId, selectedAgent?.id, audience, initialConversationId]);
 
   const openAgent = (agent: Agent) => {
     setError("");
@@ -172,6 +184,7 @@ export function Personal() {
 
   const openCreate = () => {
     setName("");
+    setInstructions("");
     setTemplateId(null);
     setError("");
     setSearchParams({ new: "1" });
@@ -181,10 +194,6 @@ export function Personal() {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName || !projectId || creating) return;
-    if (!contribution) {
-      setError("Install Conversations before creating a Personal agent.");
-      return;
-    }
     const template = templates.find((item) => item.id === templateId);
     const wantedApps = new Set(template?.recommended_apps || []);
     for (const requirement of template?.requirements || []) {
@@ -194,7 +203,7 @@ export function Personal() {
       .filter(
         (row) =>
           row.status === "running" &&
-          (row.default_for_new_agents || row.install_id === contribution.app.install_id || wantedApps.has(row.name)),
+          (row.default_for_new_agents || row.install_id === contribution?.app.install_id || wantedApps.has(row.name)),
       )
       .map((row) => row.install_id);
 
@@ -203,7 +212,7 @@ export function Personal() {
     try {
       const created = await instances.create(
         trimmedName,
-        template?.directive || "",
+        instructions.trim() || template?.directive || "",
         template?.mode || "learn",
         projectId,
         true,
@@ -268,7 +277,7 @@ export function Personal() {
               <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-6 py-10 text-center">
                 <AgentMark icon={suggestedAgentIcon(templates.find((item) => item.id === templateId)?.icon)} size="lg" />
                 <h1 className="mt-5 text-2xl font-semibold tracking-tight">{creationTitle}</h1>
-                <p className="mt-2 max-w-md text-sm leading-6 text-text-muted">Give it a name. You can teach it what to do in your first conversation.</p>
+                <p className="mt-2 max-w-md text-sm leading-6 text-text-muted">Give it a name and say what it should do. You can change both later.</p>
                 <label className="mt-7 w-full max-w-md text-left">
                   <span className="mb-1.5 block text-xs font-medium text-text-muted">Name</span>
                   <input
@@ -279,17 +288,24 @@ export function Personal() {
                     className="w-full rounded-xl border border-border bg-bg-input px-4 py-3 text-sm text-text outline-none transition-colors placeholder:text-text-dim focus:border-accent"
                   />
                 </label>
-                {error && <p className="mt-3 max-w-md text-xs text-red">{error}</p>}
+                <label className="mt-4 w-full max-w-md text-left">
+                  <span className="mb-1.5 block text-xs font-medium text-text-muted">What should it do? (optional)</span>
+                  <textarea
+                    rows={4}
+                    value={instructions}
+                    onChange={(event) => setInstructions(event.target.value)}
+                    placeholder="Help me plan my week and remind me of what is still open."
+                    className="w-full resize-none rounded-xl border border-border bg-bg-input px-4 py-3 text-sm text-text outline-none transition-colors placeholder:text-text-dim focus:border-accent"
+                  />
+                </label>
+                {error && <p role="alert" className="mt-3 max-w-md text-xs text-red">{error}</p>}
                 <button
                   type="submit"
-                  disabled={!name.trim() || creating || !contribution}
+                  disabled={!name.trim() || creating}
                   className="mt-5 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-bg transition-opacity disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   {creating ? "Creating…" : "Get started"}
                 </button>
-                {!contribution && (
-                  <p className="mt-3 text-xs text-text-muted">Personal conversations require the Conversations app. <Link to="/apps" className="text-accent hover:underline">Open Apps</Link></p>
-                )}
               </div>
               {suggestions.length > 0 && (
                 <div className="shrink-0 border-t border-border px-5 py-5">
@@ -301,7 +317,10 @@ export function Personal() {
                           key={template.id}
                           type="button"
                           onClick={() => {
+                            // Keep what the person wrote, but not the text of another suggestion.
+                            const previous = templates.find((item) => item.id === templateId)?.directive || "";
                             setTemplateId(template.id);
+                            if (!instructions.trim() || instructions === previous) setInstructions(template.directive || "");
                             if (!name.trim()) setName(template.name);
                           }}
                           className={`rounded-xl border p-4 text-left transition-colors ${templateId === template.id ? "border-accent bg-accent/5" : "border-border bg-bg-card hover:border-accent/40 hover:bg-bg-hover"}`}
@@ -321,9 +340,11 @@ export function Personal() {
           ) : surfaceState === "loading" ? (
             <PersonalState title="Opening Conversations…" />
           ) : surfaceState === "missing" ? (
-            <PersonalState title="Conversations is not installed" detail="Personal uses the Conversations app for every chat." action={{ to: "/apps", label: "Open Apps" }} />
-          ) : surfaceState === "unavailable" ? (
-            <PersonalState title="Conversations is not attached" detail="Attach the Conversations app to this agent, then return here." action={{ to: `/agents/${selectedAgent?.id || ""}`, label: "Manage agent" }} />
+            <PersonalState title="Conversations is not running" detail="Start or repair the Conversations app to continue your chats." action={{ to: "/apps", label: "Open Apps" }} />
+          ) : surfaceState === "error" ? (
+            <PersonalState title="Could not open Conversations" detail="Reload the page to try again." />
+          ) : surfaceState === "native" && selectedAgent ? (
+            <AgentChat project={projectId} agents={agents} agent={selectedAgent} showList={audience !== "personal"} onSelect={openAgent} onChanged={() => void refresh()} />
           ) : surface && selectedAgent ? (
             <ContributionMount
               instance={surface}

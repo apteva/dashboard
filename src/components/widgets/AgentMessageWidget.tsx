@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Check, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { projectSystems, type Agent, type Interaction, type SystemRuntime } from "../../api";
 import { useAppEvents } from "../../hooks/useAppEvents";
@@ -6,6 +6,8 @@ import { useNativeMessage } from "../../hooks/useNativeMessage";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { renderSafeMarkdown } from "../../utils/safeMarkdown";
 import { InteractionTrace } from "../InteractionTrace";
+import { OwnerRequest } from "../OwnerRequest";
+import { tr } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import { WIDGET_SIZES } from "../apps/contributions";
 
@@ -61,14 +63,17 @@ export function AgentMessageWidget({ project, agents, pinned, embedded }: Props)
   </section>;
 }
 
+const toOwner = (x: Interaction) => x.to === "@owner" && (x.action === "send" || x.action === "request");
+
 export function exchanges(items: Interaction[]) {
   const ordered = items.slice().reverse();
-  return ordered.filter(x => x.action === "receive" && x.from === "@operator").map(input => {
+  return ordered.filter(x => x.action === "receive" && (x.from === "@operator" || x.from === "@schedule")).map(input => {
     const rows = ordered.filter(x => x.trace_id === input.trace_id);
     const replyTo = (x: Interaction) => rows.find(r => r.action === "reply" && r.parent_id === x.id);
     const reply = replyTo(input);
-    const jobs = rows.filter(x => x.from === input.to && ["delegate", "request"].includes(x.action))
+    const jobs = rows.filter(x => x.from === input.to && x.to !== "@owner" && ["delegate", "request"].includes(x.action))
       .map(job => ({ job, answer: replyTo(job) }));
+    const notes = rows.filter(toOwner).map(note => ({ note, answer: replyTo(note) }));
     // A Core turn can settle while a delegated job is still running. Its
     // answer starts another execution on the original agent in this trace.
     const waiting = jobs.find(({ job, answer }) => !answer && active(job));
@@ -77,7 +82,22 @@ export function exchanges(items: Interaction[]) {
     const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
     const busy = !reply && !["failed", "unknown", "completed"].includes(input.status) &&
       !!(waiting || current && !finished(current));
-    return { input, reply, jobs, waiting, busy, current };
+    return { input, reply, jobs, notes, waiting, busy, current };
+  });
+}
+
+type Note = { note: Interaction; answer?: Interaction };
+type Entry = { exchange: Exchange; own?: never } | { own: Note; exchange?: never };
+/** Exchanges in order, with what the agent told or asked the owner by itself. */
+export function timeline(items: Interaction[]): Entry[] {
+  const list = exchanges(items);
+  const byInput = new Map(list.map(x => [x.input.id, x]));
+  const shown = new Set(list.flatMap(x => x.notes.map(n => n.note.id)));
+  return items.slice().reverse().flatMap((x): Entry[] => {
+    const exchange = byInput.get(x.id);
+    if (exchange) return [{ exchange }];
+    if (!toOwner(x) || shown.has(x.id)) return [];
+    return [{ own: { note: x, answer: items.find(r => r.action === "reply" && r.parent_id === x.id) } }];
   });
 }
 type Exchange = ReturnType<typeof exchanges>[number];
@@ -90,9 +110,17 @@ function active(x: Interaction) {
   return !finished(x) && (x.status === "pending" || x.status === "delivering");
 }
 
-function ExchangeList({ project, agent }: { project: string; agent: Recipient }) {
+/** The conversation of the signed-in person with one agent. */
+export function ExchangeList({ project, agent, empty, onLatest }: {
+  project: string; agent: Recipient; empty?: string;
+  /** Called with the time of the newest message that is on screen. */
+  onLatest?: (time: string, count: number) => void;
+}) {
   const [runtime, setRuntime] = useState<SystemRuntime>();
   const [history, setHistory] = useState<Interaction[]>();
+  const [earlier, setEarlier] = useState<string>();
+  const height = useRef(0);
+  const asked = useRef(new Set<string>());
   const [error, setError] = useState("");
   const [refresh, update] = useState(0);
   const [reload, retry] = useState(0);
@@ -108,8 +136,11 @@ function ExchangeList({ project, agent }: { project: string; agent: Recipient })
     editor.current?.focus();
   });
   const key = Object.keys(runtime?.agent_ids ?? {}).find(k => runtime?.agent_ids?.[k] === agent.id);
-  const rows = useMemo(() => exchanges(history ?? []), [history]);
-  const running = rows.findLast(x => x.busy);
+  const entries = useMemo(() => timeline(history ?? []), [history]);
+  const running = entries.findLast(x => x.exchange?.busy)?.exchange;
+  const latest = history?.[0]?.created_at;
+  const count = entries.length;
+  useEffect(() => { if (latest) onLatest?.(latest, count); }, [latest, count]);
   const pending = running?.current ?? running?.waiting?.job;
   const trace = pending?.trace_id;
   useAppEvents<Interaction>("apteva-server", project, ev => {
@@ -122,13 +153,18 @@ function ExchangeList({ project, agent }: { project: string; agent: Recipient })
     let closed = false;
     const load = async () => {
       try {
-        const [model, page] = await Promise.all([
+        let [model, page] = await Promise.all([
           runtime ?? projectSystems.runtime(project),
           projectSystems.interactions(project, "", "", agent.id),
         ]);
+        // A teammate can join while this chat is open.
+        if (runtime && page.interactions.some(x => x.recipient_id && !model.agents?.[x.to] && !asked.current.has(x.to) && asked.current.add(x.to)))
+          model = await projectSystems.runtime(project);
         if (closed) return;
         setRuntime(model);
-        setHistory(page.interactions);
+        // Keep the earlier messages that were loaded on request.
+        setHistory(old => merge(page.interactions, old));
+        setEarlier(old => old === undefined ? page.next ?? "" : old);
         setError("");
       } catch (e) {
         if (!closed) setError(String(e));
@@ -168,6 +204,32 @@ function ExchangeList({ project, agent }: { project: string; agent: Recipient })
     editor.current.style.height = Math.min(editor.current.scrollHeight || 24, 112) + "px";
   }, [message]);
 
+  // Stay at the newest message when something below takes space.
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => { if (follow.current) el.scrollTop = el.scrollHeight; });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (!height.current || !list.current) return;
+    list.current.scrollTop += list.current.scrollHeight - height.current;
+    height.current = 0;
+  }, [history]);
+  async function loadEarlier() {
+    if (!earlier) return;
+    try {
+      const page = await projectSystems.interactions(project, "", earlier, agent.id);
+      follow.current = false;
+      height.current = list.current?.scrollHeight ?? 0;
+      setHistory(old => merge(old ?? [], page.interactions));
+      setEarlier(page.next ?? "");
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   const stopped = agent.status !== "running";
   const disabled = stopped || !key || sending || !message.trim();
   const submit = () => { if (key && !disabled) void send({ agent: key }, agent.id); };
@@ -177,14 +239,19 @@ function ExchangeList({ project, agent }: { project: string; agent: Recipient })
       const el = e.currentTarget;
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     }} className="absolute inset-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
-      {!rows.length && !error && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-text-muted">
+      {earlier && <button className={action + " mx-auto my-2 flex"} onClick={() => void loadEarlier()}>{tr("Earlier messages")}</button>}
+      {!entries.length && !error && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-text-muted">
         <MessageSquare size={22} strokeWidth={1.5}/>
-        {history ? "Send a live request to " + agent.name + "." : "Loading messages…"}
-        {history && <span>Uses the agent’s real tools.</span>}
+        {history ? empty ?? "Send a live request to " + agent.name + "." : "Loading messages…"}
+        {history && !empty && <span>Uses the agent’s real tools.</span>}
       </div>}
-      {rows.map(x => <ExchangeRow key={x.input.id} exchange={x} project={project} name={agent.name}
-        names={runtime?.agents} tool={tool?.trace === x.input.trace_id ? tool.name : undefined}
-        open={open === x.input.trace_id} toggle={() => expand(open === x.input.trace_id ? "" : x.input.trace_id)} refresh={refresh}/>)}
+      {entries.map(({ exchange: x, own }) => own ?
+        <article key={own.note.id} className="border-b border-border/60 py-3 last:border-0">
+          <OwnerNote {...own} name={agent.name} project={project} done={() => update(n => n + 1)}/>
+        </article> :
+        <ExchangeRow key={x!.input.id} exchange={x!} project={project} name={agent.name} done={() => update(n => n + 1)}
+        names={runtime?.agents} tool={tool?.trace === x!.input.trace_id ? tool.name : undefined}
+        open={open === x!.input.trace_id} toggle={() => expand(open === x!.input.trace_id ? "" : x!.input.trace_id)} refresh={refresh}/>)}
     </div>
     </div>
     {(error || runtime && !key) && <div role="alert" className="flex items-center gap-2 py-2 text-xs text-red">
@@ -206,6 +273,28 @@ function ExchangeList({ project, agent }: { project: string; agent: Recipient })
   </>;
 }
 
+/** The newer list wins for an interaction that is in both. Newest first. */
+function merge(newer: Interaction[], older: Interaction[] = []) {
+  const known = new Set(newer.map(x => x.id));
+  return [...newer, ...older.filter(x => !known.has(x.id))];
+}
+
+/** What the agent told or asked the owner. An open question is answered here. */
+function OwnerNote({ note, answer, name, project, done }: Note & { name: string; project: string; done: () => void }) {
+  if (note.action === "request" && note.status === "pending" && !answer) {
+    return <OwnerRequest x={note} from={name} projectId={project} done={done}/>;
+  }
+  const decision = answer?.decision ?? note.decision;
+  return <div className="space-y-2">
+    <div className="flex items-center gap-1 text-xs font-semibold text-accent">{name}<Stamp value={note.created_at}/></div>
+    {note.approval && <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>}
+    <Markdown text={note.message ?? ""}/>
+    {decision ? <p className={"text-xs " + (decision === "approve" ? "text-green" : "text-red")}>{decision === "approve" ? tr("Approved") : tr("Rejected")}</p> :
+      note.action === "request" && !answer && <p className="text-xs text-text-muted">{tr("This question is closed.")}</p>}
+    {!decision && answer?.message && <p className="whitespace-pre-wrap border-l-2 border-border pl-2 text-sm">{answer.message}</p>}
+  </div>;
+}
+
 function Stamp({ value }: { value: string }) {
   const date = new Date(value);
   return <time dateTime={value} title={date.toLocaleString()} className="ml-auto text-[11px] text-text-muted">
@@ -218,20 +307,23 @@ function Markdown({ text }: { text: string }) {
   return <div className="chat-md text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: html }}/>;
 }
 
-function ExchangeRow({ exchange: {input, reply, jobs, waiting, busy, current}, project, name, names, tool, open, toggle, refresh }: {
+function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, current}, project, name, names, tool, open, toggle, refresh, done }: {
   exchange: Exchange; project: string; name: string; names?: Record<string, string>; tool?: string;
-  open: boolean; toggle: () => void; refresh: number;
+  open: boolean; toggle: () => void; refresh: number; done: () => void;
 }) {
   const failed = input.status === "failed" || reply?.outcome === "failed";
-  const noReply = !failed && !reply && !busy && finished(input);
+  const asked = notes.some(x => x.note.action === "request" && x.note.status === "pending" && !x.answer);
+  const scheduled = input.from === "@schedule";
+  const noReply = !asked && !failed && !reply && !busy && finished(input);
   const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
   const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
     : noReply ? "Finished without a reply"
+    : asked ? tr("Waiting for your answer")
     : waiting ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
     : tool ? "Using " + tool : current?.lifecycle === "event.active" ? "Thinking…" :
     input.status === "delivering" ? "Sending…" : "Waiting for reply…";
   return <article className="space-y-2 border-b border-border/60 py-3 last:border-0">
-    <div className="flex items-center text-xs font-medium text-text-muted">You<Stamp value={input.created_at}/></div>
+    <div className="flex items-center text-xs font-medium text-text-muted">{scheduled ? tr("Scheduled message") + (input.title ? " · " + input.title : "") : "You"}<Stamp value={input.created_at}/></div>
     <p className="whitespace-pre-wrap text-sm">{input.message}</p>
     {jobs.map(({job, answer}) => <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
@@ -244,6 +336,7 @@ function ExchangeRow({ exchange: {input, reply, jobs, waiting, busy, current}, p
       <p className="mt-2 whitespace-pre-wrap">{job.message}</p>
       {answer && <p className="mt-2 whitespace-pre-wrap border-l-2 border-accent pl-2">{answer.message}</p>}
     </details>)}
+    {notes.map(x => <OwnerNote key={x.note.id} {...x} name={name} project={project} done={done}/>)}
     {reply && <>
       <div className="flex items-center pt-1 text-xs font-semibold text-accent">{name}<Stamp value={reply.created_at}/></div>
       <Markdown text={reply.message ?? ""}/>

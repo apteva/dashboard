@@ -315,7 +315,7 @@ function CheckEditor({
             <Field
               label="To"
               placeholder="Any recipient"
-              options={[...agents, "@operator", ...(check.agent_requested || check.response_received ? ["@owner"] : [])]}
+              options={[...agents, "@operator", ...(check.agent_requested || check.response_received || check.message_sent ? ["@owner"] : []), ...(check.response_received ? ["@schedule"] : [])]}
               labels={labels}
               value={pair.to}
               onChange={(to) => patch({ to: to || undefined })}

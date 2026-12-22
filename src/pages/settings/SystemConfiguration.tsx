@@ -16,7 +16,11 @@ import type {
   Trigger,
 } from "./systemTypes";
 import { Field, Amount, Choices, AddKey, Section, button, card, grid, muted, omitKey } from "./SystemFields";
+import { ScheduleFields, newSchedule } from "./ScheduleFields";
+import { ScheduleRun } from "./ScheduleRun";
 type Props = { doc: System; edit: (d: System) => void };
+/** The live project, when the page shows one. */
+type Live = { projectId?: string };
 const keys = (obj?: object) => Object.keys(obj ?? {});
 const settingsGrid = "grid gap-4 items-end @lg:grid-cols-2 @2xl:grid-cols-3";
 const modes = ["scripted", "simulated", "sandbox"];
@@ -436,7 +440,7 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
   );
 }
 
-export function TeamConfiguration({ doc, edit }: Props) {
+export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
   const agents = keys(doc.agents),
     templates = keys(doc.templates);
   const soleAgent = agents.length === 1 ? agents[0] : "";
@@ -521,12 +525,12 @@ export function TeamConfiguration({ doc, edit }: Props) {
       </Section>
       <Section title="Triggers" icon={Zap} description={count(keys(doc.triggers).length, "trigger")}>
         <p className={muted}>
-          {tr("A trigger sends an app event to an agent. It does not change how often the agent works by itself. Create webhooks of a connection on the page of the agent.")}
+          {tr("A trigger sends a message at fixed times or an app event to an agent. It does not change how often the agent works by itself. Create webhooks of a connection on the page of the agent.")}
         </p>
         {Object.entries(doc.triggers ?? {}).map(([k, t]) => {
           const set = (patch: Partial<Trigger>) =>
             edit({ ...doc, triggers: { ...doc.triggers, [k]: { ...t, ...patch } } });
-          const isApp = (doc.bindings?.capabilities?.[t.capability]?.type ?? "app") === "app";
+          const isApp = !!t.schedule || (doc.bindings?.capabilities?.[t.capability ?? ""]?.type ?? "app") === "app";
           return (
             <div key={k} className="space-y-3 border-t border-border pt-3">
               <strong className="text-sm">{t.description || k}</strong>
@@ -538,19 +542,45 @@ export function TeamConfiguration({ doc, edit }: Props) {
                   value={t.agent}
                   onChange={(agent) => set({ agent })}
                 />
-                <Field
-                  label={tr("{{name}} source", { name: k })}
-                  options={keys(doc.capabilities)}
-                  value={t.capability}
-                  onChange={(capability) => set({ capability })}
-                />
-                <Names
-                  label={tr("{{name}} events", { name: k })}
-                  placeholder="customer.created, customer.*"
-                  values={t.events}
-                  update={(events) => set({ events })}
-                />
+                {t.schedule ? (
+                  <Field
+                    label={tr("{{name}} task name (optional)", { name: k })}
+                    value={t.title}
+                    onChange={(title) => set({ title: title || undefined })}
+                  />
+                ) : (
+                  <>
+                    <Field
+                      label={tr("{{name}} source", { name: k })}
+                      options={keys(doc.capabilities)}
+                      value={t.capability}
+                      onChange={(capability) => set({ capability })}
+                    />
+                    <Names
+                      label={tr("{{name}} events", { name: k })}
+                      placeholder="customer.created, customer.*"
+                      values={t.events ?? []}
+                      update={(events) => set({ events })}
+                    />
+                  </>
+                )}
               </div>
+              {t.schedule && (
+                <>
+                  <Field
+                    label={tr("{{name}} message", { name: k })}
+                    placeholder="What should the agent do at this time?"
+                    multi
+                    value={t.message}
+                    onChange={(message) => set({ message })}
+                  />
+                  <ScheduleFields name={k} value={t.schedule} update={(schedule) => set({ schedule })} />
+                  <p className={muted}>
+                    {tr("With a task name each message is a work item. A time is skipped while the last one is still open.")}
+                  </p>
+                  {projectId && <ScheduleRun projectId={projectId} trigger={k} />}
+                </>
+              )}
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -574,8 +604,17 @@ export function TeamConfiguration({ doc, edit }: Props) {
             </div>
           );
         })}
+        {agents.length > 0 && (
+          <AddKey
+            label="Scheduled message"
+            existing={keys(doc.triggers)}
+            add={(k) =>
+              edit({ ...doc, triggers: { ...doc.triggers, [k]: { agent: soleAgent || agents[0], schedule: newSchedule(), message: "" } } })
+            }
+          />
+        )}
         {!keys(doc.capabilities).length && (
-          <p className={muted}>{tr("Add an app under App and model bindings first.")}</p>
+          <p className={muted}>{tr("To react to app events, add an app under App and model bindings first.")}</p>
         )}
         {agents.length > 0 && keys(doc.capabilities).length > 0 && (
           <AddKey

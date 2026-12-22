@@ -78,6 +78,18 @@ test("manual preset setup previews first and applies edited agent configuration"
   await waitFor(() => expect(finish).toHaveBeenCalledWith("/conversations?agent=11", "business"));
 });
 
+test("starting simple opens the first agent form without apps, a preset or Helper", async () => {
+  saved = { category: "business", preset_id: "", description: "", mode: "choice" };
+  const finish = mock(async (_destination: string) => {});
+  mount(finish);
+  const start = await screen.findByRole("button", { name: /Start simple/ });
+  await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(start);
+  await waitFor(() => expect(finish).toHaveBeenCalledWith("/conversations?new=1", "business"));
+  expect(auth.prepareOnboarding).not.toHaveBeenCalled();
+  expect(projectPresets.apply).not.toHaveBeenCalled();
+});
+
 test("partial failures remain visible and retries reuse the same preset", async () => {
   saved = { category: "business", preset_id: business.id, description: "Research clinics", mode: "manual" };
   projectPresets.apply = mock(async () => ({ status: "applied" as const, project_id: "p", preset_id: business.id, created_agents: [], existing_agents: [{ id: 11, name: "Lead assistant", status: "stopped" }], warnings: ["CRM installation failed"] }));

@@ -111,4 +111,18 @@ test("the team editor writes ask rules, budgets and triggers", () => {
   fireEvent.click(screen.getByText("Add trigger"));
   type("new_customer events", "customer.created");
   expect(doc.triggers).toEqual({ new_customer: { agent: "desk", capability: "crm", events: ["customer.created"] } });
+  type("Scheduled message name", "Weekly report");
+  fireEvent.click(screen.getByText("Add scheduled message"));
+  expect(doc.triggers?.weekly_report).toMatchObject({ agent: "desk", schedule: { every: "week", on: ["monday"], at: "09:00" } });
+  type("weekly_report message", "Write the report");
+  type("weekly_report task name (optional)", "Report");
+  type("weekly_report time", "17:30");
+  type("weekly_report time zone", "Europe/Paris");
+  fireEvent.click(screen.getByLabelText("weekly_report days · friday"));
+  expect(doc.triggers?.weekly_report).toEqual({
+    agent: "desk", title: "Report", message: "Write the report",
+    schedule: { every: "week", on: ["monday", "friday"], at: "17:30", timezone: "Europe/Paris" },
+  });
+  type("weekly_report repeats", "month");
+  expect(doc.triggers?.weekly_report.schedule).toEqual({ every: "month", day: 1, at: "17:30", timezone: "Europe/Paris" });
 });
