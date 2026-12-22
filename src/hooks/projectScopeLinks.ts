@@ -11,7 +11,7 @@ export interface ScopeLink {
 
 // Screens whose scope comes only from the sidebar. On these, `?scope=all` and
 // `?project=` are one-time links: they move the sidebar, then disappear.
-const SIDEBAR_SCOPED_PATHS = new Set(["/", "/analytics", "/testing", "/changes", "/system"]);
+const SIDEBAR_SCOPED_PATHS = new Set(["/", "/analytics", "/work", "/testing", "/changes", "/system"]);
 
 // scopeFromLink reads a scope a link asks for. Project pages keep their
 // `?project=` (it names the page's project) but still move the sidebar to it.

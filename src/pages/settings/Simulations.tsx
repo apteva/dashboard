@@ -500,7 +500,13 @@ export function SimulationEvidence({ run, replay }: { run: SimulationRun; replay
                 <time>{new Date(tool.time).toLocaleTimeString()}</time>
                 <strong>{tool.agent}</strong>
                 {tool.name}
-                {tool.failed && <span className="text-red">{tr("Failed")}</span>}
+                {tool.blocked ? (
+                  <span className={tool.blocked === "denied" ? "text-red" : "text-warn"}>
+                    {tool.blocked === "denied" ? tr("Not allowed") : tr("Held for approval")}
+                  </span>
+                ) : (
+                  tool.failed && <span className="text-red">{tr("Failed")}</span>
+                )}
               </div>
               {tool.arguments && Object.keys(tool.arguments).length > 0 && (
                 <pre className="whitespace-pre-wrap break-words text-text-muted">

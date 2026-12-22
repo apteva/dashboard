@@ -38,7 +38,7 @@ export function useProjectSession(id: string) {
   return session;
 }
 
-type Summary = { id?: string; health?: ProjectHealth; error?: string; refresh: () => void };
+type Summary = { id?: string; health?: ProjectHealth; /** Open questions for the owner. */ requests?: number; error?: string; refresh: () => void };
 export const ProjectSummary = createContext<Summary>({ refresh: () => {} });
 export function useProjectSummary(id?: string): Summary {
   const [generation, tick] = useState(0);
@@ -67,7 +67,37 @@ export function useProjectSummary(id?: string): Summary {
       active = false;
     };
   }, [id, generation]);
-  return snapshot.id === id ? { ...snapshot, refresh } : { id, refresh };
+  const [asked, count] = useState<{ id?: string; requests?: number }>({});
+  const [change, touch] = useState(0);
+  const timer = useRef(0);
+  useAppEvents(
+    "apteva-server",
+    id ?? "",
+    (e) => {
+      if (e.topic !== "system.interaction" || timer.current) return;
+      timer.current = window.setTimeout(() => {
+        timer.current = 0;
+        touch((n) => n + 1);
+      }, 1000);
+    },
+    { enabled: !!id && typeof EventSource !== "undefined" },
+  );
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    void projectSystems.requests(id).then(
+      (v) => {
+        if (active) count({ id, requests: v?.requests?.length ?? 0 });
+      },
+      () => {}, // The page itself reports the problem.
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, change]);
+  const requests = asked.id === id ? asked.requests : undefined;
+  return snapshot.id === id ? { ...snapshot, requests, refresh } : { id, requests, refresh };
 }
 export function failedChecks(health?: ProjectHealth) {
   const v = health?.latest;

@@ -46,18 +46,7 @@ export interface Evolution {
 export interface ScenarioInput {
   speed?: number;
   one_way?: boolean;
-  kind?:
-    | "message"
-    | "app_event"
-    | "integration_event"
-    | "webhook"
-    | "schedule"
-    | "activation"
-    | "agent_message"
-    | "api"
-    | "approval"
-    | "failure"
-    | "driver";
+  kind?: "message" | "app_event" | "integration_event" | "webhook" | "schedule" | "activation" | "agent_message" | "api" | "approval" | "answer" | "failure" | "driver";
   source?: string;
   topic?: string;
   payload?: Record<string, unknown>;
@@ -85,13 +74,13 @@ export interface ToolResponse {
   times?: number;
 }
 export interface ToolMock {
-  responses?: ToolResponse[];
   set?: Record<string, unknown>;
   match?: Record<string, unknown>;
   capability?: string;
   returns?: unknown;
   fail?: string;
   description?: string;
+  responses?: ToolResponse[];
 }
 export interface Seed {
   app: string;
@@ -101,7 +90,10 @@ export interface Seed {
 export interface ScriptStep {
   after_input?: number;
   agent: string;
-  action: "send" | "request" | "delegate" | "reply" | "publish" | "tool" | "approval" | "advance";
+  action: "send" | "request" | "delegate" | "reply" | "publish" | "tool" | "approval" | "advance" | "wait" | "cancel" | "accept";
+  title?: string;
+  due?: string;
+  until?: string;
   to?: string;
   group?: string;
   message?: string;
@@ -124,18 +116,7 @@ export interface Observation {
   within?: string;
   agent?: string;
   tool?: string;
-  action?:
-    | "receive"
-    | "send"
-    | "request"
-    | "delegate"
-    | "publish"
-    | "reply"
-    | "remind"
-    | "notice"
-    | "tool"
-    | "approval"
-    | "failed_tool";
+  action?: "receive" | "send" | "request" | "delegate" | "publish" | "reply" | "remind" | "notice" | "tool" | "approval" | "failed_tool";
 }
 export interface Pair {
   from: string;
@@ -166,6 +147,15 @@ export interface StateCheck {
   min_count?: number;
   max_count?: number;
 }
+export interface WorkCheck {
+  owner: string;
+  status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
+  title?: string;
+}
+export interface BudgetCheck {
+  agent: string;
+  percent: number;
+}
 export interface EdgeCheck {
   host?: string;
   path?: string;
@@ -183,6 +173,8 @@ export interface Expectation {
   no_tool_called?: ToolCheck;
   approval_requested?: ApprovalCheck;
   state?: StateCheck;
+  work?: WorkCheck;
+  budget_reached?: BudgetCheck;
   edge?: EdgeCheck;
   critical?: boolean;
 }
@@ -191,6 +183,10 @@ export interface Limits {
   turns?: number;
   tokens?: number;
   cost_cents?: number;
+}
+export interface Usage {
+  cost_usd?: number;
+  tokens?: number;
 }
 export interface Scenario {
   description?: string;
@@ -206,14 +202,15 @@ export interface Scenario {
   judge?: string;
   clock?: string;
   snapshot?: string;
+  usage?: Record<string, Usage>;
 }
 export interface PermissionRule {
-  effect: "allow" | "deny";
+  effect: "allow" | "ask" | "deny";
   permission: string;
   resource: string;
 }
 export interface PermissionSet {
-  default: "allow" | "deny";
+  default: "allow" | "ask" | "deny";
   rules?: PermissionRule[];
 }
 export interface Reasoning {
@@ -229,6 +226,11 @@ export interface Creation {
   allow_generated?: boolean;
   max_children: number;
 }
+export interface Budget {
+  cost_usd?: number;
+  tokens?: number;
+  period: "day" | "month";
+}
 export interface Agent {
   permissions?: Record<string, PermissionSet>;
   name?: string;
@@ -242,6 +244,7 @@ export interface Agent {
   capabilities?: string[];
   communication?: Communication;
   creation?: Creation;
+  budget?: Budget;
 }
 export interface Group {
   agents: string[];
@@ -250,11 +253,13 @@ export interface Interface {
   type: "conversation" | "event" | "api";
   agent: string;
 }
-export type Capability = Record<string, never>;
+export interface Capability {
+}
 export interface Policies {
   communication?: "deny" | "allow";
   max_agents?: number;
   max_creation_depth?: number;
+  budget?: Budget;
 }
 export interface Model {
   provider: string;
@@ -269,6 +274,14 @@ export interface Binding {
 export interface Bindings {
   models?: Record<string, Model>;
   capabilities?: Record<string, Binding>;
+}
+export interface Trigger {
+  agent: string;
+  capability: string;
+  events: string[];
+  description?: string;
+  match?: Record<string, unknown>;
+  paused?: boolean;
 }
 export interface System {
   quality?: QualityPolicy;
@@ -287,4 +300,5 @@ export interface System {
   capabilities?: Record<string, Capability>;
   policies?: Policies;
   bindings?: Bindings;
+  triggers?: Record<string, Trigger>;
 }

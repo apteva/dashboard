@@ -42,11 +42,12 @@ import {
 // section underneath" threshold — picked empirically.
 const SIDEBAR_APPS_VISIBLE = 5;
 
-type PlatformNavIcon = "dashboard" | "pages" | "agents" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
+type PlatformNavIcon = "dashboard" | "pages" | "agents" | "work" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
 
 const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/": "dashboard",
   "/agents": "agents",
+  "/work": "work",
   "/testing": "testing",
   "/changes": "changes",
   "/integrations": "integrations",
@@ -340,6 +341,7 @@ export function Layout() {
   const primaryNav = [
     { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
+    { to: "/work", label: t("nav.work"), section: "nav.agents", badge: summary.requests || undefined },
     { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
   const manageNav = [
@@ -1049,6 +1051,7 @@ function SidebarPlatformIcon({ name, compact = false }: { name: PlatformNavIcon;
   const paths: Record<PlatformNavIcon, ReactNode> = {
     dashboard: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     pages: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
+    work: <path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>,
     testing: <path d="M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/>,
     changes: <><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9q0-4-4-4h-3m3-3-3 3 3 3"/></>,
     agents: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2" /><path d="M17 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1" /></>,

@@ -4303,19 +4303,20 @@ export interface AppUpgradeResponse {
 }
 
 export interface AppGrantRule {
-  effect: "allow" | "deny";
+  effect: "allow" | "ask" | "deny";
   permission: string;
   resource: string;
 }
 
+/** Rules with effect ask, or with permission tool, are enforced by the server. */
 export interface AppGrantPolicy {
   install_id: number;
-  default_effect: "allow" | "deny";
+  default_effect: "allow" | "ask" | "deny";
   rules: AppGrantRule[];
 }
 
 export interface AppGrantsResponse {
-  default_effect: "allow" | "deny";
+  default_effect: "allow" | "ask" | "deny";
   grants: AppGrantRule[];
 }
 
@@ -5508,6 +5509,25 @@ export interface Interaction {
   created_at: string;
   updated_at: string;
   steps?: {time: string; type: string; name?: string; success?: boolean}[];
+  title?: string;
+  due?: string;
+  choices?: string[];
+  /** One exact tool call that waits for the owner. */
+  approval?: {capability: string; tool: string; arguments?: Record<string, unknown>};
+  decision?: "approve" | "reject";
+}
+/** A delegation or accepted work. Its id is the id of the interaction. */
+export interface WorkItem {
+  id: string; trace_id: string; parent_id?: string; title: string; instructions?: string;
+  owner: string; owner_id?: number; requester: string; requester_id?: number;
+  status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
+  waiting?: string; until?: string; due?: string; overdue?: boolean; problem?: string; result?: string;
+  created_at: string; updated_at: string;
+}
+export interface WorkUpdate { id: string; action: "cancel" | "due"; reason?: string; due?: string }
+export interface BudgetStatus {
+  agent?: string; budget: import("./pages/settings/systemTypes").Budget; used: import("./pages/settings/systemTypes").Usage;
+  percent: number; extra?: number; paused?: boolean; resets: string;
 }
 export interface SystemRuntime {
   agent_ids?: Record<string, number>;
@@ -5535,7 +5555,7 @@ export interface SimulationRun {
   checks?: {name:string; passed:boolean; detail?:string; critical?:boolean}[];
   turns:number; tokens:number; cost_usd:number; participants: Record<string,number> | null;
   inputs?: {number:number;kind:string;time:string;topic?:string;source?:string;agent:string;interaction:string}[];
-  trace?: Interaction[]; tools?: {agent:string;name:string;time:string;execution_id?:string;failed?:boolean;arguments?:Record<string,unknown>;result?:string}[];
+  trace?: Interaction[]; tools?: {agent:string;name:string;time:string;execution_id?:string;failed?:boolean;arguments?:Record<string,unknown>;result?:string;blocked?:"approval"|"denied"}[];
   answer?:string; clock?:string;
 }
 export interface SimulationComparison {
@@ -5634,6 +5654,15 @@ export const projectSystems = {
   cancelSimulation: (id:string,run:string) => request<SimulationRun>("POST",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/cancel",{}),
   compareSimulations: (id:string,run:string,base:string) => request<SimulationComparison>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/compare?with="+encodeURIComponent(base)),
   runtime: (id: string) => request<SystemRuntime>("GET", systemPath(id) + "/runtime"),
+  work: (id: string, {open, before}: {open?: boolean; before?: string} = {}) => {
+    const q = new URLSearchParams({...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
+    return request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work" + (q.size ? "?" + q : ""));
+  },
+  updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
+  /** What waits for an answer of the project owner. */
+  requests: (id: string) => request<{requests: Interaction[]}>("GET", systemPath(id) + "/requests"),
+  answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
+  budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),
   interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,
       ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1"})})),
