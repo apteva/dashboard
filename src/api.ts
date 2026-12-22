@@ -5468,3 +5468,156 @@ export const imports = {
   run: (app: string, projectId: string, runId: string) =>
     request<ImportRunStatus>("GET", appImportPath(app, "/imports/runs", projectId, `&id=${encodeURIComponent(runId)}`)),
 };
+
+export interface SystemSnapshot {
+  agent_ids?: Record<string, number>;
+  revision: number;
+  definition: Record<string, unknown>;
+  yaml: string;
+  warnings?: string[];
+}
+export interface SystemRevision { revision: number; reason: string; author: number; created_at: string }
+export interface SystemPreview {
+  base: number;
+  plan: string;
+  can_apply: boolean;
+  changes: { action: string; target: string; fields?: string[]; before?: Record<string, unknown>; after?: Record<string, unknown> }[];
+  warnings?: string[];
+  problems?: string[];
+}
+export type SystemInput = { document: string } | { restore: number };
+const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
+export interface Interaction {
+  sender_id?: number;
+  recipient_id?: number;
+  id: string;
+  trace_id: string;
+  parent_id?: string;
+  revision: number;
+  action: string;
+  from: string;
+  to: string;
+  message?: string;
+  execution_id?: string;
+  status: string;
+  lifecycle?: string;
+  outcome?: string;
+  problem?: string;
+  created_at: string;
+  updated_at: string;
+  steps?: {time: string; type: string; name?: string; success?: boolean}[];
+}
+export interface SystemRuntime {
+  agent_ids?: Record<string, number>;
+  enabled: boolean;
+  revision: number;
+  agents?: Record<string, string>;
+  interfaces?: Record<string, {agent: string; type: string}>;
+  relationships: {from: string; to: string; actions: string[]}[] | null;
+  groups?: Record<string, {agents: string[]}>;
+}
+export type InteractionHistory = {interactions: Interaction[]; next?: string};
+export interface QualityResult {
+  score: number; minimum_score: number; passed: boolean; scores: Record<string,number>;
+  explanation: string; provider?: string; model?: string; tokens: number; cost_usd: number;
+}
+export interface SimulationRun {
+  quality?: QualityResult;
+  evaluation_id?: string; proposal_id?: string; side?: string; repetition?: number;
+  id: string; project_id: string; revision: number; scenario: string; mode: string; agent?: string;
+  status: string; score: number; passed: boolean; started_at: string; updated_at: string; error?: string;
+  checks?: {name:string; passed:boolean; detail?:string; critical?:boolean}[];
+  turns:number; tokens:number; cost_usd:number; participants: Record<string,number> | null;
+  inputs?: {number:number;kind:string;time:string;topic?:string;source?:string;agent:string;interaction:string}[];
+  trace?: Interaction[]; tools?: {agent:string;name:string;time:string;execution_id?:string;failed?:boolean}[];
+  answer?:string; clock?:string;
+}
+export interface SimulationComparison {
+  quality_delta?: number;
+  baseline:string;candidate:string;score_delta:number;tokens_delta:number;cost_delta:number;
+  regressions:string[];same_scenario:boolean;
+}
+export interface SimulationInput {
+  scenario:string; revision:number; mode:string; agent?:string; allow_models?:boolean; document?:string;
+}
+export interface TrialResult {
+  quality?: QualityResult;
+  id: string; status: string; score: number; tokens: number; cost_usd: number; duration_ms: number;
+}
+export interface SpecialistRequest {
+  parent: string; key: string; name: string;
+  template?: string; instructions?: string;
+  delegation_instructions?: string; handoff_message?: string; expected_reply?: string;
+}
+export interface SystemProposal {
+  child?: string;
+  named_only?:boolean; requires_models?:boolean; team_plan?:boolean; new_scenarios?:string[];
+  evaluation_id?:string;
+  id: string; version: number; base: number; reason: string; status: string; author: number;
+  origin: string; actor?: string; deployed?: number; restore?: number; automatic?: boolean;
+  can_decide?: boolean; warnings?: string[]; active_run?: string; error?: string;
+  changes?: SystemPreview["changes"];
+  policy: { mode: string; verification: { evaluations?:string[]; mode: string; scenarios: string; repetitions: number; minimum_score: number; allow_regressions?: boolean } };
+  events?: {at: string; status: string; user_id: number; note?: string}[];
+  comparisons?: {evaluations?:string[];mode?:string;candidate_only?:boolean; scenario: string; repetition: number; passed: boolean; error?: string;
+    baseline: TrialResult; candidate: TrialResult; comparison: SimulationComparison}[];
+}
+export type ProposalAction = "test" | "apply" | "cancel" | "reject";
+const proposalPath = (id: string, proposal: string) => systemPath(id) + "/proposals/" + encodeURIComponent(proposal);
+export interface EvaluationPolicy {
+  quality?: import("./pages/settings/systemTypes").QualityPolicy;
+  name?:string; schedule: string; scenarios: string|string[]; repetitions: number; mode: string;
+  thresholds: {minimum_score: number; maximum_duration?: string; maximum_cost_usd?: number}
+}
+export interface EvaluationReport {
+  mean_quality?:number; judged?:number; mean_score?:number;
+  baseline?:{id:string;revision:number;reliability:number;mean_cost_usd:number;mean_duration_ms:number};
+  key?:string;
+  id:string; revision:number; status:string; origin:string; started_at:string; updated_at:string;
+  policy:EvaluationPolicy; total:number; completed:number; passed:number; regressions:number;
+  reliability:number; mean_duration_ms:number; mean_cost_usd:number; tokens:number; error?:string;
+  results?:{scenario:string; repetition:number; run:TrialResult; passed:boolean; problems?:string[];
+    previous?:TrialResult;previous_revision?:number;comparison?:SimulationComparison}[]
+}
+export interface ProjectHealth {
+  evaluations?:Record<string,import("./pages/settings/systemTypes").Evaluation>;
+  schedules?:Record<string,{next_run:string;approval_required?:boolean}>;
+  revision:number; policy:EvaluationPolicy; can_decide?:boolean; next_run?:string; approval_required?:boolean;
+  latest?:EvaluationReport; history:EvaluationReport[]; pending_proposals:number;
+}
+export interface CaptureRequest { trace_id?:string; activity_id?:string; execution_id?:string; agent_id?:number; message?:string; expected?:string; reply?:string; snapshot?:string }
+export interface CapturedScenario { base:number; source_revision?:number; scenario:Record<string,unknown>; warnings?:string[] }
+export const projectSystems = {
+  health:(id:string, summary=false)=>request<ProjectHealth>("GET",systemPath(id)+"/health"+(summary ? "?summary=1" : "")),
+  evaluate:(id:string,base:number,allow_models=false,key?:string)=>request<EvaluationReport>("POST",systemPath(id)+"/evaluations",{base,allow_models,key}),
+  evaluation:(id:string,job:string)=>request<EvaluationReport>("GET",systemPath(id)+"/evaluations/"+encodeURIComponent(job)),
+  cancelEvaluation:(id:string,job:string)=>request<EvaluationReport>("POST",systemPath(id)+"/evaluations/"+encodeURIComponent(job)+"/cancel",{}),
+  evaluationConsent:(id:string,base:number,allow_models:boolean,key?:string)=>request<ProjectHealth>("POST",systemPath(id)+"/evaluation-consent",{base,allow_models,key}),
+  capture:(id:string,input:CaptureRequest)=>request<CapturedScenario>("POST",systemPath(id)+"/capture",input),
+  saveCapture:(id:string,name:string,document:string,base:number)=>request<{revision:number}>("POST",systemPath(id)+"/scenarios",{name,document,base,create_only:true}),
+  proposals: (id: string) => request<SystemProposal[]>("GET",systemPath(id)+"/proposals"),
+  proposal: (id: string, proposal: string) => request<SystemProposal>("GET",proposalPath(id,proposal)),
+  propose: (id: string,input: (SystemInput | {create:SpecialistRequest}) & {base:number;reason:string;evaluation_id?:string;plan_mode?:string}) => request<SystemProposal>("POST",systemPath(id)+"/proposals",input),
+  proposalAction: (id: string, proposal: string, action: ProposalAction, input: {version:number;allow_models?:boolean;note?:string}) =>
+    request<SystemProposal>("POST",proposalPath(id,proposal)+"/"+action,input),
+  scenarios: (id:string, revision:number) => request<{revision:number;scenarios:Record<string,unknown>}>("GET", systemPath(id)+"/scenarios?revision="+revision),
+  saveScenario: (id:string,name:string,document:string,base:number) => request<{revision:number}>("POST",systemPath(id)+"/scenarios",{name,document,base}),
+  simulations: (id:string) => request<SimulationRun[]>("GET",systemPath(id)+"/simulations"),
+  simulate: (id:string,input:SimulationInput) => request<SimulationRun>("POST",systemPath(id)+"/simulations",input),
+  simulation: (id:string,run:string) => request<SimulationRun>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)),
+  cancelSimulation: (id:string,run:string) => request<SimulationRun>("POST",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/cancel",{}),
+  compareSimulations: (id:string,run:string,base:string) => request<SimulationComparison>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/compare?with="+encodeURIComponent(base)),
+  runtime: (id: string) => request<SystemRuntime>("GET", systemPath(id) + "/runtime"),
+  interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
+    "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,
+      ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1"})})),
+  receive: (id: string, key: string, target: {agent: string; interface?: never} | {interface: string; agent?: never}, message: string, expectedAgent?: number) => request<Interaction>("POST",
+    systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message}),
+  get: (id: string, version?: number) =>
+    request<SystemSnapshot>("GET", systemPath(id) + (version ? `/versions/${version}` : "")),
+  versions: (id: string) => request<SystemRevision[]>("GET", systemPath(id) + "/versions"),
+  preview: (id: string, input: SystemInput) =>
+    request<SystemPreview>("POST", systemPath(id) + "/diff", input),
+  apply: (id: string, input: SystemInput, { base, plan }: SystemPreview) =>
+    request<SystemSnapshot>("POST", systemPath(id) + "/apply", { ...input, base, plan }),
+};

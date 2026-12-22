@@ -38,7 +38,7 @@ export function EventTime({ time, now = Date.now(), replay }: { time?: string; n
   );
 }
 
-export function LiveTeam(props: SystemWidgetProps) {
+export function LiveTeam(props: SystemWidgetProps & { nativeOnly?: boolean }) {
   const [grouped, group] = useState(false);
   const [demo, simulate] = useState(false);
   const [revision, reset] = useState(0);
@@ -64,14 +64,15 @@ export function LiveTeam(props: SystemWidgetProps) {
 }
 
 interface BoardProps {
-  props: SystemWidgetProps;
+  recording?: Signal[];
+  props: SystemWidgetProps & { nativeOnly?: boolean };
   demo: boolean;
   start: boolean;
   grouped: boolean;
   group: (v: boolean) => void;
   switchMode: (next: boolean, play?: boolean) => void;
 }
-function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
+function Board({ props, recording, demo, start, grouped, group, switchMode }: BoardProps) {
   const { context, actions } = contextFor(props);
   const [paused, pause] = useState(false);
   const [step, advance] = useState(start ? 0 : -1);
@@ -91,6 +92,7 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
     setApps(0);
   };
   const { flights: running, history, locations, push, replay, beginReplay, control } = usePlayback(board, suspended, demo);
+  useEffect(() => { if(recording) beginReplay(recording); },[recording]);
   const live = useTeam(props, !demo && !context.configurationPreview, push, scope);
   const flights = running.map(s => withReason(s, live.reasons));
   const width = useWidth(board);
@@ -323,6 +325,7 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
           }, 0);
         }}
         onClick={() => {
+          if (recording) return;
           if (replay) {
             show({ kind: "history", key: m.key });
             return;
@@ -415,10 +418,10 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
           active={affected}
           related={hover === app.key || (!!focus && (focus.links.includes(app.key) || at[focus.key] === app.key))}
           open={() =>
-            replay
+            recording ? undefined : replay
               ? show({ kind: "history", key: app.key })
               : show(
-                  app.view === "conversation" && conversationMember
+                  !props.nativeOnly && app.view === "conversation" && conversationMember
                     ? { kind: "chat", key: conversationMember.key }
                     : { kind: "app", key: app.key },
                 )
@@ -486,7 +489,7 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
         </div>
       )}
       {replay ? (
-        <ReplayBar state={replay} control={control} />
+        <ReplayBar isolated={!!recording} state={replay} control={control} />
       ) : (
         !demo &&
         (props.allProjects || live.members.length > 12 || live.stations.length > 12 || !!search) && (
@@ -629,16 +632,18 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
                   : props.errors[0] || "Waiting for activity"}
             </div>
           </div>
-          <button className="right storylog" aria-label="Activity history" onClick={() => show({ kind: "history" })}>
+          <button hidden={!!recording} className="right storylog" aria-label="Activity history" onClick={() => !recording && show({ kind: "history" })}>
             <History />
             History
           </button>
         </div>
       </footer>
-      {panel && (
+      {panel && !(props.nativeOnly && panel.kind === "chat") && (
         <Drawer
           key={panel.kind + panel.key}
           panel={panel}
+          preview={context.configurationPreview || !!replay || !!recording}
+          nativeOnly={props.nativeOnly}
           show={show}
           members={available}
           stations={
@@ -652,7 +657,7 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
           locations={at}
           history={fullHistory}
           playDemo={
-            !demo && !replay && !panel.key
+            !props.nativeOnly && !demo && !replay && !panel.key
               ? () => {
                   show(undefined);
                   switchMode(true, true);
@@ -693,4 +698,45 @@ function Board({ props, demo, start, grouped, group, switchMode }: BoardProps) {
       )}
     </>
   );
+}
+
+// Build a read-only layout from historical identities. Environment agents
+// disappear on teardown, so the current workspace cannot supply these cards.
+export function simulationRecording(run: import("../../../api").SimulationRun) {
+  const people = run.participants ?? {};
+  const agents = Object.entries(people).map(([name,id])=>({id,name,status:"Recorded",project_id:run.id}));
+  const apps: {install_id:number;name:string;project_id:string;status:string}[]=[];
+  const edges=new Map<number,string[]>();
+  function station(name:string) {
+    let app=apps.find(x=>x.name===name);
+    if(!app){ app={name,install_id:apps.length+1,project_id:run.id,status:"Simulated"}; apps.push(app); }
+    return "app:"+app.install_id;
+  }
+  function key(name:string){return people[name] ? "agent:"+people[name] : station("Scenario input");}
+  const recording:Signal[]=(run.trace??[]).map(x=>({
+    id:x.id,time:x.created_at,correlation:x.trace_id,from:key(x.from),to:key(x.to),
+    kind:people[x.from] && people[x.to] ? "a2a":"chat",label:x.action,detail:x.message,
+  }));
+  for (const [i,t] of (run.tools??[]).entries()) {
+    if(t.name.startsWith("system_")) continue;
+    const dest=station(t.name.split(/[_:.]/)[0]);
+    const id=people[t.agent];
+    edges.set(id,Array.from(new Set([...(edges.get(id)??[]),dest])));
+    recording.push({id:"tool-"+i,kind:"tool",time:t.time,from:key(t.agent),to:dest,label:t.name});
+  }
+  recording.sort((a,b)=>Date.parse(a.time!)-Date.parse(b.time!));
+  const props={agents,apps,connections:[],allProjects:false,projectId:run.id,projectNames:new Map(),
+    errors:[],system:{edges,states:new Map(),resources:new Map(),activity:new Map(),now:Date.parse(run.updated_at)},
+    widgetContext:{configurationPreview:true}} as unknown as SystemWidgetProps;
+  return {props,recording};
+}
+
+export function SimulationReplay({run}:{run:import("../../../api").SimulationRun}) {
+  const [grouped,group]=useState(false);
+  const [view]=useState(()=>simulationRecording(run));
+  return <div className="live-team">
+    <section className="studio" aria-label="Simulation replay">
+      <Board {...view} grouped={grouped} group={group} demo={false} start={false} switchMode={()=>{}}/>
+    </section>
+  </div>;
 }

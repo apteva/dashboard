@@ -1,0 +1,260 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Check, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
+import { projectSystems, type Agent, type Interaction, type SystemRuntime } from "../../api";
+import { useAppEvents } from "../../hooks/useAppEvents";
+import { useNativeMessage } from "../../hooks/useNativeMessage";
+import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
+import { renderSafeMarkdown } from "../../utils/safeMarkdown";
+import { InteractionTrace } from "../InteractionTrace";
+import type { WidgetDefinition } from "../apps/WidgetCanvas";
+import { WIDGET_SIZES } from "../apps/contributions";
+
+type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind">;
+type Props = { project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
+const action = "inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent";
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+export function canMessage(agent: Recipient) {
+  return !!agent.project_id && (!agent.kind || agent.kind === "user") && !agent.name.startsWith("__environment_");
+}
+
+export function messageWidgetDefinition({ project, agents, pinned }: Props): WidgetDefinition {
+  const targets = agents.filter(a => a.project_id === project && canMessage(a));
+  return {
+    key: "native:agent-message", label: "Message agent", kind: "builtin",
+    description: "Send live requests and inspect agent replies and delegations.",
+    supportedSizes: WIDGET_SIZES, defaultSize: "half", supportedRows: [2, 3],
+    settingsSchema: pinned || !targets.length ? undefined : {
+      type: "object", properties: {
+        agent_id: { title: "Pinned agent", description: "Leave empty to choose in the widget.", type: "integer",
+          enum: targets.map(a => a.id), enumNames: targets.map(a => a.name) },
+      },
+    },
+    render: (instance, context) => context?.context.configurationPreview ? <p>Message agent · Live messaging is disabled in previews.</p> : <AgentMessageWidget key={project} project={project} agents={targets}
+      pinned={pinned ?? instance.agent_id ?? (instance.settings?.agent_id != null ? Number(instance.settings.agent_id) : undefined)} />,
+  };
+}
+
+export function AgentMessageWidget({ project, agents, pinned, embedded }: Props) {
+  const [picked, pick] = useState<number>();
+  const id = pinned ?? picked ?? (agents.length === 1 ? agents[0].id : undefined);
+  const agent = agents.find(a => a.id === id && a.project_id === project && canMessage(a));
+  const select = pinned == null && (agents.length > 1 || !agent);
+  return <section aria-label="Message agent" className={"flex h-full min-h-[310px] min-w-0 flex-col text-text " +
+    (embedded ? "" : "rounded-lg border border-border p-3 sm:p-4")}>
+    {!embedded && <header className="flex flex-wrap items-center justify-between gap-2 pb-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold"><MessageSquare size={16} className="text-accent"/>Message agent</h2>
+      {select && agents.length > 0 ? <select aria-label="Message recipient" value={agent?.id ?? ""}
+        onChange={e => pick(Number(e.target.value) || undefined)}
+        className="max-w-full rounded-md border border-border bg-bg-input px-2 py-1 text-xs">
+        <option value="">Choose agent…</option>
+        {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+      </select> : agent && <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
+        <span className={"size-1.5 shrink-0 rounded-full " + (agent.status === "running" ? "bg-green" : "bg-text-muted")}/>
+        <span className="truncate">{agent.name}</span>
+      </span>}
+    </header>}
+    {project && agent ? <ExchangeList key={project + ":" + agent.id} project={project} agent={agent}/> :
+      <p className="m-auto text-center text-sm text-text-muted">{!project ? "Choose a project to send a message." :
+        pinned != null ? "Pinned agent unavailable. Choose another in widget settings." :
+        agents.length ? "Choose an agent to see your recent exchanges." : "Create a project agent to send a message."}</p>}
+  </section>;
+}
+
+export function exchanges(items: Interaction[]) {
+  const ordered = items.slice().reverse();
+  return ordered.filter(x => x.action === "receive" && x.from === "@operator").map(input => {
+    const rows = ordered.filter(x => x.trace_id === input.trace_id);
+    const replyTo = (x: Interaction) => rows.find(r => r.action === "reply" && r.parent_id === x.id);
+    const reply = replyTo(input);
+    const jobs = rows.filter(x => x.from === input.to && ["delegate", "request"].includes(x.action))
+      .map(job => ({ job, answer: replyTo(job) }));
+    // A Core turn can settle while a delegated job is still running. Its
+    // answer starts another execution on the original agent in this trace.
+    const waiting = jobs.find(({ job, answer }) => !answer && active(job));
+    const resumed = rows.findLast(x => x.action === "reply" && x.to === input.to &&
+      (active(x) || x.status === "delivered" && !finished(x)));
+    const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
+    const busy = !reply && !["failed", "unknown", "completed"].includes(input.status) &&
+      !!(waiting || current && !finished(current));
+    return { input, reply, jobs, waiting, busy, current };
+  });
+}
+type Exchange = ReturnType<typeof exchanges>[number];
+
+function finished(x: Interaction) {
+  return x.lifecycle === "event.settled" || x.status === "settled" || x.lifecycle === "event.error";
+}
+
+function active(x: Interaction) {
+  return !finished(x) && (x.status === "pending" || x.status === "delivering");
+}
+
+function ExchangeList({ project, agent }: { project: string; agent: Recipient }) {
+  const [runtime, setRuntime] = useState<SystemRuntime>();
+  const [history, setHistory] = useState<Interaction[]>();
+  const [error, setError] = useState("");
+  const [refresh, update] = useState(0);
+  const [reload, retry] = useState(0);
+  const [open, expand] = useState("");
+  const [tool, setTool] = useState<{ trace: string; name: string }>();
+  const timer = useRef(0);
+  const list = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const { message, setMessage, sending, sendError, send } = useNativeMessage(project, () => {
+    follow.current = true;
+    update(n => n + 1);
+    editor.current?.focus();
+  });
+  const key = Object.keys(runtime?.agent_ids ?? {}).find(k => runtime?.agent_ids?.[k] === agent.id);
+  const rows = useMemo(() => exchanges(history ?? []), [history]);
+  const running = rows.findLast(x => x.busy);
+  const pending = running?.current ?? running?.waiting?.job;
+  const trace = pending?.trace_id;
+  useAppEvents<Interaction>("apteva-server", project, ev => {
+    if (ev.topic !== "system.interaction" || timer.current) return;
+    if (ev.data?.recipient_id !== agent.id && ev.data?.sender_id !== agent.id) return;
+    timer.current = window.setTimeout(() => { timer.current = 0; update(n => n + 1); }, 200);
+  }, {enabled: typeof EventSource !== "undefined"});
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    let closed = false;
+    const load = async () => {
+      try {
+        const [model, page] = await Promise.all([
+          runtime ?? projectSystems.runtime(project),
+          projectSystems.interactions(project, "", "", agent.id),
+        ]);
+        if (closed) return;
+        setRuntime(model);
+        setHistory(page.interactions);
+        setError("");
+      } catch (e) {
+        if (!closed) setError(String(e));
+      }
+    };
+    void load();
+    return () => { closed = true; };
+  }, [project, agent.id, refresh, reload]);
+  // Tool calls are joined by execution ID only when expanding a trace.
+  // Refresh during the active turn only, including recovery from a missed event.
+  useEffect(() => {
+    if (!trace || !pending) return;
+    const started = Date.parse(pending.created_at);
+    const tick = setVisibleInterval(() => {
+      if (Date.now() - started > 300000) clearVisibleInterval(tick);
+      else update(n => n + 1);
+    }, 3000);
+    return () => clearVisibleInterval(tick);
+  }, [trace, pending?.created_at]);
+  useEffect(() => {
+    if (!trace) return;
+    let closed = false;
+    void projectSystems.interactions(project, trace).then(page => {
+      if (closed) return;
+      const steps = page.interactions.find(x => x.id === pending?.id)?.steps;
+      const last = steps?.filter(x => x.type.startsWith("tool.")).at(-1);
+      setTool(last?.type === "tool.call" && last.name ? {trace, name: last.name} : undefined);
+    }, () => { if (!closed) setTool(undefined); });
+    return () => { closed = true; };
+  }, [project, trace, pending?.id, refresh]);
+  useEffect(() => {
+    if (list.current && follow.current && !open) list.current.scrollTop = list.current.scrollHeight;
+  }, [history, open]);
+  useEffect(() => {
+    if (!editor.current) return;
+    editor.current.style.height = "auto";
+    editor.current.style.height = Math.min(editor.current.scrollHeight || 24, 112) + "px";
+  }, [message]);
+
+  const stopped = agent.status !== "running";
+  const disabled = stopped || !key || sending || !message.trim();
+  const submit = () => { if (key && !disabled) void send({ agent: key }, agent.id); };
+  return <>
+    <div className="relative min-h-0 flex-1">
+    <div ref={list} role="log" aria-label="Recent exchanges" onScroll={e => {
+      const el = e.currentTarget;
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    }} className="absolute inset-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
+      {!rows.length && !error && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-text-muted">
+        <MessageSquare size={22} strokeWidth={1.5}/>
+        {history ? "Send a live request to " + agent.name + "." : "Loading messages…"}
+        {history && <span>Uses the agent’s real tools.</span>}
+      </div>}
+      {rows.map(x => <ExchangeRow key={x.input.id} exchange={x} project={project} name={agent.name}
+        names={runtime?.agents} tool={tool?.trace === x.input.trace_id ? tool.name : undefined}
+        open={open === x.input.trace_id} toggle={() => expand(open === x.input.trace_id ? "" : x.input.trace_id)} refresh={refresh}/>)}
+    </div>
+    </div>
+    {(error || runtime && !key) && <div role="alert" className="flex items-center gap-2 py-2 text-xs text-red">
+      {error || "Agent address unavailable."}
+      <button className={action} onClick={() => {setRuntime(undefined); retry(n => n + 1);}}><RefreshCw size={13}/> Retry</button>
+    </div>}
+    {stopped && <p className="py-2 text-xs text-text-muted">Start {agent.name} to send messages.</p>}
+    {sendError && <p role="alert" className="py-2 text-xs text-red">{sendError}</p>}
+    <form className="mt-3 flex items-end gap-2 rounded-xl border border-border bg-bg-input p-2 focus-within:border-accent"
+      onSubmit={e => { e.preventDefault(); submit(); }}>
+      <textarea ref={editor} rows={1} aria-label={"Message " + agent.name} placeholder={"Message " + agent.name + "…"}
+        value={message} readOnly={sending} disabled={stopped || !key} onChange={e => setMessage(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+        }} className="my-1 min-w-0 flex-1 resize-none bg-transparent px-1 text-sm leading-6 text-text outline-none focus:outline-none"/>
+      <button type="submit" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-bg disabled:bg-border disabled:text-text-muted"
+        disabled={disabled} aria-label="Send message"><ArrowUp size={17}/></button>
+    </form>
+  </>;
+}
+
+function Stamp({ value }: { value: string }) {
+  const date = new Date(value);
+  return <time dateTime={value} title={date.toLocaleString()} className="ml-auto text-[11px] text-text-muted">
+    {date.toDateString() !== new Date().toDateString() && date.toLocaleDateString() + " "}{clock.format(date)}
+  </time>;
+}
+
+function Markdown({ text }: { text: string }) {
+  const html = useMemo(() => renderSafeMarkdown(text), [text]);
+  return <div className="chat-md text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: html }}/>;
+}
+
+function ExchangeRow({ exchange: {input, reply, jobs, waiting, busy, current}, project, name, names, tool, open, toggle, refresh }: {
+  exchange: Exchange; project: string; name: string; names?: Record<string, string>; tool?: string;
+  open: boolean; toggle: () => void; refresh: number;
+}) {
+  const failed = input.status === "failed" || reply?.outcome === "failed";
+  const noReply = !failed && !reply && !busy && finished(input);
+  const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
+  const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
+    : noReply ? "Finished without a reply"
+    : waiting ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
+    : tool ? "Using " + tool : current?.lifecycle === "event.active" ? "Thinking…" :
+    input.status === "delivering" ? "Sending…" : "Waiting for reply…";
+  return <article className="space-y-2 border-b border-border/60 py-3 last:border-0">
+    <div className="flex items-center text-xs font-medium text-text-muted">You<Stamp value={input.created_at}/></div>
+    <p className="whitespace-pre-wrap text-sm">{input.message}</p>
+    {jobs.map(({job, answer}) => <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="shrink-0 text-accent transition-transform group-open:rotate-90" size={14} aria-hidden/>
+        <span>
+        {job.action === "delegate" ? "Delegated to " : "Asked "}{names?.[job.to] || job.to}
+        {answer ? (answer.outcome === "failed" ? " · Failed" : " · Replied") : job.status === "failed" ? " · Failed" : finished(job) ? " · No reply" : ""}
+        </span>
+      </summary>
+      <p className="mt-2 whitespace-pre-wrap">{job.message}</p>
+      {answer && <p className="mt-2 whitespace-pre-wrap border-l-2 border-accent pl-2">{answer.message}</p>}
+    </details>)}
+    {reply && <>
+      <div className="flex items-center pt-1 text-xs font-semibold text-accent">{name}<Stamp value={reply.created_at}/></div>
+      <Markdown text={reply.message ?? ""}/>
+    </>}
+    {input.problem && <p className="text-xs text-red">{input.problem}</p>}
+    <div className="flex items-center gap-2 text-xs text-text-muted">
+      {busy && <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"/>}
+      {reply && !failed && <Check size={14} className="text-green"/>}
+      <span className={failed ? "text-red" : noReply ? "text-yellow" : ""}>{status}{duration != null && " · " + (duration/1000).toFixed(1) + "s"}</span>
+      <button className={action + " ml-auto"} aria-expanded={open} onClick={toggle}>Trace<ChevronRight size={14} className={open ? "rotate-90" : ""}/></button>
+    </div>
+    {open && <InteractionTrace projectId={project} trace={input.trace_id} refresh={refresh}/>}
+  </article>;
+}

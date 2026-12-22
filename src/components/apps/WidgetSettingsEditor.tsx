@@ -248,7 +248,7 @@ export function WidgetSettingsEditor({
               <option value="">Choose…</option>
               {p.enum.map((option, i) => (
                 <option key={i} value={i}>
-                  {String(option)}
+                  {p.enumNames?.[i] ?? String(option)}
                 </option>
               ))}
             </select>

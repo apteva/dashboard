@@ -17,6 +17,8 @@ const icons: Record<string, string> = {
   "native:context-inspector": symbol('<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M10 7v6m-3-3h6"/>'),
   "native:readiness": symbol('<path d="m12 3 10 18H2L12 3ZM12 9v5m0 3h.01"/>'),
   "native:agents": robot,
+  "native:testing": activity,
+  "native:pending-changes": document,
   "native:live-team": grid,
   "native:apps": grid,
   "native:integrations": symbol('<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/>'),
@@ -25,6 +27,7 @@ const icons: Record<string, string> = {
   "native:activity": symbol('<path d="M5 3v18M5 6h5m-5 6h10m-10 6h5"/><circle cx="13" cy="6" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="13" cy="18" r="2"/>'),
   "native:usage": symbol('<path d="M3 3v18h18M7 17v-5m5 5V7m5 10v-8"/>'),
   "native:result-preview": document,
+  "native:agent-message": symbol('<path d="M21 14a4 4 0 0 1-4 4H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM7 9h10M7 13h6"/>'),
   "native:agent-results": document,
 };
 

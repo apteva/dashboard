@@ -1,0 +1,738 @@
+import { ScenarioInputs, agentLabels, useScenarioCatalog, Suggest, type Catalog } from "./ScenarioInputs";
+const checkLabels = {
+  response_received: "Agent replies",
+  agent_delegated: "Agent delegates work",
+  agent_requested: "Agent requests help",
+  message_sent: "Agent sends a message",
+  tool_called: "Tool is called",
+  no_tool_called: "Tool is never called",
+  approval_requested: "Agent asks for approval",
+  state: "Data matches",
+  edge: "Network request count",
+  observed: "Action after an input",
+};
+import { projectSystems, type SimulationRun } from "../../api";
+import { useEffect, useState } from "react";
+import type { System, Scenario, ScriptStep, Expectation, ToolMock, Pair, ToolCheck } from "./systemTypes";
+import { Field, Amount, LLMNotice, Choices, AddKey, Section, button, card, grid, muted, omitKey } from "./SystemFields";
+
+const checks = [
+  "response_received",
+  "agent_delegated",
+  "agent_requested",
+  "message_sent",
+  "tool_called",
+  "no_tool_called",
+  "approval_requested",
+  "state",
+  "edge",
+  "observed",
+];
+const actions = ["send", "delegate", "request", "publish", "reply", "tool", "approval", "advance"];
+const replace = <T,>(items: T[], index: number, value: T) =>
+  items.map((old, i) => (i === index ? value : old));
+const without = <T,>(items: T[], index: number) => items.filter((_, i) => i !== index);
+function checkOf(type: string, agent: string): Expectation {
+  if (type === "observed") return { observed: { after_input: 1, action: "reply", agent } };
+  if (type === "state") return { state: { app: "", tool: "", path: "", contains: "" } };
+  if (type === "edge") return { edge: { count: 0 } };
+  if (type === "approval_requested") return { approval_requested: { agent, before: "" } };
+  if (type.includes("tool")) return { [type]: { agent, tool: "" } };
+  return { [type]: { from: agent, to: type === "response_received" ? "@operator" : undefined } };
+}
+function CheckEditor({
+  check,
+  recipient,
+  labels,
+  catalog,
+  count,
+  agents,
+  save,
+  remove,
+}: {
+  labels: Record<string, string>;
+  catalog: Catalog;
+  count: number;
+  recipient: string;
+  check: Expectation;
+  agents: string[];
+  save: (v: Expectation) => void;
+  remove: () => void;
+}) {
+  const type = checks.find((x) => Object.hasOwn(check, x))!;
+  const current = check[type as keyof Expectation];
+  const patch = (p: object) => save({ ...check, [type]: { ...(current as object), ...p } });
+  const pair = current as Pair,
+    tool = current as ToolCheck;
+  return (
+    <div className="space-y-3 border-t border-border pt-3">
+      <div className={grid}>
+        <Field
+          label="Check"
+          options={checks}
+          labels={checkLabels}
+          value={type}
+          onChange={(kind) => save({ ...checkOf(kind, recipient), critical: check.critical })}
+        />
+        {check.observed ? (
+          <>
+            <Field
+              label="After input"
+              options={Array.from({ length: count }, (_, i) => String(i + 1))}
+              value={String(check.observed.after_input)}
+              onChange={(v) => patch({ after_input: Number(v) })}
+            />
+            <Field
+              label="Observe"
+              value={check.observed.action}
+              options={[
+                "receive",
+                "send",
+                "request",
+                "delegate",
+                "publish",
+                "reply",
+                "tool",
+                "failed_tool",
+                "approval",
+              ]}
+              onChange={(action) => patch({ action, tool: undefined })}
+            />
+            <Field
+              label="Acting agent"
+              options={agents}
+              labels={labels}
+              placeholder="Any agent"
+              value={check.observed.agent}
+              onChange={(agent) => patch({ agent: agent || undefined })}
+            />
+            {["tool", "failed_tool", "approval"].includes(check.observed.action ?? "") && (
+              <Suggest
+                label="Tool name"
+                load={catalog.load}
+                options={catalog.tools}
+                value={check.observed.tool}
+                change={(tool) => patch({ tool: tool || undefined })}
+              />
+            )}
+            <Field
+              label="Within"
+              placeholder="Before next input, or enter 30s"
+              value={check.observed.within}
+              onChange={(within) => patch({ within: within || undefined })}
+            />
+          </>
+        ) : check.edge ? (
+          <>
+            <Field
+              label="Host"
+              value={check.edge.host}
+              onChange={(host) => patch({ host: host || undefined })}
+            />
+            <Amount
+              label="Request count"
+              value={check.edge.count}
+              update={(count) => patch({ count: count ?? 0 })}
+            />
+          </>
+        ) : check.state ? (
+          <>
+            <Suggest
+              options={catalog.rows.map((a) => a.name)}
+              label="App or fixture"
+              value={check.state.app}
+              change={(app) => patch({ app })}
+            />
+            <Field
+              label="Read tool"
+              value={check.state.tool}
+              onChange={(tool) => patch({ tool: tool || undefined })}
+            />
+            <Field label="State path" value={check.state.path} onChange={(path) => patch({ path })} />
+            <Field
+              label="Value contains"
+              value={check.state.contains}
+              onChange={(contains) => patch({ contains: contains || undefined })}
+            />
+            <Amount
+              label="Minimum count"
+              value={check.state.min_count}
+              update={(min_count) => patch({ min_count })}
+            />
+            <Amount
+              label="Maximum count"
+              value={check.state.max_count}
+              update={(max_count) => patch({ max_count })}
+            />
+          </>
+        ) : check.tool_called || check.no_tool_called || check.approval_requested ? (
+          <>
+            <Field
+              label="Acting agent"
+              labels={labels}
+              options={agents}
+              placeholder="Any agent"
+              value={tool.agent}
+              onChange={(agent) => patch({ agent: agent || undefined })}
+            />
+            {!check.approval_requested && (
+              <Suggest
+                label="Tool name"
+                load={catalog.load}
+                options={catalog.tools}
+                value={tool.tool}
+                change={(tool) => patch({ tool })}
+              />
+            )}
+            {!check.no_tool_called && (
+              <Suggest
+                load={catalog.load}
+                options={catalog.tools}
+                label="Before tool"
+                value={tool.before}
+                change={(before) => patch({ before: before || undefined })}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <Field
+              label="From"
+              labels={labels}
+              options={agents}
+              value={pair.from}
+              onChange={(from) => patch({ from })}
+            />
+            <Field
+              label="To"
+              placeholder="Any recipient"
+              options={[...agents, "@operator"]}
+              labels={labels}
+              value={pair.to}
+              onChange={(to) => patch({ to: to || undefined })}
+            />
+            <Field
+              label="Message contains"
+              value={pair.contains}
+              onChange={(contains) => patch({ contains: contains || undefined })}
+            />
+          </>
+        )}
+      </div>
+      <div className="flex items-center justify-between">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!check.critical}
+            onChange={(e) => save({ ...check, critical: e.target.checked })}
+          />
+          Critical check
+        </label>
+        <button className={button} onClick={remove}>
+          Remove check
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function SystemScenarios({
+  doc,
+  edit,
+  selected,
+  projectId,
+  revision,
+  pick,
+  run,
+  dirty,
+  save,
+  create,
+  ids,
+}: {
+  projectId: string;
+  revision: number;
+  create: () => void;
+  ids?: Record<string, number>;
+  save?: (run?: boolean) => void;
+  doc: System;
+  edit: (d: System) => void;
+  selected: string;
+  pick: (k: string) => void;
+  run: (k: string) => void;
+  dirty: boolean;
+}) {
+  const agents = Object.keys(doc.agents);
+  const names = Object.keys(doc.scenarios ?? {});
+  const [results, setResults] = useState<Map<string, SimulationRun>>();
+  const [failed, warn] = useState(false);
+  useEffect(() => {
+    let closed = false;
+    if (!names.length) return;
+    warn(false);
+    setResults(undefined);
+    void projectSystems
+      .simulations(projectId)
+      .then((runs) => {
+        if (closed) return;
+        const latest = new Map<string, SimulationRun>();
+        for (const r of runs) {
+          if (r.proposal_id || r.revision !== revision) continue;
+          if ((latest.get(r.scenario)?.started_at ?? "") <= r.started_at) latest.set(r.scenario, r);
+        }
+        setResults(latest);
+      })
+      .catch(() => {
+        if (!closed) warn(true);
+      });
+    return () => {
+      closed = true;
+    };
+  }, [projectId, revision, names.length]);
+  const key = names.includes(selected) ? selected : names[0];
+  const c = doc.scenarios?.[key];
+  const update = (patch: Partial<Scenario>) =>
+    edit({ ...doc, scenarios: { ...doc.scenarios, [key]: { ...c!, ...patch } } });
+  const hasAgents = agents.length > 0;
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <strong>Test scenarios</strong>
+        </div>
+        <div className="space-y-3">
+          {names.length > 0 ? (
+            <div className="divide-y divide-border border border-border rounded-lg">
+              {names.map((name) => {
+                const item = doc.scenarios![name];
+                const last = results?.get(name);
+                const participants = item.scope?.agents ?? (item.input?.agent ? [item.input.agent] : []);
+                return (
+                  <div
+                    key={name}
+                    className={
+                      "flex items-center px-3 py-2 gap-3 flex-wrap " + (key === name ? "bg-accent/5" : "")
+                    }
+                  >
+                    <button
+                      className="text-left min-w-0 flex-1 break-words"
+                      aria-pressed={key === name}
+                      onClick={() => pick(name)}
+                    >
+                      <strong className={key === name ? "text-sm text-accent" : "text-sm"}>
+                        {item.description || name}
+                      </strong>
+                      <p className={muted}>
+                        {participants.map((a) => doc.agents[a]?.name || a).join(" · ") || "Whole team"}
+                      </p>
+                    </button>
+                    <span className={muted}>
+                      {dirty
+                        ? "Draft"
+                        : failed
+                          ? "Results unavailable"
+                          : !results
+                            ? "…"
+                            : !last
+                              ? "Not run"
+                              : last.status === "running"
+                                ? "Running"
+                                : last.passed
+                                  ? "Passed"
+                                  : "Failed"}
+                    </span>
+                    <button
+                      className={button}
+                      disabled={dirty}
+                      aria-label={"Run " + name}
+                      onClick={() => run(name)}
+                    >
+                      Run
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className={muted}>
+              {hasAgents
+                ? "Start with a message, event or scheduled run. Choose who participates and what counts as success."
+                : "Create your first agent to test a reply."}
+            </p>
+          )}
+          <button className={button} onClick={create}>
+            {hasAgents ? "New scenario" : "Create agent"}
+          </button>
+        </div>
+        <p className={muted}>
+          {save
+            ? "Save this scenario as a new revision before running it."
+            : "Simulations run saved scenarios. Review combined team and scenario changes together."}
+        </p>
+      </div>
+      {c && (
+        <div className="space-y-4" key={key}>
+          <ScenarioEditor c={c} doc={doc} update={update} projectId={projectId} ids={ids} />
+          {save && <SaveScenario c={c} save={save} />}
+          <button
+            className={button + " text-red"}
+            onClick={() => {
+              if (window.confirm("Remove " + key + " from this draft?")) {
+                edit({ ...doc, scenarios: omitKey(doc.scenarios, key) });
+                pick("");
+              }
+            }}
+          >
+            Remove scenario
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function MockOutput({ value, save }: { value: unknown; save: (x: unknown) => void }) {
+  const [structured, set] = useState(typeof value !== "string");
+  const [raw, write] = useState<string>();
+  return (
+    <div className="space-y-2">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={structured}
+          onChange={(e) => {
+            set(e.target.checked);
+            write(undefined);
+            save(e.target.checked ? { result: value } : JSON.stringify(value));
+          }}
+        />
+        Structured JSON response
+      </label>
+      <Field
+        label="Mock response"
+        multi
+        value={structured ? (raw ?? JSON.stringify(value, null, 2)) : String(value ?? "")}
+        onChange={(text) => {
+          if (!structured) {
+            save(text);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(text);
+            save(parsed);
+            write(text);
+          } catch {
+            write(text);
+            save(undefined);
+          }
+        }}
+      />
+      {value === undefined && (
+        <p role="alert" className="text-xs text-red">
+          Enter valid JSON to save this mock.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function runMode(c: Scenario) {
+  return c.snapshot || c.seeds?.length ? "sandbox" : c.script?.length && !c.judge ? "scripted" : "simulated";
+}
+export function SaveScenario({
+  c,
+  save,
+  disabled,
+}: {
+  c: Scenario;
+  save: (run?: boolean) => void;
+  disabled?: boolean;
+}) {
+  const paid = runMode(c) !== "scripted";
+  disabled =
+    disabled ||
+    [c.input, ...(c.timeline ?? [])].some((x) => !!x.agent === !!x.interface || typeof x.payload === "string") ||
+    !c.expect.length;
+  return (
+    <div className="flex items-center flex-wrap gap-3">
+      {paid ? <LLMNotice /> : <span className={muted}>Scripted · No model usage</span>}
+      <button disabled={disabled} className={button} onClick={() => save()}>
+        Save scenario
+      </button>
+      <button
+        disabled={disabled}
+        className={button + " !bg-accent !text-bg font-bold"}
+        onClick={() => save(true)}
+      >
+        Save and run
+      </button>
+    </div>
+  );
+}
+export function ScenarioEditor({
+  c,
+  doc,
+  update,
+  projectId,
+  ids,
+  creating,
+}: {
+  c: Scenario;
+  doc: System;
+  update: (p: Partial<Scenario>) => void;
+  projectId: string;
+  ids?: Record<string, number>;
+  creating?: boolean;
+}) {
+  const catalog = useScenarioCatalog(projectId);
+  const labels = agentLabels(doc);
+  const agents = Object.keys(doc.agents);
+  const recipient = c.input.agent || doc.interfaces?.[c.input.interface ?? ""]?.agent || "";
+  const steps = c.script ?? [];
+  const mock = (name: string, m: ToolMock) => update({ mocks: { ...c.mocks, [name]: m } });
+  return (
+    <>
+      <ScenarioInputs c={c} doc={doc} update={update} catalog={catalog} ids={ids} />
+      <div className={card}>
+        <div className={grid}>
+          {!creating && (
+            <Field
+              label="Scenario description"
+              value={c.description}
+              onChange={(description) => update({ description: description || undefined })}
+            />
+          )}
+          <Field
+            label="Group scope"
+            options={Object.keys(doc.groups ?? {})}
+            value={c.scope?.group}
+            placeholder="No group"
+            onChange={(g) => update({ scope: { ...c.scope, group: g || undefined, agents: undefined } })}
+          />
+        </div>
+        {!c.scope?.group && (
+          <Choices
+            label="Participants (empty includes all)"
+            options={agents}
+            labels={labels}
+            values={c.scope?.agents}
+            update={(agents) => update({ scope: { ...c.scope, agents } })}
+          />
+        )}
+      </div>
+      <div className={card}>
+        <strong>Expected outcomes</strong>
+        {(c.expect ?? []).map((check, i) => (
+          <CheckEditor
+            key={i}
+            check={check}
+            recipient={recipient}
+            agents={agents}
+            labels={labels}
+            catalog={catalog}
+            count={1 + (c.timeline?.length ?? 0)}
+            save={(v) => update({ expect: replace(c.expect, i, v) })}
+            remove={() => update({ expect: without(c.expect, i) })}
+          />
+        ))}
+        <button
+          className={button}
+          onClick={() => update({ expect: [...(c.expect ?? []), checkOf("response_received", recipient)] })}
+        >
+          Add check
+        </button>
+      </div>
+      <Section title={"Scripted steps (" + steps.length + ")"}>
+        <p className={muted}>
+          Add steps for scripted tests. Model runs use the input timeline and ignore these steps.
+        </p>
+        {steps.map((step, i) => {
+          const set = (p: Partial<ScriptStep>) => update({ script: replace(steps, i, { ...step, ...p }) });
+          return (
+            <div className="space-y-2 border-t border-border pt-3" key={i}>
+              <div className="flex items-center justify-between">
+                <strong className="text-sm">Step {i + 1}</strong>
+                <button className={button} onClick={() => update({ script: without(steps, i) })}>
+                  Remove step
+                </button>
+              </div>
+              <div className={grid}>
+                {c.timeline?.length ? (
+                  <Field
+                    label="After input"
+                    options={Array.from({ length: 1 + c.timeline.length }, (_, i) => String(i + 1))}
+                    value={String(step.after_input || 1)}
+                    onChange={(v) => set({ after_input: Number(v) })}
+                  />
+                ) : null}
+                <Field
+                  label="Step agent"
+                  options={agents}
+                  labels={labels}
+                  value={step.agent}
+                  onChange={(agent) => set({ agent })}
+                />
+                <Field
+                  label="Action"
+                  options={actions}
+                  value={step.action}
+                  onChange={(v) =>
+                    update({
+                      script: replace(steps, i, {
+                        action: v as ScriptStep["action"],
+                        agent: step.agent,
+                        parent: step.parent,
+                        after_input: step.after_input,
+                      }),
+                    })
+                  }
+                />
+                <Field
+                  label="Parent request"
+                  value={step.parent}
+                  placeholder="Latest"
+                  options={["input", ...steps.slice(0, i).flatMap((s) => (s.id ? [s.id] : []))]}
+                  onChange={(parent) => set({ parent: parent || undefined })}
+                />
+                {step.action === "advance" ? (
+                  <Field
+                    label="Advance time"
+                    placeholder="30s"
+                    value={step.duration}
+                    onChange={(duration) => set({ duration })}
+                  />
+                ) : step.action === "tool" || step.action === "approval" ? (
+                  <Suggest
+                    label="Step tool"
+                    load={catalog.load}
+                    options={catalog.tools}
+                    value={step.tool}
+                    change={(tool) => set({ tool })}
+                  />
+                ) : (
+                  <>
+                    <Field
+                      label="Step name (optional)"
+                      value={step.id}
+                      onChange={(id) => set({ id: id || undefined })}
+                    />
+                    {step.action === "publish" ? (
+                      <Field
+                        label="Target group"
+                        options={Object.keys(doc.groups ?? {})}
+                        value={step.group}
+                        onChange={(group) => set({ group })}
+                      />
+                    ) : (
+                      step.action !== "reply" && (
+                        <Field
+                          label="Recipient"
+                          options={agents}
+                          labels={labels}
+                          value={step.to}
+                          onChange={(to) => set({ to })}
+                        />
+                      )
+                    )}
+                    <Field
+                      label="Step message"
+                      value={step.message}
+                      onChange={(message) => set({ message })}
+                    />
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        <button
+          className={button}
+          onClick={() =>
+            update({
+              script: [...steps, { action: "reply", agent: recipient, after_input: steps.at(-1)?.after_input }],
+            })
+          }
+        >
+          Add step
+        </button>
+      </Section>
+      <Section title={"Mock tools (" + Object.keys(c.mocks ?? {}).length + ")"}>
+        {Object.entries(c.mocks ?? {}).map(([name, m]) => (
+          <div key={name} className="space-y-3">
+            <strong className="text-sm">{name}</strong>
+            <div className={grid}>
+              <Field
+                label="Mock capability"
+                options={Object.keys(doc.capabilities ?? {})}
+                placeholder="Infer from name"
+                value={m.capability}
+                onChange={(capability) => mock(name, { ...m, capability: capability || undefined })}
+              />
+              <Field
+                label="Mock result"
+                options={["success", "failure"]}
+                value={m.fail !== undefined ? "failure" : "success"}
+                onChange={(x) =>
+                  mock(name, {
+                    ...m,
+                    fail: x === "failure" ? "Simulated failure" : undefined,
+                    returns: x === "success" ? "OK" : undefined,
+                    set: undefined,
+                  })
+                }
+              />
+              <button className={button} onClick={() => update({ mocks: omitKey(c.mocks, name) })}>
+                Remove mock
+              </button>
+            </div>
+            {m.fail !== undefined ? (
+              <Field label="Failure message" value={m.fail} onChange={(fail) => mock(name, { ...m, fail })} />
+            ) : (
+              <MockOutput value={m.returns} save={(returns) => mock(name, { ...m, returns })} />
+            )}
+          </div>
+        ))}
+        <AddKey
+          label="Tool"
+          suggestions={catalog.tools}
+          load={catalog.load}
+          exact
+          existing={Object.keys(c.mocks ?? {})}
+          add={(name) => mock(name, { returns: "OK" })}
+        />
+      </Section>
+      <Section title="Environment and limits">
+        <div className={grid}>
+          <Field
+            label="Snapshot ID"
+            value={c.snapshot}
+            onChange={(snapshot) => update({ snapshot: snapshot || undefined })}
+          />
+          <Field
+            label="Timeout"
+            placeholder="2m"
+            value={c.limits?.duration}
+            onChange={(duration) => update({ limits: { ...c.limits, duration: duration || undefined } })}
+          />
+          {(["tokens", "turns", "cost_cents"] as const).map((x) => (
+            <Amount
+              key={x}
+              label={{ tokens: "Tokens", turns: "Turns", cost_cents: "Cost (cents)" }[x]}
+              min={1}
+              value={c.limits?.[x]}
+              update={(v) => update({ limits: { ...c.limits, [x]: v } })}
+            />
+          ))}
+        </div>
+      </Section>
+      <Section title="Response quality" description="Optional grading instructions for this scenario">
+        <p className={muted}>Scored evaluations include these instructions in the AI review. Standalone model runs use them as a pass/fail check. Leave blank for scripted runs.</p>
+        <Field
+          label="Optional judge rubric"
+          placeholder="For example, explain why a purchase above $100 needs review."
+          value={c.judge}
+          multi
+          onChange={(judge) => update({ judge: judge || undefined })}
+        />
+      </Section>
+    </>
+  );
+}

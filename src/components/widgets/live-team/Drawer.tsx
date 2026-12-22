@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X, ArrowUpRight, Send } from "lucide-react";
+import { AgentMessageWidget } from "../AgentMessageWidget";
 import { AssistantConversation } from "../../chat/AssistantConversation";
 import { ASSISTANT_CHAT_SLOT, useAssistantDirectory } from "../../../hooks/useChatAssistant";
 import { describe, titles, type Signal, type Member, type Station } from "./activity";
@@ -7,7 +8,7 @@ import { tools, sampleTasks, demoStations } from "./demo";
 import { marks } from "./Cards";
 
 export type Panel = {
-  kind: "agent" | "app" | "history" | "chat" | "move" | "a2a" | "tool" | "call" | "links";
+  kind: "agent" | "app" | "history" | "message" | "chat" | "move" | "a2a" | "tool" | "call" | "links";
   key?: string;
 };
 
@@ -42,6 +43,8 @@ function Conversation({ id, project }: { id: number; project: string }) {
 }
 
 export function Drawer({
+  nativeOnly,
+  preview,
   panel,
   show,
   members,
@@ -57,6 +60,8 @@ export function Drawer({
   open,
   editLinks,
 }: {
+  nativeOnly?: boolean;
+  preview?: boolean;
   panel: Panel;
   show: (p?: Panel) => void;
   members: Member[];
@@ -170,9 +175,12 @@ export function Drawer({
             {member.role} · {names.get(active) || member.status}
           </div>
           {creation?.from && <span>Created by {names.get(creation.from) || "agent"} · Apteva Server MCP</span>}
-          <button className="cta" onClick={() => chat(who)}>
-            Chat with {title}
-          </button>
+          {!demo && !preview && project && member.resource && <button className="cta" onClick={() => show({kind: "message", key: who})}>
+            Message {title}
+          </button>}
+          {!nativeOnly && <button className={demo ? "cta" : ""} onClick={() => chat(who)}>
+            {demo ? "Chat with " + title : "Open in Conversations"}
+          </button>}
           <button onClick={() => show({ kind: "links", key: who })}>Connected apps · {member.links.length}</button>
           <button disabled={!stations.length} onClick={() => show({ kind: "move", key: who })}>
             Move to another app
@@ -237,6 +245,16 @@ export function Drawer({
         </>
       );
       break;
+    case "message": {
+      title = "Message " + (member?.name || "agent");
+      const id = Number(member?.resource?.ref.id);
+      body = member && member.key === panel.key && project && id && !demo && !preview ?
+        <div className="conversation-host">
+          <AgentMessageWidget embedded project={project} pinned={id}
+            agents={[{ id, project_id: project, name: member.name, status: member.runtime || "" }]}/>
+        </div> : <p>Agent unavailable.</p>;
+      break;
+    }
     case "chat":
       title = "Conversations";
       body = (
@@ -468,7 +486,7 @@ export function Drawer({
     >
       <div
         ref={modal}
-        className={"drawer " + ((panel.kind === "chat" || panel.kind === "history") && !demo ? "wide" : "")}
+        className={"drawer " + ((panel.kind === "message" || panel.kind === "chat" || panel.kind === "history") && !demo ? "wide" : "")}
         role="dialog"
         aria-modal="true"
         aria-label={title}

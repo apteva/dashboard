@@ -118,9 +118,18 @@ export function projectSignal(
         if (agent) return { ...common, kind: "setup", from: actor, to: agent, label: "Configure" };
         break;
       case "agent.message":
-        if (actor && agent) return { ...common, kind: "a2a", from: actor, to: agent, label: "A2A" };
+        if (actor && agent) {
+          const actions: Record<string,string> = {send: "Message", request: "Request", delegate: "Delegation", reply: "Reply", publish: "Group message"};
+          return { ...common, kind: "a2a", from: actor, to: agent, label: label && Object.hasOwn(actions, label) ? actions[label] : "A2A" };
+        }
+        break;
+      case "agent.interaction.failed":
+        return { ...common, kind: "preview", from: actor || app, to: agent, label: (label || "Interaction") + " failed" };
+      case "agent.response":
+        if (actor) return { ...common, kind: app ? "chat" : "preview", from: actor, to: app, label: "Reply sent" };
         break;
       case "agent.delivery":
+        if (label === "receive" && agent) return { ...common, kind: app ? "chat" : "preview", from: app, to: agent, label: "Input received" };
         if (app && agent) return { ...common, kind: "chat", from: app, to: agent, label: "Delivery" };
         break;
       case "agent.attachment.added":

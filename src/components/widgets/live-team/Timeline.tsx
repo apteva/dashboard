@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ScenarioCapture } from "../../ScenarioCapture";
+import { InteractionTrace } from "../../InteractionTrace";
 import { projectActivity } from "../../../api";
 import { activityIdentity, type ActivityEvent } from "../../../api/activity";
 import { describe, type Signal } from "./activity";
@@ -26,6 +28,7 @@ export function Timeline({
   const [kind, setKind] = useState("");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
+  const [expanded, setExpanded] = useState("");
   const [inspect, setInspect] = useState<Entry>();
   const [entries, setRows] = useState<Entry[]>([]);
   const rows = useMemo(() => {
@@ -115,12 +118,24 @@ export function Timeline({
           }),
     [rows, inspect, entity, kind, filter, names, projects],
   );
+  const selected = inspect?.event;
+  const trace = selected?.data.source === "server" && selected.data.contract === "agent" &&
+    ["agent.message","agent.response","agent.delivery","agent.interaction.failed"].includes(selected.type) &&
+    ["send","receive","request","delegate","reply","publish"].includes(selected.data.native?.operation ?? "")
+    ? selected.data.trace_id : undefined;
   const playable = useMemo(() => replayEvents(filtered), [filtered]);
   return (
     <div className="ledger">
       {inspect ? (
         <>
-          <button onClick={() => setInspect(undefined)}>← All events</button>
+          <button onClick={() => {setInspect(undefined); setExpanded("");}}>← All events</button>
+          {selected && !trace && !!selected.instance_id && <ScenarioCapture key={selected.id} project={selected.project_id} source={{activity_id:selected.id}}/>}
+          {trace && selected && <>
+            <button aria-expanded={expanded === trace} onClick={() => setExpanded(expanded === trace ? "" : trace)}>
+              {expanded === trace ? "Hide execution" : "Inspect execution"}
+            </button>
+            {expanded === trace && <InteractionTrace key={selected.project_id + trace} projectId={selected.project_id} trace={trace}/>}
+          </>}
           <b>Related events · {filtered.length}</b>
           <span className="dim">
             Linked by trace, call or shared record in this project. Load older events to extend the history.

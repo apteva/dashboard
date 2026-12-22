@@ -19,6 +19,7 @@ const Appearance = lazy(() => import("./settings/GeneralSettings").then(m => ({ 
 const Interface = lazy(() => import("./settings/GeneralSettings").then(m => ({ default: m.InterfaceTab })));
 const Account = lazy(() => import("./settings/AccountSettings").then(m => ({ default: m.AccountTab })));
 const Projects = lazy(() => import("./settings/ProjectSettings").then(m => ({ default: m.ProjectsTab })));
+const AgentSystemSettings = lazy(() => import("./ProjectPages").then(m => ({ default: m.AgentSystemSettings })));
 const Presets = lazy(() => import("../components/projects/PresetSettings").then(m => ({ default: m.PresetSettings })));
 const Pages = lazy(() => import("../components/pages/PagesSettings").then(m => ({ default: m.PagesSettings })));
 const Providers = lazy(() => import("./settings/ProviderSettings").then(m => ({ default: m.ProvidersTab })));
@@ -45,6 +46,7 @@ function Screen({ id }: { id: string }) {
     case "appearance": return <Appearance />;
     case "interface": return <Interface />;
     case "projects": return <Projects />;
+    case "agent-system": return <AgentSystemSettings />;
     case "presets": return <Presets />;
     case "pages": return <Pages />;
     case "providers": return <Providers />;

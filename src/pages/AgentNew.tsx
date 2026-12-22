@@ -33,7 +33,7 @@ import { useProjects } from "../hooks/useProjects";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Modal } from "../components/Modal";
 import { ConnectIntegrationModal } from "../components/integrations/ConnectIntegrationModal";
-import { AgentInstructionsEditor } from "../components/AgentInstructionsEditor";
+import { AgentDetailsFields } from "../components/AgentDetailsFields";
 
 // AgentNew — guided "build your first agent" wizard. Four steps:
 //
@@ -932,36 +932,18 @@ function DetailsStep({ state, setState, nameError, nameInputRef }: DetailsStepPr
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <section className="min-w-0 space-y-5 rounded-lg border border-border bg-bg-card p-5">
-      <div>
-        <label htmlFor="agent-name" className="block text-text-muted text-xs mb-1.5">Name <span className="ml-1 text-text-dim">(required)</span></label>
-        <input
-          id="agent-name"
-          ref={nameInputRef}
-          required
-          aria-invalid={!!nameError}
-          aria-describedby={nameError ? "agent-name-error" : undefined}
-          type="text"
-          value={state.name}
-          onChange={(e) =>
-            setState((s) => ({ ...s, name: (e.target as HTMLInputElement).value }))
-          }
-          className={`w-full bg-bg-input border rounded-lg px-3 py-2 text-sm text-text focus:outline-none ${nameError ? "border-error ring-1 ring-error focus:border-error" : "border-border focus:border-accent"}`}
-          placeholder="Support ticket triage"
-          autoComplete="off"
-        />
-        {nameError && <p id="agent-name-error" role="alert" className="mt-2 text-xs font-medium text-error">{nameError}</p>}
-      </div>
-
-      <AgentIconPicker icon={state.icon}
-        onIconChange={(icon) => setState((current) => ({ ...current, icon }))} />
-
-      <AgentInstructionsEditor
-        key={state.templateID || "scratch"}
-        value={state.directive}
-        agentName={state.name}
-        onChange={(directive) => setState((current) => ({ ...current, directive }))}
-      />
-
+        <AgentDetailsFields
+          key={state.templateID || "scratch"}
+          name={state.name}
+          nameInputRef={nameInputRef}
+          nameError={nameError}
+          onName={(name) => setState((current) => ({ ...current, name }))}
+          instructions={state.directive}
+          onInstructions={(directive) => setState((current) => ({ ...current, directive }))}
+        >
+          <AgentIconPicker icon={state.icon}
+            onIconChange={(icon) => setState((current) => ({ ...current, icon }))} />
+        </AgentDetailsFields>
       </section>
       <div className="min-w-0 space-y-5">
       <section className="min-w-0 space-y-5 rounded-lg border border-border bg-bg-card p-5">

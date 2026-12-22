@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Agent } from "../api";
 import type { Audience } from "../hooks/useAudience";
 import type { RuntimeEventItem } from "./AgentView";
+import { canMessage, messageWidgetDefinition } from "./widgets/AgentMessageWidget";
 import { AppPanels } from "./AppPanels";
 import { AgentActivity, AgentEventDetails } from "./AgentActivity";
 import type { ToolVisualRegistry } from "./chat/toolVisuals";
@@ -60,7 +61,9 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
   const contributions = useMemo(() => contributionsFor(apps, SLOT), [apps]);
   const eligible = contributions.filter((item) => eligibility.keys.has(item.key));
   const responses = [...events].reverse().filter((event) => event.kind === "thought" && !!responseText(event)).slice(0, 3);
+  const messaging = canMessage(instance) && instance.project_id === projectId;
   const definitions: WidgetDefinition[] = [
+    ...(messaging ? [messageWidgetDefinition({ project: projectId, agents: [instance], pinned: instance.id })] : []),
     { key: "native:agent-results", label: "Recent responses", description: "Explicit agent responses from recent activity.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: () =>
       <AgentOverviewCard title="Recent responses" subtitle="Open a response to see its context.">
         {responses.length ? <div className="divide-y divide-border/60">{responses.map((event) => <button type="button" key={event.key} onClick={() => setSelectedResponseKey(event.activityId || event.key)} className="block w-full py-3 text-left hover:bg-bg-hover"><p className="line-clamp-3 break-words text-sm leading-relaxed text-text">{responseText(event)}</p></button>)}</div>
@@ -92,7 +95,10 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
     const spec = contributions.find((item) => item.key === widget.component)?.spec;
     return !spec?.recommended_views?.length || spec.recommended_views.includes(audience);
   });
-  const defaultLayout = [builtin("activity"), ...appDefaults];
+  const defaultLayout = [
+    ...(messaging && !hasProjectLayout ? [builtin("message")] : []),
+    builtin("activity"), ...appDefaults,
+  ];
   const slot = `agent.${instance.id}.${audience}.overview`;
   return <div className="page-safe-bottom w-full space-y-3 p-3 sm:p-4">
     <AgentEventDetails toolRegistry={toolRegistry} event={selectedResponse} onClose={() => setSelectedResponseKey(null)} onDetails={onDetails} />

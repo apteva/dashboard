@@ -2,6 +2,8 @@
   "nav": {
     "dashboard": "Panel",
     "pages": "Páginas",
+    "testing": "Pruebas",
+    "changes": "Cambios",
     "agents": "Agentes",
     "tasks": "Tareas",
     "activity": "Actividad",

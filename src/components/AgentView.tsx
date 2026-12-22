@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { AgentResourcesPanel } from "./AgentResourcesPanel";
 import { useOptionalAuth } from "../hooks/useAuth";
@@ -65,7 +67,8 @@ import { AgentCapabilityIcons } from "./AgentCapabilityIcons";
 import { buildToolVisualRegistry } from "./chat/toolVisuals";
 import type { Audience } from "../hooks/useAudience";
 
-type RuntimeView = "overview" | "stream" | "activity" | "memory" | "skills" | "apps" | "capabilities";
+const AgentRules = lazy(() => import("../pages/ProjectPages").then(m => ({ default: m.AgentRules })));
+type RuntimeView = "communication" | "overview" | "stream" | "activity" | "memory" | "skills" | "apps" | "capabilities";
 
 export { mergeRuntimeEvent } from "../utils/runtimeActivity";
 export type { RuntimeEventItem } from "../utils/runtimeActivity";
@@ -969,11 +972,13 @@ export function AgentRuntimePanel({
     }
   };
 
+  const routed = useInRouterContext();
   const primaryViews: Array<{ id: RuntimeView; label: string }> = [
     { id: "overview", label: "Overview" },
     { id: "stream", label: "Activity" },
     { id: "memory", label: "Knowledge" },
     { id: "capabilities", label: "Capabilities" },
+    ...(instance.project_id && routed ? [{ id: "communication" as const, label: "Communication" }] : []),
     ...(installedApps.some((app) => app.status === "running" && app.ui_panels?.some((panel) => panel.slot === "instance.tab")) ? [{ id: "apps" as const, label: "App panels" }] : []),
     ...(selectedAudience === "developer" || view === "activity" ? [{ id: "activity" as const, label: "Diagnostics" }] : []),
   ];
@@ -1078,13 +1083,16 @@ export function AgentRuntimePanel({
       <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3 py-2 sm:px-5" aria-label="Agent workspace">
         {primaryViews.map((item) => <button type="button" key={item.id} onClick={() => onViewChange(item.id)} aria-current={view === item.id ? "page" : undefined}
           className={`min-h-10 shrink-0 rounded-lg px-3 text-xs font-medium ${view === item.id ? "bg-accent/10 text-accent" : "text-text-muted hover:bg-bg-hover hover:text-text"}`}>{item.label}</button>)}
+        {instance.project_id && routed && <Link className="ml-auto shrink-0 self-center px-3 py-2 text-xs font-medium text-accent rounded-lg border border-border hover:bg-bg-hover" to={`/testing?project=${encodeURIComponent(instance.project_id)}&agent=${instance.id}`}>Test agent</Link>}
       </nav>
       {diagnostics && <>
         {executionControlsVisible && <div className="shrink-0 border-b border-border px-4 py-2"><ExecutionControlStrip status={executionControl} disabled={instance.status !== "running" || executionBusy !== null} busy={executionBusy} onRun={() => sendExecutionControl("run")} onPause={() => sendExecutionControl("pause")} onStep={() => sendExecutionControl("step")} onBack={restorePreviousStep} onThreadOpen={onThreadOpen} /></div>}
       </>}
 
       <div className="min-h-0 flex-1">
-        {view === "overview" ? <div className="h-full overflow-y-auto">
+        {view === "communication" && instance.project_id ?
+          <div className="h-full overflow-y-auto p-4 sm:p-6"><Suspense fallback="Loading…"><AgentRules projectId={instance.project_id} agentId={instance.id} /></Suspense></div>
+          : view === "overview" ? <div className="h-full overflow-y-auto">
           <AgentOverview key={`${instance.id}:${selectedAudience}`} instance={instance} projectId={instance.project_id || contextProject?.id}
             audience={selectedAudience} toolRegistry={toolRegistry} events={events} loading={runtimeLoading}
             attachmentKey={mcpServers.map((server) => `${server.name}:${server.url}`).join("|")}
@@ -2728,6 +2736,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
     <Modal open={open} onClose={onClose}>
       <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
         <h3 className="text-text text-base font-bold">Agent Config</h3>
+        {instance.project_id && <p className="text-xs text-text-muted">Manage routes, groups and specialist creation in this agent’s Communication tab.</p>}
 
         {/* Default provider. Gated with Models below: which LLM powers an
             agent is one concern, and showing the model pickers without the

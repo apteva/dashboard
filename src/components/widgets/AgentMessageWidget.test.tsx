@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { projectSystems as api, type Interaction } from "../../api";
+import { AgentMessageWidget, messageWidgetDefinition } from "./AgentMessageWidget";
+import { Drawer } from "./live-team/Drawer";
+import type { Member } from "./live-team/activity";
+
+const original = { ...api };
+const manager = {id: 42, name: "Manager", project_id: "lab", status: "running"};
+const finance = {...manager, id: 43, name: "Finance"};
+const agents = [manager, finance];
+const item: Interaction = { id: "input", trace_id: "trace-a", status: "pending", action: "receive", revision: 1,
+  from: "@operator", to: "manager", recipient_id: 42, message: "Review purchase", created_at: "2026-01-01T10:00:00Z", updated_at: "" };
+const job = {...item, id: "delegate", action: "delegate", parent_id: item.id, from: "manager", to: "finance", message: "Calculate total"};
+const answer = {...item, id: "answer", action: "reply", parent_id: job.id, from: "finance", to: "manager", message: "$900 per year"};
+const done = {...item, id: "reply", action: "reply", parent_id: item.id, from: "manager", to: "@operator", message: "**Review required**", created_at:"2026-01-01T10:00:04Z"};
+
+beforeEach(() => {
+  api.runtime = mock(async () => ({enabled:true, revision:1, agent_ids: {manager:42, finance:43}, agents: {manager:"Manager", finance:"Finance"}, relationships:null}));
+  api.interactions = mock(async () => ({interactions:[]}));
+  api.receive = mock(async () => item);
+});
+afterEach(() => {cleanup(); Object.assign(api, original);});
+
+test("a removable built-in pins by instance ID, filters foreign agents and requires a team choice", async () => {
+  const d = messageWidgetDefinition({project:"lab", agents:[...agents, {...manager, id: 44, project_id:"elsewhere"}]});
+  expect(d.required).toBeFalsy();
+  expect(d.settingsSchema).toMatchObject({properties:{agent_id:{enum:[42,43]}}});
+  const tile = {id:"test", component:d.key, size:"half" as const};
+  const page = render(<>{d.render(tile)}</>);
+  expect(api.runtime).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Message recipient"), {target:{value:"42"}});
+  await screen.findByText("Send a live request to Manager.");
+  const text = screen.getByLabelText("Message Manager");
+  fireEvent.change(text, {target:{value:"private draft"}});
+  fireEvent.change(screen.getByLabelText("Message recipient"), {target:{value:"43"}});
+  expect((screen.getByLabelText("Message Finance") as HTMLTextAreaElement).value).toBe("");
+  page.rerender(<>{d.render({...tile,settings:{agent_id:42}})}</>);
+  expect(screen.queryByLabelText("Message recipient")).toBeNull();
+  expect(screen.getByLabelText("Message Manager")).toBeTruthy();
+  page.rerender(<>{d.render({...tile,settings:{agent_id:44}})}</>);
+  expect(screen.getByText(/Pinned agent unavailable/)).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("direct native send retries with the same key, Shift+Enter does not send",async () => {
+  const keys:string[]=[];
+  api.receive = mock(async (project, key, target, message, expected) => {
+    keys.push(key);
+    expect([project,target,message,expected]).toEqual(["lab",{agent:"manager"},"hello",42]);
+    if(keys.length===1) throw Error("Receipt lost");
+    return item;
+  });
+  render(<AgentMessageWidget project="lab" agents={agents} pinned={42}/>);
+  await screen.findByText("Send a live request to Manager.");
+  expect(api.interactions).toHaveBeenCalledWith("lab","","",42);
+  const text=screen.getByLabelText("Message Manager") as HTMLTextAreaElement;
+  fireEvent.change(text,{target:{value:"hello"}});
+  fireEvent.keyDown(text,{key:"Enter", shiftKey:true});
+  expect(keys.length).toBe(0);
+  fireEvent.keyDown(text,{key:"Enter"});
+  await screen.findByText("Receipt lost");
+  expect(text.value).toBe("hello");
+  fireEvent.click(screen.getByLabelText("Send message"));
+  await waitFor(()=>expect(text.value).toBe(""));
+  expect(keys[0]).toBeTruthy();
+  expect(keys[0]).toEqual(keys[1]);
+});
+
+test("delegation details and reply are correlated by parent, with Markdown, elapsed time and shared trace", async () => {
+  api.interactions = mock(async () => ({interactions:[done,answer,job,{...item,status:"completed"}]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  const label = await screen.findByText("Delegated to Finance · Replied");
+  fireEvent.click(label);
+  expect(screen.getByText("Calculate total")).toBeTruthy();
+  expect(screen.getByText("$900 per year")).toBeTruthy();
+  expect(screen.getByText("Review required").tagName).toBe("STRONG");
+  expect(screen.getByText("Completed · 4.0s")).toBeTruthy();
+  fireEvent.click(screen.getByText("Trace"));
+  await screen.findByText("Trace trace-a");
+  expect(api.interactions).toHaveBeenCalledWith("lab","trace-a","");
+});
+
+test("pending handoff shows actual recipient even while stopped and cannot send",async () => {
+  api.interactions = mock(async () => ({interactions:[job,item]}));
+  render(<AgentMessageWidget project="lab" agents={[{...manager,status:"stopped"}]}/>);
+  await screen.findByText("Waiting for Finance");
+  expect((screen.getByLabelText("Message Manager") as HTMLTextAreaElement).disabled).toBe(true);
+});
+
+test("tool progress comes from the same execution and a missing identity cannot receive",async () => {
+  api.interactions = mock(async () => ({interactions:[{...item, steps:[{type:"tool.call",name:"Storage",time:""}]}]}));
+  api.runtime = mock(async () => ({enabled:true, revision:1, agent_ids:{manager:99}, relationships:null}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Using Storage");
+  expect((screen.getByLabelText("Message Manager") as HTMLTextAreaElement).disabled).toBe(true);
+});
+
+test("live team opens native messaging independently of Conversations", async () => {
+  const member = {key:"agent:42", name:"Manager",runtime:"running",links:[],resource:{ref:{projectId:"lab",id:"42"}}} as unknown as Member;
+  const show=mock(()=>{});
+  const drawer = (kind:"agent"|"message") => <Drawer nativeOnly panel={{kind,key:member.key}} show={show}
+    members={[member]} stations={[]} history={[]} names={new Map()} locations={{}} demo={false}
+    launch={()=>{}} create={()=>{}} open={()=>{}} editLinks={()=>{}}/>;
+  const page=render(drawer("agent"));
+  fireEvent.click(screen.getByText("Message Manager"));
+  expect(show).toHaveBeenCalledWith({kind:"message",key:member.key});
+  page.rerender(drawer("message"));
+  await screen.findByText("Send a live request to Manager.");
+  expect(screen.getByRole("textbox", {name:"Message Manager"})).toBeTruthy();
+});
+
+test("settled turn without a reply stops polling, keeps its trace and never fabricates an answer", async () => {
+  const settled = {...item, lifecycle: "event.settled"};
+  api.interactions = mock(async () => ({interactions:[settled]}));
+  const page = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Finished without a reply");
+  expect(screen.queryByText(/Waiting for reply|Awaiting reply/)).toBeNull();
+  expect(page.container.querySelector('[class*="animate-pulse"]')).toBeNull();
+  expect(api.interactions).toHaveBeenCalledTimes(1);
+  expect(api.receive).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Trace"));
+  await screen.findByText("Turn finished");
+});
+
+test("settling the original turn does not hide a live delegation, resumed execution or late reply", async () => {
+  const root = {...item, lifecycle:"event.settled"};
+  const resumed = {...answer,status:"delivered",lifecycle:"event.active"};
+  const scenarios: [Interaction[], string][] = [
+    [[job,root], "Waiting for Finance"],
+    [[{...job,lifecycle:"event.settled"},root], "Finished without a reply"],
+    [[resumed,job,root], "Thinking…"],
+    [[{...resumed,status:"settled",lifecycle:"event.settled"},job,root], "Finished without a reply"],
+    [[done,answer,job,root], "Completed · 4.0s"],
+    [[{...root,status:"failed",lifecycle:"event.error"}], "Failed"],
+  ];
+  for (const [interactions,label] of scenarios) {
+    api.interactions = mock(async () => ({interactions}));
+    const page = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+    await screen.findByText(label);
+    page.unmount();
+  }
+});
