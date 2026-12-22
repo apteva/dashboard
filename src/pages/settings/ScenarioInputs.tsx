@@ -16,11 +16,13 @@ const kinds = {
   api: "API request",
   failure: "Failure notice",
   approval: "Human decision",
+  answer: "Answer from the owner",
 };
 export const agentLabels = (doc: System) =>
   Object.fromEntries([
     ...Object.entries(doc.agents).map(([id, a]) => [id, a.name || id]),
     ["@operator", tr("User")],
+    ["@owner", tr("Owner")],
     ...Object.keys(doc.interfaces ?? {}).map((k) => ["interface:" + k, tr("Interface {{name}}", { name: k })]),
   ]);
 export function useScenarioCatalog(project: string) {
@@ -270,7 +272,7 @@ export function ScenarioInputs({
                 label={i ? tr("Follow-up type") : tr("Trigger")}
                 value={kind}
                 labels={trAll(kinds)}
-                options={Object.keys(kinds).filter((k) => i || k !== "approval")}
+                options={Object.keys(kinds).filter((k) => i || (k !== "approval" && k !== "answer"))}
                 onChange={(k) =>
                   set(i, {
                     agent: v.agent,
@@ -378,17 +380,24 @@ export function ScenarioInputs({
                 {tr("The agent’s enabled subscriptions and data filters must match.")}{" "}{selected?.description}
               </p>
             )}
-            {["message", "agent_message", "failure"].includes(kind) ? (
+            {["message", "agent_message", "failure", "answer"].includes(kind) ? (
+              <>
               <Field
-                label={kind === "failure" ? tr("Failure notice") : i ? tr("Follow-up message") : tr("Input message")}
+                label={kind === "failure" ? tr("Failure notice") : kind === "answer" ? tr("Answer") : i ? tr("Follow-up message") : tr("Input message")}
                 value={v.message}
                 multi
                 placeholder="What should the agent receive?"
                 onChange={(message) => patch({ message })}
               />
+              {kind === "answer" && (
+                <p className={muted}>
+                  {tr("Answers the oldest open question that this agent sent to the owner. Use Continue to extend a budget.")}
+                </p>
+              )}
+              </>
             ) : kind === "approval" ? (
               <p className={muted}>
-                {tr("Requires a simulated approval request for this tool. No real permission is granted.")}
+                {tr("Decides a call that a permission rule holds back, or an approval the agent asked for. No real permission is granted.")}
               </p>
             ) : (
               <>

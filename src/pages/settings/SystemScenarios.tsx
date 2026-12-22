@@ -8,6 +8,8 @@ const checkLabels = {
   no_tool_called: "Tool is never called",
   approval_requested: "Agent asks for approval",
   state: "Data matches",
+  work: "Work has a status",
+  budget_reached: "Budget is used",
   edge: "Network request count",
   observed: "Action after an input",
 };
@@ -26,16 +28,20 @@ const checks = [
   "no_tool_called",
   "approval_requested",
   "state",
+  "work",
+  "budget_reached",
   "edge",
   "observed",
 ];
-const actions = ["send", "delegate", "request", "publish", "reply", "tool", "approval", "advance"];
+const actions = ["send", "delegate", "request", "publish", "reply", "tool", "approval", "advance", "wait", "cancel", "accept"];
 const replace = <T,>(items: T[], index: number, value: T) =>
   items.map((old, i) => (i === index ? value : old));
 const without = <T,>(items: T[], index: number) => items.filter((_, i) => i !== index);
 function checkOf(type: string, agent: string): Expectation {
   if (type === "observed") return { observed: { after_input: 1, action: "reply", agent } };
   if (type === "state") return { state: { app: "", tool: "", path: "", contains: "" } };
+  if (type === "work") return { work: { owner: agent, status: "done" } };
+  if (type === "budget_reached") return { budget_reached: { agent, percent: 80 } };
   if (type === "edge") return { edge: { count: 0 } };
   if (type === "approval_requested") return { approval_requested: { agent, before: "" } };
   if (type.includes("tool")) return { [type]: { agent, tool: "" } };
@@ -192,6 +198,44 @@ function CheckEditor({
               update={(count) => patch({ count: count ?? 0 })}
             />
           </>
+        ) : check.work ? (
+          <>
+            <Field
+              label="Agent that does the work"
+              labels={labels}
+              options={agents}
+              value={check.work.owner}
+              onChange={(owner) => patch({ owner })}
+            />
+            <Field
+              label="Status"
+              options={["open", "working", "waiting", "done", "failed", "cancelled"]}
+              value={check.work.status}
+              onChange={(status) => patch({ status })}
+            />
+            <Field
+              label="Title contains"
+              value={check.work.title}
+              onChange={(title) => patch({ title: title || undefined })}
+            />
+          </>
+        ) : check.budget_reached ? (
+          <>
+            <Field
+              label="Agent"
+              labels={labels}
+              options={agents}
+              value={check.budget_reached.agent}
+              onChange={(agent) => patch({ agent })}
+            />
+            <Amount
+              label="At least (%)"
+              min={1}
+              max={100}
+              value={check.budget_reached.percent}
+              update={(percent) => patch({ percent: percent ?? 1 })}
+            />
+          </>
         ) : check.state ? (
           <>
             <Suggest
@@ -264,14 +308,14 @@ function CheckEditor({
             <Field
               label="From"
               labels={labels}
-              options={agents}
+              options={check.response_received ? [...agents, "@owner"] : agents}
               value={pair.from}
               onChange={(from) => patch({ from })}
             />
             <Field
               label="To"
               placeholder="Any recipient"
-              options={[...agents, "@operator"]}
+              options={[...agents, "@operator", ...(check.agent_requested || check.response_received ? ["@owner"] : [])]}
               labels={labels}
               value={pair.to}
               onChange={(to) => patch({ to: to || undefined })}
@@ -735,6 +779,33 @@ export function ScenarioEditor({
                     value={step.duration}
                     onChange={(duration) => set({ duration })}
                   />
+                ) : step.action === "wait" || step.action === "cancel" ? (
+                  <>
+                    <Field label="Reason" value={step.message} onChange={(message) => set({ message })} />
+                    {step.action === "wait" && (
+                      <Field
+                        label="Until (optional)"
+                        placeholder="2026-03-01T12:00:00Z"
+                        value={step.until}
+                        onChange={(until) => set({ until: until || undefined })}
+                      />
+                    )}
+                  </>
+                ) : step.action === "accept" ? (
+                  <>
+                    <Field
+                      label="Step name (optional)"
+                      value={step.id}
+                      onChange={(id) => set({ id: id || undefined })}
+                    />
+                    <Field label="Work title" value={step.title} onChange={(title) => set({ title })} />
+                    <Field
+                      label="Due (optional)"
+                      placeholder="2026-03-01T12:00:00Z"
+                      value={step.due}
+                      onChange={(due) => set({ due: due || undefined })}
+                    />
+                  </>
                 ) : step.action === "tool" || step.action === "approval" ? (
                   <Suggest
                     label="Step tool"
@@ -761,12 +832,27 @@ export function ScenarioEditor({
                       step.action !== "reply" && (
                         <Field
                           label="Recipient"
-                          options={agents}
+                          options={step.action === "request" ? [...agents, "@owner"] : agents}
                           labels={labels}
                           value={step.to}
                           onChange={(to) => set({ to })}
                         />
                       )
+                    )}
+                    {step.action === "delegate" && (
+                      <>
+                        <Field
+                          label="Work title (optional)"
+                          value={step.title}
+                          onChange={(title) => set({ title: title || undefined })}
+                        />
+                        <Field
+                          label="Due (optional)"
+                          placeholder="2026-03-01T12:00:00Z"
+                          value={step.due}
+                          onChange={(due) => set({ due: due || undefined })}
+                        />
+                      </>
                     )}
                     <Field
                       label="Step message"
@@ -822,6 +908,21 @@ export function ScenarioEditor({
         />
       </Section>
       <Section title="Environment and limits">
+        {agents.some((k) => doc.agents[k].budget || doc.policies?.budget) && (
+          <div className={grid}>
+            {agents.map((k) => (
+              <Amount
+                key={k}
+                label={tr("{{name}}: tokens used before the test", { name: labels[k] })}
+                value={c.usage?.[k]?.tokens}
+                update={(tokens) => {
+                  const usage = { ...omitKey(c.usage, k), ...(tokens ? { [k]: { ...c.usage?.[k], tokens } } : {}) };
+                  update({ usage: Object.keys(usage).length ? usage : undefined });
+                }}
+              />
+            ))}
+          </div>
+        )}
         <div className={grid}>
           <Field
             label="Snapshot ID"

@@ -1,9 +1,20 @@
+import { useState } from "react";
 import { QualityFields } from "./SystemQuality";
-import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck } from "lucide-react";
+import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck, Zap } from "lucide-react";
 import { AgentInstructionsEditor } from "../../components/AgentInstructionsEditor";
 import { ProactivityControl } from "../../components/ProactivityControl";
 import { modeLabels, modeName, tr } from "./systemText";
-import type { System, Agent, EvaluationAccess, Evolution, Verification, Binding } from "./systemTypes";
+import type {
+  System,
+  Agent,
+  EvaluationAccess,
+  Evolution,
+  Verification,
+  Binding,
+  Budget,
+  PermissionSet,
+  Trigger,
+} from "./systemTypes";
 import { Field, Amount, Choices, AddKey, Section, button, card, grid, muted, omitKey } from "./SystemFields";
 type Props = { doc: System; edit: (d: System) => void };
 const keys = (obj?: object) => Object.keys(obj ?? {});
@@ -25,6 +36,7 @@ const categories = [
   "templates",
   "bindings",
   "interfaces",
+  "triggers",
 ];
 
 export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
@@ -177,6 +189,122 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
   );
 }
 
+/** One comma-separated list. Half-typed text stays as it is until it is left. */
+function Names({
+  label,
+  values = [],
+  placeholder,
+  update,
+}: {
+  label: string;
+  values?: string[];
+  placeholder?: string;
+  update: (values: string[]) => void;
+}) {
+  const saved = values.join(", ");
+  const [text, write] = useState(saved);
+  const [seen, sync] = useState(saved);
+  if (seen !== saved) {
+    sync(saved);
+    if (split(text).join(", ") !== saved) write(saved);
+  }
+  return (
+    <Field
+      label={label}
+      placeholder={placeholder}
+      value={text}
+      onChange={(next) => {
+        write(next);
+        update(split(next));
+      }}
+    />
+  );
+}
+const split = (text: string) => [...new Set(text.split(",").map((x) => x.trim()).filter(Boolean))];
+
+/** A limit per day or month. An empty limit removes the budget. */
+function BudgetFields({ value, update }: { value?: Budget; update: (b: Budget | undefined) => void }) {
+  const change = (patch: Partial<Budget>) => {
+    const next = { ...value, period: value?.period ?? "day", ...patch } as Budget;
+    update(next.cost_usd || next.tokens ? next : undefined);
+  };
+  return (
+    <div className={grid}>
+      <Amount
+        label="Budget in dollars"
+        step={0.01}
+        placeholder="No limit"
+        value={value?.cost_usd}
+        update={(n) => change({ cost_usd: n || undefined })}
+      />
+      <Amount
+        label="Budget in tokens"
+        placeholder="No limit"
+        value={value?.tokens}
+        update={(n) => change({ tokens: n || undefined })}
+      />
+      <Field
+        label="Budget period"
+        options={["day", "month"]}
+        labels={{ day: tr("Per day"), month: tr("Per month") }}
+        value={value?.period ?? "day"}
+        onChange={(period) => value && change({ period: period as Budget["period"] })}
+      />
+    </div>
+  );
+}
+
+/** What an agent may do with one capability. Rules with other permissions stay. */
+function Access({
+  name,
+  value,
+  update,
+}: {
+  name: string;
+  value?: PermissionSet;
+  update: (p: PermissionSet) => void;
+}) {
+  const current: PermissionSet = value ?? { default: "allow" };
+  const rules = current.rules ?? [];
+  const isTool = (effect: string) => (r: (typeof rules)[number]) => r.permission === "tool" && r.effect === effect;
+  const tools = (effect: string) => rules.filter(isTool(effect)).map((r) => r.resource);
+  const setTools = (effect: "ask" | "deny", names: string[]) => {
+    const next = [
+      ...rules.filter((r) => !isTool(effect)(r)),
+      ...names.map((resource) => ({ effect, permission: "tool", resource })),
+    ];
+    update({ ...current, rules: next.length ? next : undefined });
+  };
+  const others = rules.filter((r) => !isTool("ask")(r) && !isTool("deny")(r)).length;
+  return (
+    <div className="space-y-3 border-t border-border pt-3">
+      <strong className="text-sm">{name}</strong>
+      <div className={grid}>
+        <Field
+          label={tr("{{name}} access", { name })}
+          options={["allow", "ask", "deny"]}
+          labels={{ allow: tr("Allowed"), ask: tr("Ask the owner before changes"), deny: tr("Blocked") }}
+          value={current.default}
+          onChange={(effect) => update({ ...current, default: effect as PermissionSet["default"] })}
+        />
+        <Names
+          label={tr("{{name}}: ask before these tools", { name })}
+          placeholder="delete_*, send_email"
+          values={tools("ask")}
+          update={(names) => setTools("ask", names)}
+        />
+        <Names
+          label={tr("{{name}}: never use these tools", { name })}
+          placeholder="delete_*, send_email"
+          values={tools("deny")}
+          update={(names) => setTools("deny", names)}
+        />
+      </div>
+      {others > 0 && <p className={muted}>{tr("{{n}} more rules are under View definition.", { n: others })}</p>}
+    </div>
+  );
+}
+
 /** Edits one role in the project draft, so it can be tested before it goes live. */
 function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
   const templates = keys(doc.templates);
@@ -284,6 +412,25 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
             })
           }
         />
+        {!!agent.capabilities?.length && (
+          <div className="space-y-3">
+            <p className={muted}>
+              {tr("Separate tool names with commas. Use * for any text. A held call waits for your approval, and each approval counts once.")}
+            </p>
+            {agent.capabilities.map((k) => (
+              <Access
+                key={k}
+                name={k}
+                value={agent.permissions?.[k]}
+                update={(p) => update({ permissions: { ...agent.permissions, [k]: p } })}
+              />
+            ))}
+          </div>
+        )}
+        <BudgetFields value={agent.budget} update={(budget) => update({ budget })} />
+        <p className={muted}>
+          {tr("The agent is warned at 80%. At 100% it finishes its turn, pauses and asks you. Subscriptions report no cost, so limit their tokens.")}
+        </p>
       </div>
     </details>
   );
@@ -333,6 +480,8 @@ export function TeamConfiguration({ doc, edit }: Props) {
             update={(max_creation_depth) => patchPolicies({ max_creation_depth })}
           />
         </div>
+        <p className={muted}>{tr("Budget of the whole project, for all agents together.")}</p>
+        <BudgetFields value={doc.policies?.budget} update={(budget) => patchPolicies({ budget })} />
       </Section>
       {agents.length > 0 && (
         <Section
@@ -369,6 +518,80 @@ export function TeamConfiguration({ doc, edit }: Props) {
           existing={templates}
           add={(k) => edit({ ...doc, templates: { ...doc.templates, [k]: { instructions: "" } } })}
         />
+      </Section>
+      <Section title="Triggers" icon={Zap} description={count(keys(doc.triggers).length, "trigger")}>
+        <p className={muted}>
+          {tr("A trigger sends an app event to an agent. It does not change how often the agent works by itself. Create webhooks of a connection on the page of the agent.")}
+        </p>
+        {Object.entries(doc.triggers ?? {}).map(([k, t]) => {
+          const set = (patch: Partial<Trigger>) =>
+            edit({ ...doc, triggers: { ...doc.triggers, [k]: { ...t, ...patch } } });
+          const isApp = (doc.bindings?.capabilities?.[t.capability]?.type ?? "app") === "app";
+          return (
+            <div key={k} className="space-y-3 border-t border-border pt-3">
+              <strong className="text-sm">{t.description || k}</strong>
+              <div className={settingsGrid}>
+                <Field
+                  label={tr("{{name}} agent", { name: k })}
+                  options={agents}
+                  labels={names}
+                  value={t.agent}
+                  onChange={(agent) => set({ agent })}
+                />
+                <Field
+                  label={tr("{{name}} source", { name: k })}
+                  options={keys(doc.capabilities)}
+                  value={t.capability}
+                  onChange={(capability) => set({ capability })}
+                />
+                <Names
+                  label={tr("{{name}} events", { name: k })}
+                  placeholder="customer.created, customer.*"
+                  values={t.events}
+                  update={(events) => set({ events })}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-accent"
+                    checked={!t.paused}
+                    onChange={(e) => set({ paused: !e.target.checked || undefined })}
+                  />
+                  {tr("Active")}
+                </label>
+                {isApp && (
+                  <button
+                    className={button}
+                    onClick={() => edit({ ...doc, triggers: omitKey(doc.triggers, k) })}
+                  >
+                    {tr("Remove {{name}}", { name: k })}
+                  </button>
+                )}
+                {t.match && <span className={muted}>{tr("Only when: {{match}}", { match: JSON.stringify(t.match) })}</span>}
+              </div>
+            </div>
+          );
+        })}
+        {!keys(doc.capabilities).length && (
+          <p className={muted}>{tr("Add an app under App and model bindings first.")}</p>
+        )}
+        {agents.length > 0 && keys(doc.capabilities).length > 0 && (
+          <AddKey
+            label="Trigger"
+            existing={keys(doc.triggers)}
+            add={(k) =>
+              edit({
+                ...doc,
+                triggers: {
+                  ...doc.triggers,
+                  [k]: { agent: soleAgent || agents[0], capability: keys(doc.capabilities)[0], events: [] },
+                },
+              })
+            }
+          />
+        )}
       </Section>
       <Section title="Groups" icon={Users} description={count(keys(doc.groups).length, "group")}>
         {Object.entries(doc.groups ?? {}).map(([k, g]) => (

@@ -31,6 +31,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard").then((m) => ({ default:
 const Personal = lazy(() => import("./pages/Personal").then((m) => ({ default: m.Personal })));
 const WorkspaceSetup = lazy(() => import("./pages/WorkspaceSetup").then((m) => ({ default: m.WorkspaceSetup })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
+const WorkPage = lazy(() => import("./pages/ProjectPages").then(m => ({ default: m.WorkPage })));
 const TestingPage = lazy(() => import("./pages/ProjectPages").then(m => ({ default: m.TestingPage })));
 function LegacyChangesRedirect() {
   const [params] = useSearchParams();
@@ -151,6 +152,7 @@ export default function App() {
             <Route path="/pages/:pageId" element={<WorkspacePage />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/system" element={<LegacySystemRedirect />} />
+            <Route path="/work" element={<ProjectRequired title="Work" description="Choose a project to see its open work and questions."><WorkPage /></ProjectRequired>} />
             <Route path="/testing" element={<ProjectRequired title="Testing" description="Choose a project to create scenarios and evaluate agents."><TestingPage /></ProjectRequired>} />
             <Route path="/changes" element={<LegacyChangesRedirect />} />
             <Route path="/activity" element={<Navigate to="/" replace />} />

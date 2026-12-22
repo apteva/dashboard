@@ -77,7 +77,7 @@ export function ScenarioBuilder({
       (x) =>
         !!x.agent !== !!x.interface &&
         typeof x.payload !== "string" &&
-        (!x.kind || ["message", "failure", "agent_message"].includes(x.kind)
+        (!x.kind || ["message", "failure", "agent_message", "answer"].includes(x.kind)
           ? !!x.message?.trim()
           : !!x.topic?.trim()),
     );

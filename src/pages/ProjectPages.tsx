@@ -1,6 +1,7 @@
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useProjects } from "../hooks/useProjects";
 import { ProjectSystem } from "./settings/ProjectSystem";
+import { SystemWork } from "./settings/SystemWork";
 
 function Workspace({
   page,
@@ -31,6 +32,11 @@ function Workspace({
       }}
     />
   );
+}
+export function WorkPage() {
+  usePageTitle("Work");
+  const { currentProject } = useProjects();
+  return currentProject ? <SystemWork key={currentProject.id} projectId={currentProject.id} /> : null;
 }
 export function TestingPage() {
   usePageTitle("Testing");
