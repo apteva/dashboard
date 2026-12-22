@@ -360,7 +360,7 @@ export function SystemVersions({
                           : ""}
                       </p>
                     </div>
-                    <span className="text-accent capitalize">
+                    <span className="text-accent">
                       {statusName(x.status)}
                       {x.base !== current.revision && !x.deployed && x.status !== "rejected"
                         ? (" · " + tr("outdated"))

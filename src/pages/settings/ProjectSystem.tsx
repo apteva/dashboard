@@ -431,7 +431,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
     </div>
   );
   return (
-    <div ref={page} className={tabs.length ? "h-full overflow-y-auto text-text bg-bg" : "text-text"}>
+    <div ref={page} className={tabs.length ? "relative h-full overflow-y-auto text-text bg-bg" : "text-text"}>
       <div
         className={
           tabs.length
@@ -469,7 +469,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                   aria-current={top === k ? "page" : undefined}
                   onClick={() => open(k)}
                 >
-                  {k}
+                  {tr(k)}
                   {k === "Changes" && !!summary.health?.pending_proposals && (
                     <span className="ml-2 text-xs text-accent">{summary.health.pending_proposals}</span>
                   )}

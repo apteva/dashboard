@@ -196,6 +196,9 @@ export function SystemPackage({
             </div>
           )}
           <DataChanges items={plan.data} />
+          {!plan.changes?.length && !plan.data?.some((x) => x.action !== "unchanged") && !missing.length && (
+            <p>{tr("The team, tests and app setup are already up to date. Only the dashboard layout can still change.")}</p>
+          )}
           {plan.problems?.map((text) => (
             <p key={text} role="alert" className="text-red">
               {text}

@@ -32,7 +32,7 @@ const statusNames: Record<string, string> = {
   not_judged: "Not judged",
   error: "Error",
   draft: "Draft",
-  testing: "Testing",
+  testing: "Being tested",
   verified: "Verified",
   deployed: "Deployed",
   rejected: "Rejected",

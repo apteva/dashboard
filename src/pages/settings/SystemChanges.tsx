@@ -1,6 +1,8 @@
 import { tr } from "./systemText";
 import type { SystemPreview } from "../../api";
 
+const actions: Record<string, string> = { create: "Add", update: "Update" };
+
 function Value({ value }: { value: unknown }) {
   if (value == null) return <>—</>;
   if (typeof value === "boolean") return <>{value ? tr("Yes") : tr("No")}</>;
@@ -39,7 +41,7 @@ export function SystemChanges({ changes }: { changes: SystemPreview["changes"] }
         return (
           <details key={i} className="rounded border border-border">
             <summary className="cursor-pointer p-2 break-words">
-              <span className="capitalize text-accent">{item.action}</span> <strong>{item.target}</strong>{" "}
+              <span className="text-accent">{tr(actions[item.action] ?? item.action)}</span> <strong>{item.target}</strong>{" "}
               <span className="text-text-muted">{item.fields?.join(", ").replaceAll("_", " ")}</span>
             </summary>
             <div

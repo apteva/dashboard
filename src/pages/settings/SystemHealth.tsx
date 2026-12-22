@@ -279,10 +279,12 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                       <h3 className="font-bold break-words">{p.name}</h3>
                       <p className={muted + " mt-1"}>
                         {count === 1 ? tr("1 scenario") : tr("{{n}} scenarios", { n: count })} ·{" "}
-                        {tr("{{n}} runs per scenario", { n: p.repetitions || 1 })} ·{" "}
-                        <span className="capitalize">
+                        {(p.repetitions || 1) === 1
+                            ? tr("1 run per scenario")
+                            : tr("{{n}} runs per scenario", { n: p.repetitions! })} ·{" "}
+                        <span>
                           {modeName(p.mode)} · {p.memory === "copy" && tr("With memory") + " · "}
-                          {tr(p.schedule || "manual")}
+                          {tr({ hourly: "Hourly", daily: "Daily", weekly: "Weekly" }[p.schedule as string] ?? "Manual")}
                         </span>{" "}
                         · {tr("Checks at least {{n}}%", { n: p.thresholds?.minimum_score ?? 100 })}
                         {judged(doc, p) && " · " + tr("AI quality at least {{n}}%", { n: p.quality?.minimum_score ?? doc.quality?.minimum_score ?? 80 })}
@@ -290,7 +292,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                     </div>
                     <span
                       className={
-                        "capitalize text-xs rounded-md px-2 py-1 bg-bg-input " +
+                        "text-xs rounded-md px-2 py-1 bg-bg-input " +
                         (last?.status === "passed"
                           ? "text-green"
                           : last?.status === "failed"

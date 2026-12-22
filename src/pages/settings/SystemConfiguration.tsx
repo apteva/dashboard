@@ -184,9 +184,9 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
   const update = (change: Partial<Agent>) =>
     edit({ ...doc, agents: { ...doc.agents, [key]: { ...agent, ...change } } });
   return (
-    <details className={card}>
+    <details className="min-w-0 rounded-lg border border-border bg-bg-card p-4">
       <summary className="cursor-pointer font-bold">{agent.name || key}</summary>
-      <div className="space-y-4">
+      <div className="mt-4 space-y-4">
         <div className={grid}>
           <Field
             label="Display name"
@@ -254,7 +254,8 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
               })
             }
           />
-          <div>
+        </div>
+        <div className="space-y-2">
             <ProactivityControl
               value={agent.proactivity ?? doc.templates?.[agent.template ?? ""]?.proactivity ?? 25}
               onChange={(proactivity) => update({ proactivity })}
@@ -267,7 +268,6 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
             >
               {tr("Reset to inherited proactivity")}
             </button>
-          </div>
         </div>
         <Choices
           label="Attached capabilities"
@@ -596,6 +596,7 @@ export function Policies({ doc, edit }: Props) {
           <Field
             label="Evolution mode"
             options={["manual", "approval", "automatic"]}
+            labels={{ manual: tr("Manual"), approval: tr("Approval required"), automatic: tr("Automatic") }}
             value={e.mode}
             onChange={(s) => change({ mode: s as Evolution["mode"] })}
           />
