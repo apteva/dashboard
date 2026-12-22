@@ -21,8 +21,8 @@ export interface Evaluation {
   repetitions?: number;
   mode?: "scripted" | "simulated" | "sandbox";
   thresholds?: Thresholds;
-  app_triggers?: string[];
-  architects?: string[];
+  memory?: "none" | "copy";
+  pass_rate?: number;
 }
 export interface EvaluationAccess {
   app_triggers?: string[];
@@ -32,7 +32,8 @@ export interface Verification {
   evaluations?: string[];
   scenarios?: string;
   repetitions?: number;
-  minimum_score?: number;
+  pass_rate?: number;
+  memory?: "none" | "copy";
   allow_regressions?: boolean;
   mode?: "scripted" | "simulated" | "sandbox";
 }
@@ -75,7 +76,15 @@ export interface Scope {
   group?: string;
   substitutes?: Record<string, Substitute>;
 }
+export interface ToolResponse {
+  match?: Record<string, unknown>;
+  returns?: unknown;
+  fail?: string;
+  set?: Record<string, unknown>;
+  times?: number;
+}
 export interface ToolMock {
+  responses?: ToolResponse[];
   set?: Record<string, unknown>;
   match?: Record<string, unknown>;
   capability?: string;
@@ -129,8 +138,12 @@ export interface Pair {
   from: string;
   to?: string;
   contains?: string;
+  equals?: string;
+  starts_with?: string;
+  not_contains?: string;
 }
 export interface ToolCheck {
+  with?: Record<string, unknown>;
   suffix?: boolean;
   tool: string;
   agent?: string;
@@ -221,6 +234,7 @@ export interface Agent {
   model?: string;
   reasoning?: Reasoning;
   mode?: "cautious" | "learn" | "autonomous";
+  memory?: "off" | "notes" | "notes+flush" | "retrieval" | "learning";
   proactivity?: number;
   capabilities?: string[];
   communication?: Communication;
@@ -233,16 +247,9 @@ export interface Interface {
   type: "conversation" | "event" | "api";
   agent: string;
 }
-export interface Capability {
-  operations?: string[];
-}
-export interface Approval {
-  operations: string[];
-  required: boolean;
-}
+export type Capability = Record<string, never>;
 export interface Policies {
   communication?: "deny" | "allow";
-  approvals?: Approval[];
   max_agents?: number;
   max_creation_depth?: number;
 }
@@ -264,7 +271,6 @@ export interface System {
   quality?: QualityPolicy;
   evaluations?: Record<string, Evaluation>;
   evaluation_access?: EvaluationAccess;
-  evaluation?: Evaluation;
   evolution?: Evolution;
   scenarios?: Record<string, Scenario>;
   apiVersion: "agentsystem/v1alpha1";

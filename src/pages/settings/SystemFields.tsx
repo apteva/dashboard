@@ -1,5 +1,7 @@
 import { Bot, ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
+import { tr } from "./systemText";
+
 export const field =
   "block mt-1 text-sm text-text rounded-lg w-full min-w-0 px-3 py-2 border border-border bg-bg-input focus:border-accent focus:outline-none";
 export const button =
@@ -12,7 +14,7 @@ export function LLMNotice() {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-text-muted">
       <Bot size={14} aria-hidden="true" />
-      Uses an LLM
+      {tr("Uses an LLM")}
     </span>
   );
 }
@@ -34,6 +36,8 @@ export function Field({
   placeholder?: string;
   multi?: boolean;
 }) {
+    label = tr(label);
+  placeholder = placeholder && tr(placeholder);
   const props = { className: field, "aria-label": label, value: value ?? "" };
   return (
     <label className={muted + " block min-w-0"}>
@@ -46,11 +50,11 @@ export function Field({
             style={{ backgroundImage: "none" }}
             onChange={(e) => onChange(e.target.value)}
           >
-            {(!value || placeholder) && <option value="">{placeholder || "Select…"}</option>}
+            {(!value || placeholder) && <option value="">{placeholder || tr("Select…")}</option>}
             {value && !options.includes(value) && <option>{value}</option>}
             {options.map((x) => (
               <option key={x} value={x}>
-                {labels?.[x] ?? x.replaceAll("_", " ")}
+                {labels?.[x] ?? tr(x.replaceAll("_", " "))}
               </option>
             ))}
           </select>
@@ -85,6 +89,8 @@ export function Amount({
   step?: number;
   placeholder?: string;
 }) {
+  label = tr(label);
+  placeholder = placeholder && tr(placeholder);
   return (
     <label className={muted + " block min-w-0"}>
       {label}
@@ -115,11 +121,12 @@ export function Choices({
   values?: string[];
   update: (items: string[]) => void;
 }) {
+  label = tr(label);
   return (
     <fieldset className="min-w-0">
       <legend className={muted + " mb-2"}>{label}</legend>
       <div className="flex flex-wrap gap-2">
-        {options.length === 0 && <span className={muted}>None available</span>}
+        {options.length === 0 && <span className={muted}>{tr("None available")}</span>}
         {options.map((key) => (
           <label
             key={key}
@@ -135,7 +142,7 @@ export function Choices({
               checked={values.includes(key)}
               onChange={(e) => update(e.target.checked ? [...values, key] : values.filter((v) => v !== key))}
             />
-            {labels?.[key] ?? key.replaceAll("_", " ")}
+            {labels?.[key] ?? tr(key.replaceAll("_", " "))}
           </label>
         ))}
       </div>
@@ -171,6 +178,8 @@ export function AddKey({
   suggestions?: string[];
   load?: () => void;
 }) {
+    const title = tr(label);
+  const keyLabel = tr("{{name}} key", { name: title });
   const list = useId();
   const [name, set] = useState("");
   const key = !name.trim() || exact ? name.trim() : availableKey(name, existing, label.toLowerCase());
@@ -181,9 +190,9 @@ export function AddKey({
         <div className="min-w-0 flex-1">
           {suggestions ? (
             <label className={muted + " block"}>
-              {label} key
+              {keyLabel}
               <input
-                aria-label={label + " key"}
+                aria-label={keyLabel}
                 className={field}
                 list={list}
                 onFocus={load}
@@ -199,7 +208,7 @@ export function AddKey({
               </datalist>
             </label>
           ) : (
-            <Field label={label + (exact ? " key" : " name")} value={name} onChange={set} />
+            <Field label={exact ? keyLabel : tr("{{name}} name", { name: title })} value={name} onChange={set} />
           )}
         </div>
         <button
@@ -210,12 +219,12 @@ export function AddKey({
             set("");
           }}
         >
-          Add {label.toLowerCase()}
+          {tr("Add {{name}}", { name: title.toLowerCase() })}
         </button>
       </div>
       {invalid && (
         <p role="alert" className="text-xs text-red">
-          Choose a unique lowercase key starting with a letter.
+          {tr("Choose a unique lowercase key starting with a letter.")}
         </p>
       )}
     </div>
@@ -248,10 +257,10 @@ export function Section({
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-text">{title}</span>
+          <span className="block text-sm font-semibold text-text">{tr(title)}</span>
           {description && (
             <span className="mt-0.5 block break-words text-xs leading-relaxed text-text-muted">
-              {description}
+              {tr(description)}
             </span>
           )}
         </span>

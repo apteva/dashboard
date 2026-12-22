@@ -1,3 +1,4 @@
+import { tr } from "../pages/settings/systemText";
 import { lazy, Suspense, useState } from "react";
 import { projectSystems as api, type CaptureRequest, type CapturedScenario } from "../api";
 
@@ -36,10 +37,10 @@ export function ScenarioCapture({
       if (item.scenario.input && Array.isArray(item.scenario.expect)) {
         try {
           const current = await api.get(project);
-          if (current.revision === item.base) setTeam(current.definition as unknown as System);
-          else warn("The project changed. Rebuild the draft before saving.");
+          if (current.tests_version === item.base) setTeam(current.definition as unknown as System);
+          else warn(tr("The project changed. Rebuild the draft before saving."));
         } catch {
-          warn("Could not load the team. Review the definition below.");
+          warn(tr("Could not load the team. Review the definition below."));
         }
       }
       edit(JSON.stringify(item.scenario, null, 2));
@@ -55,7 +56,7 @@ export function ScenarioCapture({
     warn("");
     try {
       const result = await api.saveCapture(project, name.trim(), document, draft.base);
-      done(result.revision);
+      done(result.tests_version ?? result.revision);
       await onSaved?.();
     } catch (e) {
       warn(String(e));
@@ -71,21 +72,20 @@ export function ScenarioCapture({
   if (saved)
     return (
       <p role="status">
-        Saved {name} in revision {saved}. Run it in Testing → Runs.
+        {tr("Saved {{name}}. Run it in Testing → Runs.", { name })}
       </p>
     );
   if (!open)
     return (
       <button className={button} onClick={() => void prepare()}>
-        Create scenario from execution
+        {tr("Create scenario from execution")}
       </button>
     );
   return (
     <div className="space-y-3 rounded-lg border border-border bg-bg p-3 text-xs">
-      <strong>Review scenario</strong>
+      <strong>{tr("Review scenario")}</strong>
       <p className="text-text-muted">
-        Keep private data out of the system definition. Saving creates a version. No test runs until requested
-        or scheduled.
+        {tr("Keep private data out of the system definition. Saving never changes the live team. No test runs until requested or scheduled.")}
       </p>
       {error && (
         <p role="alert" className="text-red">
@@ -98,7 +98,7 @@ export function ScenarioCapture({
         </p>
       ))}
       <details open={!!draft && !c?.input?.kind && !c?.input?.message}>
-        <summary className="cursor-pointer">Request, expected reply and starting state</summary>
+        <summary className="cursor-pointer">{tr("Request, expected reply and starting state")}</summary>
         <div className="space-y-2 py-2">
           {(
             [
@@ -119,7 +119,7 @@ export function ScenarioCapture({
             </label>
           ))}
           <button className={button} disabled={busy} onClick={() => void prepare()}>
-            Rebuild and replace draft
+            {tr("Rebuild and replace draft")}
           </button>
         </div>
       </details>
@@ -127,17 +127,17 @@ export function ScenarioCapture({
         <>
           <input
             className={field}
-            aria-label="Captured scenario name"
-            placeholder="Scenario key, e.g. verify-files"
+            aria-label={tr("Captured scenario name")}
+            placeholder={tr("Scenario key, e.g. verify-files")}
             value={name}
             onChange={(e) => rename(e.target.value)}
           />
           {team && c && (
-            <Suspense fallback={<p>Loading scenario…</p>}>
+            <Suspense fallback={<p>{tr("Loading scenario…")}</p>}>
               <div className="space-y-3">
-                <strong>Review the captured scenario</strong>
+                <strong>{tr("Review the captured scenario")}</strong>
                 <p>
-                  Remove private data and verify the suggested checks before saving. This draft has not run.
+                  {tr("Remove private data and verify the suggested checks before saving. This draft has not run.")}
                 </p>
                 <ScenarioEditor
                   c={c}
@@ -149,10 +149,10 @@ export function ScenarioCapture({
             </Suspense>
           )}
           <details open={!team || !c}>
-            <summary className="cursor-pointer">Advanced definition</summary>
+            <summary className="cursor-pointer">{tr("Advanced definition")}</summary>
             <textarea
               className={field + " h-52 font-mono text-xs"}
-              aria-label="Captured scenario document"
+              aria-label={tr("Captured scenario document")}
               spellCheck={false}
               value={document}
               onChange={(e) => edit(e.target.value)}
@@ -163,12 +163,12 @@ export function ScenarioCapture({
             disabled={busy || !name.trim() || !document.trim()}
             onClick={() => void save()}
           >
-            Save as new scenario
+            {tr("Save as new scenario")}
           </button>
         </>
       )}
       {busy ? (
-        <span role="status">Working…</span>
+        <span role="status">{tr("Working…")}</span>
       ) : (
         <button
           className={button}
@@ -181,7 +181,7 @@ export function ScenarioCapture({
             setTeam(undefined);
           }}
         >
-          Discard draft
+          {tr("Discard draft")}
         </button>
       )}
     </div>

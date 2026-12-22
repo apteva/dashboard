@@ -1,3 +1,4 @@
+import { tr } from "./systemText";
 import { useState } from "react";
 import type { System } from "./systemTypes";
 import { Field, Section, grid, button, muted } from "./SystemFields";
@@ -34,8 +35,8 @@ export function SpecialistProposal({
     return agents.length ? (
       <Section title="Propose a specialist">
         <p className={muted}>
-          {blocked ? "Project policy blocks specialist creation or delegation. Review Settings → Agent system."
-            : "No parent can propose a specialist. Review the agents’ Communication settings."}
+          {blocked ? tr("Project policy blocks specialist creation or delegation. Review Settings → Agent system.")
+            : tr("No parent can propose a specialist. Review the agents’ Communication settings.")}
         </p>
       </Section>
     ) : null;
@@ -53,14 +54,13 @@ export function SpecialistProposal({
   return (
     <Section title="Propose a specialist">
       <p className={muted}>
-        {doc.evolution?.mode === "manual" ? "Only operators can submit drafts in manual mode."
-          : "You can also ask the parent agent or Helper to design and propose this role."} Verification uses the
-        saved scenarios. Deployment adds the delegation route and leaves the new specialist stopped.
+        {doc.evolution?.mode === "manual" ? tr("Only operators can submit drafts in manual mode.")
+          : tr("You can also ask the parent agent or Helper to design and propose this role.")}{" "}{tr("Verification uses the saved scenarios. Deployment adds the delegation route and leaves the new specialist stopped.")}
       </p>
       {!tests ? (
-        <p className={muted}>Save a scenario first to verify the proposal.</p>
+        <p className={muted}>{tr("Save a scenario first to verify the proposal.")}</p>
       ) : limit !== undefined && agents.length >= limit ? (
-        <p className={muted}>The team has reached its limit of {limit} agents.</p>
+        <p className={muted}>{tr("The team has reached its limit of {{n}} agents.", { n: limit })}</p>
       ) : (
         <form
           className="space-y-3"
@@ -102,7 +102,7 @@ export function SpecialistProposal({
                 pick("");
               }}
             />
-            <Field label="Specialist template" value={role} options={options} labels={{ "@custom": "Custom instructions" }} onChange={pick} />
+            <Field label="Specialist template" value={role} options={options} labels={{ "@custom": tr("Custom instructions") }} onChange={pick} />
             <Field label="Specialist name" value={name} onChange={rename} />
           </fieldset>
           {custom ? (
@@ -120,7 +120,7 @@ export function SpecialistProposal({
           )}
           <Field label="Why add this specialist?" value={reason} onChange={write} />
           <button className={button} disabled={busy || !ready}>
-            Submit specialist proposal
+            {tr("Submit specialist proposal")}
           </button>
         </form>
       )}

@@ -36,7 +36,7 @@ const proposal: SystemProposal = {
   can_decide: true,
   policy: {
     mode: "approval",
-    verification: { mode: "scripted", repetitions: 1, scenarios: "all", minimum_score: 100 },
+    verification: { mode: "scripted", repetitions: 1, scenarios: "all" },
   },
   changes: [{ action: "create", target: "agent", fields: ["name"] }],
 };
@@ -46,11 +46,13 @@ function start(initial?: string) {
   api.get = mock(async () => ({
     agent_ids: { lead: 1, files: 2 },
     revision: 3,
+    tests_version: 12,
     yaml: JSON.stringify(definition),
     definition,
   }));
   api.versions = mock(async () => []);
   api.proposals = mock(async () => []);
+  api.saveScenario = mock(async () => ({ revision: 3, tests_version: 13 }));
   api.health = mock(async () => ({
     revision: 3,
     history: [],
@@ -72,6 +74,16 @@ function edit(label: string, value: string) {
 }
 function click(text: string) {
   fireEvent.click(screen.getByText(text));
+}
+/** Saves the only changed test and returns what was sent. */
+async function savedScenario() {
+  click("Save scenario");
+  await waitFor(() => expect(api.saveScenario).toHaveBeenCalledTimes(1));
+  expect(api.preview).not.toHaveBeenCalled();
+  expect(api.apply).not.toHaveBeenCalled();
+  const [, key, document, base] = (api.saveScenario as any).mock.calls[0];
+  expect(base).toBe(12);
+  return { key, scenario: JSON.parse(document) };
 }
 async function addScenario() {
   click("Open testing");
@@ -122,10 +134,10 @@ test("visual changes across tabs share a single definition, preserve bindings an
   edit("Minimum score per run (%)", "95");
   click("Add to project draft");
   click("Open settings");
-  await screen.findByLabelText("Verification repetitions");
-  edit("Verification repetitions", "3");
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
+  await screen.findByLabelText("Verification runs per scenario");
+  edit("Verification runs per scenario", "3");
+  click("Review and apply now");
+  await screen.findByText("Apply now");
   expect(api.preview).toHaveBeenCalledTimes(1);
   const doc = JSON.parse((api.preview as any).mock.calls[0][1].document);
   expect(doc).toMatchObject({
@@ -168,9 +180,7 @@ test("a team plan proposes new cases and does not apply or spend from the draft 
   api.proposal = mock(async () => ({ ...proposal, status: "draft" }));
   api.proposalAction = mock(async () => proposal);
   await screen.findByLabelText("System name");
-  click("Open agent");
-  await screen.findByLabelText("Instructions");
-  edit("Instructions", "Delegate file requests");
+  fireEvent.change(screen.getAllByLabelText("Instructions")[0], { target: { value: "Delegate file requests" } });
   await addScenario();
   expect(screen.queryByText("Save scenario")).toBeNull();
   click("Open versions");
@@ -236,7 +246,7 @@ test("Pending selects the exact native review without Conversations and rejectio
   expect(screen.getAllByText("Verify handoffs")).toHaveLength(1);
   click("Verify handoffs");
   await screen.findByText(/New test · no baseline/);
-  expect(screen.queryByText("Replay baseline")).toBeNull();
+  expect(screen.queryByText("Replay current")).toBeNull();
   expect(api.proposal).toHaveBeenCalledWith("p1", "target");
   click("Reject");
   edit("Rejection note", "Add a negative case");
@@ -260,7 +270,7 @@ test("saving only a scenario pins its base and preserves the draft on conflict",
   await addScenario();
   click("Save scenario");
   await screen.findByText("Project changed");
-  expect(api.saveScenario).toHaveBeenCalledWith("p1", "triage", expect.stringContaining("Find the file"), 3);
+  expect(api.saveScenario).toHaveBeenCalledWith("p1", "triage", expect.stringContaining("Find the file"), 12);
   expect((screen.getByLabelText("Input message") as HTMLTextAreaElement).value).toBe("Find the file");
   expect(api.apply).not.toHaveBeenCalled();
 });
@@ -316,6 +326,7 @@ test("Test agent uses instance identity and only offers authorized handoffs", as
   };
   api.get = mock(async () => ({
     revision: 3,
+    tests_version: 12,
     agent_ids: { lead: 1, files: 2 },
     yaml: JSON.stringify(d),
     definition: d,
@@ -326,15 +337,13 @@ test("Test agent uses instance identity and only offers authorized handoffs", as
   edit("Scenario name", "Handoff");
   edit("Optional example", "files");
   click("Keep draft");
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
-  const doc = JSON.parse((api.preview as any).mock.calls[0][1].document);
-  expect(doc.scenarios.handoff.script).toMatchObject([
+  const { key, scenario } = await savedScenario();
+  expect(key).toBe("handoff");
+  expect(scenario.script).toMatchObject([
     { agent: "lead", action: "delegate", to: "files", id: "handoff" },
     { agent: "files", action: "reply", parent: "handoff" },
     { agent: "lead", action: "reply", parent: "input" },
   ]);
-  expect(doc.agents).toEqual(d.agents);
   expect(api.apply).not.toHaveBeenCalled();
 });
 test("Test agent can scope a new scenario to a specific agent", async () => {
@@ -356,8 +365,8 @@ test("a draft survives navigation and refuses to silently rebase on a newer proj
   api.get = mock(async () => ({ revision: 4, yaml: JSON.stringify(definition), definition }));
   click("Open testing");
   await screen.findByText(/live revision changed/);
-  expect(screen.queryByText("Apply changes")).toBeNull();
-  expect(screen.queryByText("Propose changes")).toBeNull();
+  expect(screen.queryByText("Apply now")).toBeNull();
+  expect(screen.queryByText("Propose change")).toBeNull();
   expect(screen.getByText("Export draft")).toBeTruthy();
 });
 test("specialist proposals use the server creation contract and saved authorization", async () => {
@@ -415,12 +424,12 @@ test("scenario results ignore old revisions and pending candidates and run opens
     },
   };
   api.get = mock(async () => ({ revision: 3, yaml: JSON.stringify(d), definition: d }));
-  const row = { scenario: "handoff", revision: 3, passed: true, started_at: "2026-03-01" };
+  const row = { id: "ok", scenario: "handoff", revision: 3, status: "passed", passed: true, tokens: 0, cost_usd: 0, started_at: "2026-03-01" };
   api.simulations = mock(
     async () =>
       [
-        { ...row, proposal_id: "p", passed: false, started_at: "2026-03-03" },
-        { ...row, revision: 1, passed: false, started_at: "2026-03-02" },
+        { ...row, id: "p1", proposal_id: "p", status: "failed", passed: false, started_at: "2026-03-03" },
+        { ...row, id: "old", revision: 1, status: "failed", passed: false, started_at: "2026-03-02" },
         row,
       ] as unknown as Awaited<ReturnType<typeof api.simulations>>,
   );
@@ -447,7 +456,7 @@ test("agent settings show the team first and summarize collapsed sections withou
   expect(team.open).toBe(true);
   expect(rules.open).toBe(false);
   expect(screen.getByText("2 agents · Only permitted routes")).toBeTruthy();
-  expect(screen.getByText("Approval required · Scripted verification")).toBeTruthy();
+  expect(screen.getByText("Approval required · Routing check")).toBeTruthy();
   expect(screen.queryByLabelText("Entry agent")).toBeNull();
   edit("Default communication", "allow");
   edit("Maximum agents", "4");
@@ -456,7 +465,7 @@ test("agent settings show the team first and summarize collapsed sections withou
   expect(screen.getByText("2 agents · All agents")).toBeTruthy();
   fireEvent.click(rules.querySelector("summary")!);
   edit("Verification mode", "simulated");
-  expect(screen.getByText("Approval required · Simulated verification")).toBeTruthy();
+  expect(screen.getByText("Approval required · Simulated")).toBeTruthy();
   fireEvent.click(team.querySelector("summary")!);
   expect((screen.getByLabelText("Maximum agents") as HTMLInputElement).value).toBe("4");
   expect(api.apply).not.toHaveBeenCalled();
@@ -487,9 +496,7 @@ test("app events, follow-ups and timed checks can be drafted without starting a 
   expect(screen.getByText("Uses an LLM")).toBeTruthy();
   expect((screen.getByText("Save and run") as HTMLButtonElement).disabled).toBe(false);
   click("Keep draft");
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
-  const c = Object.values(JSON.parse((api.preview as any).mock.calls[0][1].document).scenarios)[0] as any;
+  const { scenario: c } = await savedScenario();
   expect(c.input).toMatchObject({ kind: "app_event", topic: "order.created", payload: { quantity: 2 } });
   expect(c.timeline[0]).toMatchObject({ message: "Is this ready?", after: "3m" });
   expect(c.expect[0].observed).toMatchObject({ action: "reply", after_input: 2, within: "30s" });
@@ -531,9 +538,7 @@ test("a one-way event can check delivery without expecting any reply", async () 
   fireEvent.click(screen.getByLabelText(/One-way delivery/));
   expect(screen.queryByLabelText("Message contains")).toBeNull();
   click("Keep draft");
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
-  const c = Object.values(JSON.parse((api.preview as any).mock.calls[0][1].document).scenarios)[0] as any;
+  const { scenario: c } = await savedScenario();
   expect(c.input).toMatchObject({ one_way: true, payload: { title: "Order check" } });
   expect(c.expect[0].observed).toMatchObject({ after_input: 1, action: "receive", agent: "lead" });
 });
@@ -579,7 +584,7 @@ test("save and run uses the returned revision and chosen named suite only", asyn
   for (const name of ["Execution mode", "Success criteria"]) {
     expect(screen.getByRole("heading", { name, level: 3 })).toBeTruthy();
   }
-  expect(screen.getByText(/real models with mock tool responses/i)).toBeTruthy();
+  expect(screen.getByText(/real tool definitions with mock tool responses/i)).toBeTruthy();
   expect(screen.getByText(/real models with isolated copies of apps/i)).toBeTruthy();
   expect((screen.getByLabelText("AI judge") as HTMLSelectElement).value).toBe("inherit");
   expect((screen.getByLabelText("Minimum quality score (%)") as HTMLInputElement).placeholder).toBe("80");
@@ -605,13 +610,14 @@ test("save and run uses the returned revision and chosen named suite only", asyn
   expect(api.apply).toHaveBeenCalledTimes(1);
   await screen.findByText(/Test launch declined/);
 });
-test("editing a legacy evaluation preserves permissions and rejects stale preview", async () => {
+test("editing an evaluation preserves permissions and rejects stale preview", async () => {
   start();
   await screen.findByText("Open evaluations");
   const doc = {
     ...definition,
     scenarios: { check: { description: "Check", input: { agent: "lead" }, script: [{}] } },
-    evaluation: { architects: ["lead"], schedule: "daily" },
+    evaluation_access: { architects: ["lead"] },
+    evaluations: { default: { name: "Old title", schedule: "daily" } },
   };
   api.get = mock(async () => ({ revision: 3, definition: doc, yaml: JSON.stringify(doc) }));
   api.preview = mock(async () => ({ base: 4, plan: "digest", can_apply: true, changes: [] }));
@@ -626,7 +632,6 @@ test("editing a legacy evaluation preserves permissions and rejects stale previe
   const saved = JSON.parse((api.preview as any).mock.calls[0][1].document);
   expect(saved.evaluation_access).toEqual({ architects: ["lead"] });
   expect(saved.evaluations.default.name).toBe("New title");
-  expect(saved.evaluation).toBeUndefined();
   expect(api.apply).not.toHaveBeenCalled();
   expect(api.evaluate).not.toHaveBeenCalled();
   click("Cancel");
@@ -654,7 +659,7 @@ test("existing evaluations keep their checks and scripted evaluations omit quali
   expect((screen.getByLabelText("AI judge") as HTMLSelectElement).value).toBe("off");
   edit("AI judge", "on");
   edit("Judge model", "provider");
-  click("Scripted");
+  click("Routing check");
   expect(screen.queryByLabelText("AI judge")).toBeNull();
   expect(screen.queryByText("Uses an LLM")).toBeNull();
   click("Save");
@@ -673,8 +678,8 @@ test("Manager inherits project policy and can have a narrower child limit", asyn
   expect(screen.queryByLabelText("Maximum children")).toBeNull();
   edit("Specialist policy", "generated");
   expect((screen.getByLabelText("Maximum children") as HTMLInputElement).value).toBe("1");
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
+  click("Review and apply now");
+  await screen.findByText("Apply now");
   const doc = JSON.parse((api.preview as any).mock.calls[0][1].document);
   expect(doc.agents.lead.creation).toEqual({ allow_generated: true, max_children: 1 });
   expect(doc.templates).toBeUndefined();
@@ -720,8 +725,86 @@ test("disabling specialist proposals is distinct from inheriting project policy"
   await screen.findByLabelText("Specialist policy");
   edit("Specialist policy", "off");
   expect(screen.queryByLabelText("Maximum children")).toBeNull();
-  click("Validate and preview");
-  await screen.findByText("Apply changes");
+  click("Review and apply now");
+  await screen.findByText("Apply now");
   const doc = JSON.parse((api.preview as any).mock.calls[0][1].document);
   expect(doc.agents.lead.creation).toEqual({ max_children: 0 });
+});
+
+test("several test changes save directly and never touch the team", async () => {
+  const d = {
+    ...definition,
+    scenarios: {
+      a: { input: { agent: "lead", message: "A" }, expect: [] },
+      b: { input: { agent: "lead", message: "B" }, expect: [] },
+    },
+  };
+  start("/testing");
+  cleanup();
+  api.get = mock(async () => ({ revision: 3, tests_version: 12, yaml: JSON.stringify(d), definition: d }));
+  api.preview = mock(async () => ({
+    base: 3, plan: "digest", can_apply: true,
+    changes: [{ action: "update", target: "project", fields: ["scenarios"] }],
+  }));
+  render(<ProjectTestRouter id="p2" initial="/testing" />);
+  await screen.findByLabelText("Input message");
+  window.confirm = () => true;
+  click("Remove scenario");
+  expect(screen.queryByText("Propose change")).toBeNull();
+  click("Save tests");
+  await screen.findByText("Tests saved.");
+  expect(api.apply).toHaveBeenCalledTimes(1);
+});
+
+test("a tool can answer several ways and checks can test arguments and exact text", async () => {
+  start("/testing");
+  await addScenario();
+  edit("Only for these arguments", '{"id": 1}');
+  click("Add another response");
+  fireEvent.change(screen.getAllByLabelText("Mock response")[1], { target: { value: "Later" } });
+  fireEvent.change(screen.getAllByLabelText("Times")[1], { target: { value: "2" } });
+  edit("Compare text", "not_contains");
+  edit("Message does not contain", "Sorry");
+  click("Add check");
+  fireEvent.change(screen.getAllByLabelText("Check").at(-1)!, { target: { value: "tool_called" } });
+  edit("Tool name", "storage_read");
+  edit("With these arguments", '{"id": 1}');
+  const { scenario } = await savedScenario();
+  expect(scenario.mocks.storage_read).toEqual({
+    responses: [{ match: { id: 1 }, returns: "A safe fixture" }, { returns: "Later", times: 2 }],
+  });
+  expect(scenario.expect[0].response_received).toEqual({ from: "lead", to: "@operator", not_contains: "Sorry" });
+  expect(scenario.expect.at(-1).tool_called).toMatchObject({ tool: "storage_read", with: { id: 1 } });
+});
+
+test("a project package previews first, then reports what could not be imported", async () => {
+  start();
+  await screen.findByLabelText("System name");
+  const plan = {
+    base: 3, plan: "digest", can_apply: true, changes: [],
+    apps: [{ name: "processes", needed: "0.36.0", status: "missing" }],
+    connections: [{ name: "Billing", service: "stripe" }],
+    problems: ["Install processes first"],
+  };
+  api.previewPackage = mock(async (_id: string, _doc: string, install?: boolean) =>
+    install
+      ? { ...plan, problems: undefined, apps: [{ name: "processes", needed: "0.36.0", status: "ready" }],
+          data: [{ app: "processes", action: "create", kind: "procedure", name: "Onboarding" }] }
+      : plan,
+  );
+  api.applyPackage = mock(async () => ({
+    revision: 4, yaml: "", definition, failed: { processes: "database busy" },
+  }));
+  const file = new File(["kind: Project"], "studio.yaml");
+  fireEvent.change(screen.getByLabelText("Package file"), { target: { files: [file] } });
+  await screen.findByText("Install processes first");
+  expect(screen.queryByText("Add to this project")).toBeNull();
+  expect(api.previewPackage).toHaveBeenCalledWith("p1", "kind: Project", false);
+  click("Install missing apps");
+  await screen.findByText(/Onboarding/);
+  expect(api.applyPackage).not.toHaveBeenCalled();
+  click("Add to this project");
+  await screen.findByText(/processes was not imported: database busy/);
+  expect(api.applyPackage).toHaveBeenCalledWith("p1", "kind: Project", expect.objectContaining({ base: 3, plan: "digest" }));
+  expect(screen.getByText("Try the rest again")).toBeTruthy();
 });

@@ -1,3 +1,4 @@
+import { tr } from "./systemText";
 import { useState } from "react";
 import { ScenarioEditor, SaveScenario } from "./SystemScenarios";
 import { agentLabels } from "./ScenarioInputs";
@@ -83,9 +84,9 @@ export function ScenarioBuilder({
   return (
     <fieldset disabled={busy} className="space-y-4 min-w-0">
       <div className="flex items-center justify-between">
-        <strong>New scenario</strong>
+        <strong>{tr("New scenario")}</strong>
         <button className={button} onClick={close}>
-          Cancel
+          {tr("Cancel")}
         </button>
       </div>
       <div className={grid}>
@@ -107,9 +108,9 @@ export function ScenarioBuilder({
               value="custom"
               options={["custom", "reply", ...targets]}
               labels={{
-                ...Object.fromEntries(targets.map((k) => [k, "Delegate to " + agentLabels(doc)[k]])),
-                custom: "Start empty",
-                reply: "Scripted reply",
+                ...Object.fromEntries(targets.map((k) => [k, tr("Delegate to {{name}}", { name: agentLabels(doc)[k] })])),
+                custom: tr("Start empty"),
+                reply: tr("Scripted reply"),
               }}
               onChange={(v) => {
                 if (v === "custom") return;
@@ -129,8 +130,7 @@ export function ScenarioBuilder({
           )}
       </div>
       <p className={muted}>
-        Choose an input and the results you expect. Leave scripted steps empty to test the real agent with
-        mock tools.
+        {tr("Choose an input and the results you expect. Leave scripted steps empty to test the real agent with mock tools.")}
       </p>
       <ScenarioEditor
         c={c}
@@ -146,7 +146,7 @@ export function ScenarioBuilder({
           disabled={!valid}
           onClick={() => submit({ ...doc, scenarios: { ...doc.scenarios, [key]: c } }, key)}
         >
-          Keep draft
+          {tr("Keep draft")}
         </button>
         {save && <SaveScenario c={c} disabled={!valid} save={(run) => save(key, c, !!run)} />}
       </div>

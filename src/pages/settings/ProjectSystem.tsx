@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ScenarioBuilder } from "./ScenarioBuilder";
-import { Download, FileUp, Code2 } from "lucide-react";
+import { ChevronDown, Download, FileUp, Code2 } from "lucide-react";
 import {
   projectSystems,
   type SystemInput,
@@ -12,7 +12,10 @@ import { SystemHealth } from "./SystemHealth";
 import { SystemVersions } from "./SystemVersions";
 import { SystemChanges } from "./SystemChanges";
 import { Simulations } from "./Simulations";
+import { SystemPackage } from "./SystemPackage";
 import { SystemRuntimePanel } from "./SystemRuntimePanel";
+import { tr } from "./systemText";
+import { useTranslation } from "react-i18next";
 import { parse as parseYAML } from "yaml";
 import { useMemo, Component, type ReactNode } from "react";
 import { AgentConfiguration, TeamConfiguration, Policies } from "./SystemConfiguration";
@@ -36,7 +39,7 @@ class VisualForm extends Component<{ children: ReactNode }, { failed: boolean }>
   render() {
     return this.state.failed ? (
       <p role="alert" className="text-sm text-red">
-        Check the imported configuration under View definition or discard the draft.
+        {tr("Check the imported configuration under View definition or discard the draft.")}
       </p>
     ) : (
       this.props.children
@@ -56,6 +59,7 @@ type Props = {
   onApplied: () => void;
 };
 export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Props) {
+  useTranslation(); // Redraws these pages when the language changes.
   const navigate = useNavigate();
   const [query, change] = useSearchParams();
   const tabs: readonly Section[] = home === "Testing" ? sections.Testing : [];
@@ -189,7 +193,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
       markStale(true);
       setLatestLive(await projectSystems.get(projectId));
       setError(
-        "This project changed. Save your draft and reopen the definition to review the latest revision.",
+        tr("This project changed. Save your draft and reopen the definition to review the latest revision."),
       );
       return;
     }
@@ -200,7 +204,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
     setPreview(undefined);
     const v = await projectSystems.apply(projectId, input, preview);
     display(v);
-    setNotice(`Saved revision ${v.revision}.`);
+    setNotice(tr("Saved. The team is now at revision {{n}}.", { n: v.revision }));
     onApplied();
     if (tabs.length) setVersions(await projectSystems.versions(projectId));
   }
@@ -248,12 +252,12 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
       projectId,
       key,
       JSON.stringify(c),
-      current.revision,
+      current.tests_version ?? 0,
     );
     pickScenario(key);
     closeBuilder();
     display(await projectSystems.get(projectId));
-    setNotice("Saved " + key + " in revision " + saved.revision + ".");
+    setNotice(tr("Saved {{name}}.", { name: c.description || key }));
     setVersions(await projectSystems.versions(projectId));
     if (run) {
       const mode = runMode(c);
@@ -266,6 +270,42 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
       open("Runs", { scenario: key, run: started.id });
     }
   }
+  // Tests never change live agents, so they save directly.
+  async function saveTests(document: string) {
+    if (!current) throw Error(tr("Project changed. Refresh before saving."));
+    const input = { document };
+    const plan = await projectSystems.preview(projectId, input);
+    if (plan.base !== current.revision) throw Error(tr("Project changed. Refresh before saving."));
+    if (plan.problems?.length) throw Error(plan.problems.join(" "));
+    if (!plan.can_apply) throw Error(tr("A project owner must save these tests."));
+    if (!plan.changes.length) return current.revision;
+    if (
+      plan.changes.some(
+        (c) =>
+          c.target !== "project" ||
+          c.action !== "update" ||
+          !c.fields?.length ||
+          c.fields.some((k) => !["evaluations", "evaluation_access", "scenarios"].includes(k)),
+      )
+    )
+      throw Error(tr("Unexpected project changes. Review your project settings first."));
+    const saved = await projectSystems.apply(projectId, input, plan);
+    display(saved);
+    onApplied();
+    void projectSystems
+      .versions(projectId)
+      .then(setVersions)
+      .catch(() => setError(tr("Refresh to see the latest versions.")));
+    return saved.revision;
+  }
+  const testsOnly = useMemo(() => {
+    if (!dirty || !doc || !current || evaluation) return false;
+    const team = (value: Record<string, unknown>) => {
+      const { scenarios, evaluations, ...rest } = value;
+      return JSON.stringify(rest);
+    };
+    return team({ ...doc }) === team(current.definition);
+  }, [doc, dirty, current, evaluation]);
   const newScenarios =
     !!doc &&
     Object.keys(doc.scenarios ?? {}).some((k) => !Object.hasOwn(current?.definition.scenarios ?? {}, k));
@@ -281,9 +321,11 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
   const creating =
     active === "Scenarios" && (builder || !!(scopedAgent && agentKey && doc?.agents[agentKey]));
   const hasPeople = !!Object.keys(doc?.agents ?? {}).length;
-  const savedTests = Object.keys(current?.definition.scenarios ?? {});
-  const preferProposal =
-    savedTests.length > 0 && !!preview?.can_apply && !preview.problems?.length && !!preview.changes.length;
+  // Without any test there is nothing to verify a proposal with.
+  const hasTests = Object.keys(doc?.scenarios ?? current?.definition.scenarios ?? {}).length > 0;
+  const ready = !!preview?.can_apply && !preview.problems?.length && preview.changes.length > 0;
+  const menu = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => menu.current?.removeAttribute("open");
   const configure = () => open("Settings");
   useEffect(() => {
     if (page.current && tabs.length) page.current.scrollTop = 0;
@@ -292,6 +334,74 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
     if (preview) reviewPanel.current?.scrollIntoView?.({ block: "center" });
     if (error) alerts.current?.scrollIntoView?.({ block: "center" });
   }, [preview, error]);
+  const canReview = !evaluation && (dirty || (definition && (source || !visual)));
+  const reviewButton = (kind: string) =>
+    ready ? (
+      <button className={kind} disabled={busy} onClick={() => void perform(apply)}>
+        {tr("Apply now")}
+      </button>
+    ) : (
+      <button
+        className={kind}
+        disabled={busy || !draft.trim()}
+        onClick={() => {
+          closeMenu();
+          void perform(review);
+        }}
+      >
+        {tr("Review and apply now")}
+      </button>
+    );
+  const proposeButton = (kind: string) => (
+    <button className={kind} disabled={busy} onClick={() => open("Versions")}>
+      {tr("Propose change")}
+    </button>
+  );
+  const editing = !stale && !reviewID && active !== "Versions" && !!current;
+  const actions = !editing ? null : testsOnly ? (
+    !(singleCase && active === "Scenarios") && (
+      <button
+        className={primary}
+        disabled={busy}
+        onClick={() =>
+          void perform(async () => {
+            await saveTests(draft);
+            setNotice(tr("Tests saved."));
+          })
+        }
+      >
+        {tr("Save tests")}
+      </button>
+    )
+  ) : (
+    <>
+      {dirty && (hasTests || evaluation) ? (
+        <>
+          {canReview && ready && reviewButton(secondary)}
+          {canReview && !ready && (
+            <details ref={menu} className="relative">
+              <summary className={secondary + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}>
+                {tr("More")}
+                <ChevronDown aria-hidden="true" size={14} />
+              </summary>
+              <div className="absolute bottom-full right-0 z-20 mb-2 w-64 space-y-2 rounded-lg border border-border bg-bg-card p-3">
+                {reviewButton(secondary)}
+                <p className="text-xs text-text-muted">{tr("Skips the test and changes the live team.")}</p>
+              </div>
+            </details>
+          )}
+          {proposeButton(primary)}
+        </>
+      ) : (
+        canReview && (
+          <>
+            {dirty && proposeButton(secondary)}
+            {reviewButton(primary)}
+          </>
+        )
+      )}
+    </>
+  );
   const draftBar = (dirty || evaluation) && (
     <div
       className={
@@ -300,10 +410,10 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
       }
     >
       <span className={"mr-auto text-text-muted" + (definition ? " hidden @4xl:inline" : "")}>
-        Project draft · based on revision {current?.revision}
+        {tr("Project draft, based on revision {{n}}", { n: current?.revision ?? 0 })}
       </span>
       <button className="text-accent" onClick={download}>
-        Export draft
+        {tr("Export draft")}
       </button>
       <button
         disabled={busy}
@@ -316,7 +426,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
           reload((n) => n + 1);
         }}
       >
-        Discard draft
+        {tr("Discard draft")}
       </button>
     </div>
   );
@@ -335,14 +445,18 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
           <>
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div>
-                <h1 className="text-xl font-bold">Testing</h1>
+                <h1 className="text-xl font-bold">{tr("Testing")}</h1>
                 <p className="mt-1 text-sm text-text-muted">
-                  Design scenarios, measure reliability and review changes.
+                  {tr("Design scenarios, measure reliability and review changes.")}
                 </p>
               </div>
-              {current && <span className="text-xs text-text-muted">Revision {current.revision}</span>}
+              {current && (
+                <span className="text-xs text-text-muted">
+                  {tr("Team revision {{n}}", { n: current.revision })}
+                </span>
+              )}
             </div>
-            <nav aria-label="Testing" className="flex gap-2 border-b border-border overflow-x-auto">
+            <nav aria-label={tr("Testing")} className="flex gap-2 border-b border-border overflow-x-auto">
               {tabs.map((k) => (
                 <button
                   key={k}
@@ -363,7 +477,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
               ))}
             </nav>
             {top === "Changes" && (
-              <nav aria-label="Changes" className="flex items-center gap-1">
+              <nav aria-label={tr("Changes")} className="flex items-center gap-1">
                 {sections.Changes.map((k) => (
                   <button
                     key={k}
@@ -383,7 +497,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
         )}
         {definition && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-text">Agent system</h2>
+            <h2 className="text-base font-bold text-text">{tr("Agent system")}</h2>
             {visual && (
               <button
                 type="button"
@@ -393,14 +507,14 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                 onClick={() => showCode(!source)}
               >
                 <Code2 aria-hidden="true" size={15} />
-                {source ? "Back to team" : "View definition"}
+                {source ? tr("Back to team") : tr("View definition")}
               </button>
             )}
           </div>
         )}
         {stale && (
           <p role="alert" className="text-sm text-red">
-            The live revision changed. Export or discard your draft before continuing.
+            {tr("The live revision changed. Export or discard your draft before continuing.")}
           </p>
         )}
         {!definition && active !== "Evaluations" && draftBar}
@@ -411,7 +525,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
         )}
         {current && scopedAgent && (!agentKey || !doc?.agents[agentKey]) && (
           <p role="alert" className="text-sm text-red">
-            This agent is unavailable in this project.
+            {tr("This agent is unavailable in this project.")}
           </p>
         )}
         {creating && doc && !stale && (
@@ -436,7 +550,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
               </VisualForm>
             </fieldset>
           ) : (
-            <p role="alert">This agent is unavailable in the current definition.</p>
+            <p role="alert">{tr("This agent is unavailable in the current definition.")}</p>
           ))}
         {active === "Scenarios" &&
           !creating &&
@@ -468,7 +582,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
             </fieldset>
           ) : (
             <p className="text-sm">
-              Check the definition in Settings → Agent system before editing scenarios.
+              {tr("Check the definition in Settings → Agent system before editing scenarios.")}
             </p>
           ))}
         {active === "Scenarios" && !creating && current && hasPeople && (
@@ -479,7 +593,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
               aria-expanded={capturing}
               onClick={() => capture(!capturing)}
             >
-              {capturing ? "Hide executions" : "Create scenario from a past execution"}
+              {capturing ? tr("Hide executions") : tr("Create scenario from a past execution")}
             </button>
             {capturing && (
               <SystemRuntimePanel
@@ -488,7 +602,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                 draft={!!dirty || stale || busy}
                 saved={async () => {
                   capture(false);
-                  setNotice("Scenario saved. Select it to review or run it.");
+                  setNotice(tr("Scenario saved. Select it to review or run it."));
                   summary.refresh();
                   reload((n) => n + 1);
                 }}
@@ -506,33 +620,8 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
               draft={!!dirty || !!evaluation}
               stage={visual?.edit}
               save={async (next) => {
-                if (stale || dirty || evaluation) throw Error("Resolve the project draft before saving.");
-                const input = { document: JSON.stringify(next) };
-                const plan = await projectSystems.preview(projectId, input);
-                if (plan.base !== current.revision) throw Error("Project changed. Refresh before saving.");
-                if (plan.problems?.length) throw Error(plan.problems.join(" "));
-                if (!plan.can_apply) throw Error("A project owner must save evaluations.");
-                if (!plan.changes.length) return current.revision;
-                if (
-                  plan.changes.some(
-                    (c) =>
-                      c.target !== "project" ||
-                      c.action !== "update" ||
-                      !c.fields?.length ||
-                      c.fields.some(
-                        (k) => !["evaluation", "evaluations", "evaluation_access", "scenarios"].includes(k),
-                      ),
-                  )
-                )
-                  throw Error("Unexpected project changes. Review your project settings first.");
-                const saved = await projectSystems.apply(projectId, input, plan);
-                display(saved);
-                onApplied();
-                void projectSystems
-                  .versions(projectId)
-                  .then(setVersions)
-                  .catch(() => setError("Refresh to see the latest versions."));
-                return saved.revision;
+                if (stale || dirty || evaluation) throw Error(tr("Resolve the project draft before saving."));
+                return saveTests(JSON.stringify(next));
               }}
               improve={(id) => {
                 session.draft = { base: current, text: draft, evaluation: id, scenario };
@@ -545,9 +634,9 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
 
         {evaluation && (
           <div className="text-xs text-text-muted flex gap-2 flex-wrap">
-            <span>Fix for evaluation {evaluation}. Edit the team, then propose changes to test the fix.</span>
+            <span>{tr("Fix for evaluation {{id}}. Edit the team, then propose the change to test it.", { id: evaluation })}</span>
             <button className="text-accent" onClick={() => link(undefined)}>
-              Unlink
+              {tr("Unlink")}
             </button>
           </div>
         )}
@@ -575,7 +664,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                 setPreview(undefined);
                 markStale(true);
                 setError(
-                  "The live revision changed. Export your draft and reload before making further changes.",
+                  tr("The live revision changed. Export your draft and reload before making further changes."),
                 );
               }
               setVersions(await projectSystems.versions(projectId));
@@ -621,11 +710,21 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                 </div>
               </div>
             )}
+            {!source && visual && (
+              <SystemPackage
+                projectId={projectId}
+                locked={busy || stale || !!dirty}
+                imported={async () => {
+                  display(await projectSystems.get(projectId));
+                  onApplied();
+                }}
+              />
+            )}
             {(source || !visual) && (
               <div className="flex flex-wrap gap-2 items-center">
                 <input
                   type="file"
-                  aria-label="Import definition"
+                  aria-label={tr("Import definition")}
                   hidden
                   ref={upload}
                   accept=".yaml,.yml,.json"
@@ -634,23 +733,23 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                     e.target.value = "";
                     if (file && canDiscard())
                       void perform(async () => {
-                        if (file.size > 2 * 1024 * 1024) throw Error("Maximum definition size is 2 MiB.");
+                        if (file.size > 2 * 1024 * 1024) throw Error(tr("Maximum definition size is 2 MiB."));
                         edit(await file.text());
                         showCode(true);
                       });
                   }}
                 />
                 <button disabled={busy} className={secondary} onClick={() => upload.current?.click()}>
-                  <FileUp size={14} /> Import
+                  <FileUp size={14} />{" "}{tr("Import")}
                 </button>
                 <button disabled={busy} className={secondary} onClick={download}>
-                  <Download size={14} /> Export
+                  <Download size={14} />{" "}{tr("Export")}
                 </button>
               </div>
             )}
             {(!visual || source) && (
               <textarea
-                aria-label="Project YAML or JSON"
+                aria-label={tr("Project YAML or JSON")}
                 spellCheck={false}
                 readOnly={busy || stale}
                 value={draft}
@@ -660,8 +759,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
             )}
             {(source || !visual) && (
               <p className="text-xs text-text-muted">
-                Use references for credentials. Imports require existing apps and connections. New agents stay
-                stopped. Removing a key never deletes an agent.
+                {tr("Use references for credentials. Imports require existing apps and connections. New agents stay stopped. Removing a key never deletes an agent.")}
               </p>
             )}
           </>
@@ -674,10 +772,10 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
         ))}
         {preview && (
           <div ref={reviewPanel} className="border border-border rounded-lg p-3 space-y-2 text-sm">
-            <strong>{preview.changes.length ? "Proposed changes" : "No changes"}</strong>
+            <strong>{preview.changes.length ? tr("Proposed changes") : tr("No changes")}</strong>
             <SystemChanges changes={preview.changes} />
             {!preview.can_apply && (
-              <p className="text-text-muted">A project owner can apply this definition.</p>
+              <p className="text-text-muted">{tr("A project owner can apply this definition.")}</p>
             )}
             {preview.problems?.map((message, i) => (
               <p role="alert" key={i} className="text-red">
@@ -697,48 +795,17 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
             }
           >
             {definition && draftBar}
-            {dirty && !!preview?.changes.length && (
+            {ready && (
               <span className="order-first w-full text-xs text-text-muted">
-                Applying updates the project immediately. Propose changes to test before deployment.
+                {tr("Applying now changes the live team immediately, without a test.")}
               </span>
-            )}
-            {active !== "Versions" && !reviewID && dirty && !stale && (
-              <button
-                className={preferProposal ? primary : secondary}
-                disabled={busy}
-                onClick={() => open("Versions")}
-              >
-                Propose changes
-              </button>
             )}
             {(busy || notice) && (
               <span role="status" className="text-xs text-text-muted">
-                {busy ? "Working…" : notice}
+                {busy ? tr("Working…") : notice}
               </span>
             )}
-            {!stale &&
-              !reviewID &&
-              !evaluation &&
-              active !== "Versions" &&
-              (dirty || (definition && (source || !visual))) &&
-              current &&
-              (preview?.can_apply && !preview.problems?.length && preview.changes.length > 0 ? (
-                <button
-                  className={preferProposal ? secondary : primary}
-                  disabled={busy}
-                  onClick={() => void perform(apply)}
-                >
-                  Apply changes
-                </button>
-              ) : (
-                <button
-                  className={primary}
-                  disabled={busy || !draft.trim()}
-                  onClick={() => void perform(review)}
-                >
-                  Validate and preview
-                </button>
-              ))}
+            {actions}
           </div>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { tr, trAll } from "./systemText";
 import { useState, useEffect, useId } from "react";
 import { Plus, Zap, Clock3 } from "lucide-react";
 import { apps, subscriptions, type AppRow, type SubscriptionInfo } from "../../api";
@@ -19,8 +20,8 @@ const kinds = {
 export const agentLabels = (doc: System) =>
   Object.fromEntries([
     ...Object.entries(doc.agents).map(([id, a]) => [id, a.name || id]),
-    ["@operator", "User"],
-    ...Object.keys(doc.interfaces ?? {}).map((k) => ["interface:" + k, "Interface · " + k]),
+    ["@operator", tr("User")],
+    ...Object.keys(doc.interfaces ?? {}).map((k) => ["interface:" + k, tr("Interface {{name}}", { name: k })]),
   ]);
 export function useScenarioCatalog(project: string) {
   const [rows, set] = useState<AppRow[]>([]);
@@ -93,6 +94,8 @@ export function Suggest({
   load?: () => void;
   placeholder?: string;
 }) {
+  label = tr(label);
+  placeholder = placeholder && tr(placeholder);
   const id = useId();
   return (
     <label className={muted + " block min-w-0"}>
@@ -140,7 +143,7 @@ export function Payload({
       />
       {invalid !== undefined && (
         <p role="alert" className="text-red text-xs">
-          Enter a JSON object before saving.
+          {tr("Enter a JSON object before saving.")}
         </p>
       )}
     </div>
@@ -211,7 +214,7 @@ export function ScenarioInputs({
     <div className={card}>
       <div className="flex items-center gap-2">
         <Zap size={17} className="text-accent" />
-        <strong>What starts the test?</strong>
+        <strong>{tr("What starts the test?")}</strong>
       </div>
       {inputs.map((v, i) => {
         const kind = v.kind ?? "message",
@@ -240,12 +243,12 @@ export function ScenarioInputs({
               <div className="flex items-center justify-between gap-2">
                 <strong className="flex items-center gap-2 text-sm">
                   <Clock3 size={15} />
-                  Input {i + 1}
+                  {tr("Input {{n}}", { n: i + 1 })}
                 </strong>
                 <button
                   className={button}
                   disabled={references}
-                  title={references ? "Reassign steps and checks that refer to this input first" : undefined}
+                  title={references ? tr("Reassign steps and checks that refer to this input first") : undefined}
                   onClick={() => {
                     const renumber = <T extends { after_input?: number }>(x: T) =>
                       x.after_input && x.after_input > i + 1 ? { ...x, after_input: x.after_input - 1 } : x;
@@ -258,15 +261,15 @@ export function ScenarioInputs({
                     });
                   }}
                 >
-                  Remove input
+                  {tr("Remove input")}
                 </button>
               </div>
             )}
             <div className={grid}>
               <Field
-                label={i ? "Follow-up type" : "Trigger"}
+                label={i ? tr("Follow-up type") : tr("Trigger")}
                 value={kind}
-                labels={kinds}
+                labels={trAll(kinds)}
                 options={Object.keys(kinds).filter((k) => i || k !== "approval")}
                 onChange={(k) =>
                   set(i, {
@@ -280,7 +283,7 @@ export function ScenarioInputs({
                 }
               />
               <Field
-                label={i ? "Deliver to" : "Send the test to"}
+                label={i ? tr("Deliver to") : tr("Send the test to")}
                 options={[...agents, ...Object.keys(doc.interfaces ?? {}).map((x) => "interface:" + x)]}
                 labels={labels}
                 value={address}
@@ -311,7 +314,7 @@ export function ScenarioInputs({
               )}
               {event && (
                 <Suggest
-                  label={app ? "App" : "Integration"}
+                  label={app ? tr("App") : tr("Integration")}
                   value={v.source}
                   options={sourceOptions}
                   change={(source) => patch({ source, topic: undefined, payload: undefined })}
@@ -327,7 +330,7 @@ export function ScenarioInputs({
               )}
               {["schedule", "activation", "api"].includes(kind) && (
                 <Field
-                  label={kind === "api" ? "API operation" : "Trigger name"}
+                  label={kind === "api" ? tr("API operation") : tr("Trigger name")}
                   value={v.topic}
                   onChange={(topic) => patch({ topic })}
                 />
@@ -345,7 +348,7 @@ export function ScenarioInputs({
                     label="Decision"
                     value={v.decision}
                     options={["approve", "reject"]}
-                    labels={{ approve: "Approve", reject: "Reject" }}
+                    labels={{ approve: tr("Approve"), reject: tr("Reject") }}
                     onChange={(decision) => patch({ decision: decision as ScenarioInput["decision"] })}
                   />
                 </>
@@ -358,26 +361,26 @@ export function ScenarioInputs({
                 checked={!!v.one_way}
                 onChange={(e) => patch({ one_way: e.target.checked || undefined })}
               />
-              One-way delivery · No reply required
+              {tr("One-way delivery · No reply required")}
             </label>
             {v.one_way && (
               <p className={muted}>
-                Check for a tool call, handoff or state change below. Remove any scripted reply to this input.
+                {tr("Check for a tool call, handoff or state change below. Remove any scripted reply to this input.")}
               </p>
             )}
             {event && (
               <p className={muted}>
                 {catalog.failed
-                  ? "Catalog unavailable. Enter the source and topic manually. "
+                  ? (tr("Catalog unavailable. Enter the source and topic manually.") + " ")
                   : !sources.includes(v.source || "")
-                    ? "Choose a source the selected agent subscribes to. "
+                    ? (tr("Choose a source the selected agent subscribes to.") + " ")
                     : ""}
-                The agent’s enabled subscriptions and data filters must match. {selected?.description}
+                {tr("The agent’s enabled subscriptions and data filters must match.")}{" "}{selected?.description}
               </p>
             )}
             {["message", "agent_message", "failure"].includes(kind) ? (
               <Field
-                label={kind === "failure" ? "Failure notice" : i ? "Follow-up message" : "Input message"}
+                label={kind === "failure" ? tr("Failure notice") : i ? tr("Follow-up message") : tr("Input message")}
                 value={v.message}
                 multi
                 placeholder="What should the agent receive?"
@@ -385,7 +388,7 @@ export function ScenarioInputs({
               />
             ) : kind === "approval" ? (
               <p className={muted}>
-                Requires a simulated approval request for this tool. No real permission is granted.
+                {tr("Requires a simulated approval request for this tool. No real permission is granted.")}
               </p>
             ) : (
               <>
@@ -397,8 +400,7 @@ export function ScenarioInputs({
                 />
                 {!app && (
                   <p className={muted}>
-                    Simulates delivery to the agent. No external request, signature validation or real
-                    schedule.
+                    {tr("Simulates delivery to the agent. No external request, signature validation or real schedule.")}
                   </p>
                 )}
               </>
@@ -418,7 +420,7 @@ export function ScenarioInputs({
         }
       >
         <Plus size={14} />
-        Add follow-up
+        {tr("Add follow-up")}
       </button>
     </div>
   );
@@ -441,7 +443,7 @@ function EventFields({
   const add = key && !fields.includes(key) && !["__proto__", "prototype", "constructor"].includes(key);
   return (
     <div className="space-y-3">
-      <strong className="text-sm">Event data</strong>
+      <strong className="text-sm">{tr("Event data")}</strong>
       {!invalid && (
         <>
           <div className={grid}>
@@ -451,7 +453,7 @@ function EventFields({
               if (typeof raw === "object" && raw !== null)
                 return (
                   <span key={k} className={muted}>
-                    {k} · Edit nested values in Advanced data
+                    {k} · {tr("Edit nested values in Advanced data")}
                   </span>
                 );
               return (
@@ -475,14 +477,14 @@ function EventFields({
                   {Object.hasOwn(data, k) && (
                     <button
                       className={button}
-                      aria-label={"Remove " + k}
+                      aria-label={tr("Remove {{name}}", { name: k })}
                       onClick={() => {
                         const copy = { ...data };
                         delete copy[k];
                         change(copy);
                       }}
                     >
-                      Remove
+                      {tr("Remove")}
                     </button>
                   )}
                 </div>
@@ -499,13 +501,13 @@ function EventFields({
                 rename("");
               }}
             >
-              Add field
+              {tr("Add field")}
             </button>
           </div>
         </>
       )}
       <details open={invalid || undefined}>
-        <summary className={muted + " cursor-pointer"}>Advanced data</summary>
+        <summary className={muted + " cursor-pointer"}>{tr("Advanced data")}</summary>
         <Payload value={value} change={change} />
       </details>
     </div>

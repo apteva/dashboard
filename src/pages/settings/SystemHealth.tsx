@@ -10,6 +10,7 @@ import { useAppEvents } from "../../hooks/useAppEvents";
 import { SimulationEvidence } from "./Simulations";
 import { Plus, FlaskConical, Play, ArrowLeft, History } from "lucide-react";
 import { card, button as action, LLMNotice, muted } from "./SystemFields";
+import { RunNotes, costText, modeName, statusName, tr, usageText } from "./systemText";
 import {
   EvaluationEditor,
   definitions,
@@ -36,23 +37,24 @@ function Metrics({ result: r }: { result: EvaluationReport }) {
     return (
       <div role="status">
         <progress className="w-full accent-accent" value={r.completed} max={r.total} />
-        {r.completed} of {r.total} runs complete
+        {tr("{{done}} of {{total}} runs complete", { done: r.completed, total: r.total })}
       </div>
     );
-  if (!r.completed) return <p className={muted}>No completed runs</p>;
+  if (!r.completed) return <p className={muted}>{tr("No completed runs")}</p>;
   return (
     <dl className="grid gap-3 grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] border-y border-border py-3">
       {Object.entries({
-        Reliability: r.completed === r.total ? r.reliability.toFixed(1) + "%" : "Incomplete",
+        Reliability: r.completed === r.total ? r.reliability.toFixed(1) + "%" : tr("Incomplete"),
         ...(r.mean_score == null ? {} : { "Avg. checks": +r.mean_score.toFixed(1) + "%" }),
         ...(r.mean_quality == null ? {} : { "Avg. quality": +r.mean_quality.toFixed(1) + "/100" }),
         "Runs passed": r.passed + " / " + r.total,
+        ...(r.not_judged ? { "Not judged": r.not_judged } : {}),
         "Avg. time": (r.mean_duration_ms / 1000).toFixed(2) + "s",
-        "Avg. cost": "$" + r.mean_cost_usd.toFixed(4),
+        "Avg. cost": costText(r.mean_cost_usd, r.cost_unknown),
         Regressions: r.regressions,
       }).map(([k, v]) => (
         <div key={k}>
-          <dt className={muted}>{k}</dt>
+          <dt className={muted}>{tr(k)}</dt>
           <dd className="font-bold tabular-nums mt-1">{v}</dd>
         </div>
       ))}
@@ -129,11 +131,11 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
       <p role="alert" className="text-red">
         {error}
         <button className={action} onClick={() => update((x) => x + 1)}>
-          Retry
+          {tr("Retry")}
         </button>
       </p>
     ) : (
-      <p role="status">Loading evaluations…</p>
+      <p role="status">{tr("Loading evaluations…")}</p>
     );
   const stale = health.revision !== revision;
   const history = health.history.filter((x) => keyOf(x) === detail);
@@ -153,10 +155,10 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
   function commit(next: System, key: string, p: Evaluation, run: boolean) {
     void perform(async () => {
       if (draft) {
-        if (!stage) throw Error("Resolve the project draft first.");
+        if (!stage) throw Error(tr("Resolve the project draft first."));
         stage(next);
         edit(undefined);
-        notify("Added to the project draft. Review it in Settings → Agent system.");
+        notify(tr("Added to the project draft. Review it in Settings → Agent system."));
         return;
       }
       const saved = await save(next);
@@ -195,7 +197,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
           {notice}
         </p>
       )}
-      {stale && <p role="alert">Project changed. Refresh to see the current revision.</p>}
+      {stale && <p role="alert">{tr("Project changed. Refresh to see the current revision.")}</p>}
     </>
   );
   if (editor)
@@ -225,41 +227,40 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
         <>
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h2 className="font-bold text-base">Evaluations</h2>
-              <p className={muted}>Measure how reliably your agents handle a set of scenarios.</p>
+              <h2 className="font-bold text-base">{tr("Evaluations")}</h2>
+              <p className={muted}>{tr("Measure how reliably your agents handle a set of scenarios.")}</p>
             </div>
             <div className="flex gap-2">
               {Object.values(items).some((p) => p.archived) && (
                 <button className={action} onClick={() => archive(!archived)}>
-                  {archived ? "Active" : "Archived"}
+                  {archived ? tr("Active") : tr("Archived")}
                 </button>
               )}
               {Object.keys(items).length > 0 && (
                 <button className={primary} disabled={busy || stale} onClick={() => edit({ value: {} })}>
                   <Plus size={16} />
-                  New evaluation
+                  {tr("New evaluation")}
                 </button>
               )}
             </div>
           </div>
           {draft && (
             <p className={muted}>
-              Editing a project draft. Review and apply it in Settings → Agent system before running
-              evaluations.
+              {tr("Editing a project draft. Review and apply it in Settings → Agent system before running evaluations.")}
             </p>
           )}
           {!Object.keys(items).length && (
             <div className="border border-dashed border-border rounded-lg flex flex-col items-center text-center gap-3 py-12">
               <FlaskConical className="text-accent" size={26} />
-              <strong>Test your team across scenarios</strong>
-              <p className={muted}>Choose scenarios, set a passing score and track results over time.</p>
+              <strong>{tr("Test your team across scenarios")}</strong>
+              <p className={muted}>{tr("Choose scenarios, set a passing score and track results over time.")}</p>
               <button className={primary} disabled={busy || stale} onClick={() => edit({ value: {} })}>
                 <Plus size={16} />
-                Create your first evaluation
+                {tr("Create your first evaluation")}
               </button>
             </div>
           )}
-          {!visible.length && !!Object.keys(items).length && <p>No active evaluations.</p>}
+          {!visible.length && !!Object.keys(items).length && <p>{tr("No active evaluations.")}</p>}
           <div className="grid gap-4 2xl:grid-cols-2">
             {visible.map(([key, p]) => {
               const list = health.history.filter((x) => keyOf(x) === key),
@@ -277,12 +278,14 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                     <div className="flex-1 min-w-0">
                       <h3 className="font-bold break-words">{p.name}</h3>
                       <p className={muted + " mt-1"}>
-                        {count} {count === 1 ? "scenario" : "scenarios"} · {p.repetitions || 1} per scenario ·{" "}
+                        {count === 1 ? tr("1 scenario") : tr("{{n}} scenarios", { n: count })} ·{" "}
+                        {tr("{{n}} runs per scenario", { n: p.repetitions || 1 })} ·{" "}
                         <span className="capitalize">
-                          {p.mode || "scripted"} · {p.schedule || "manual"}
+                          {modeName(p.mode)} · {p.memory === "copy" && tr("With memory") + " · "}
+                          {tr(p.schedule || "manual")}
                         </span>{" "}
-                        · Checks ≥ {p.thresholds?.minimum_score ?? 100}%
-                        {judged(doc, p) && " · AI quality ≥ " + (p.quality?.minimum_score ?? doc.quality?.minimum_score ?? 80) + "%"}
+                        · {tr("Checks at least {{n}}%", { n: p.thresholds?.minimum_score ?? 100 })}
+                        {judged(doc, p) && " · " + tr("AI quality at least {{n}}%", { n: p.quality?.minimum_score ?? doc.quality?.minimum_score ?? 80 })}
                       </p>
                     </div>
                     <span
@@ -295,16 +298,17 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                             : "text-text-muted")
                       }
                     >
-                      {last?.status || "Never run"}
+                      {last ? statusName(last.status) : tr("Never run")}
                     </span>
                   </div>
                   {last && (
                     <>
                       <Metrics result={last} />
                       <p className={muted}>
-                        Last run · {new Date(last.started_at).toLocaleString()} ·{" "}
-                        {last.revision !== revision ? "Previous revision " : "Revision "}
-                        {last.revision}
+                        {tr("Last run {{date}}", { date: new Date(last.started_at).toLocaleString() })} ·{" "}
+                        {last.revision !== revision
+                          ? tr("Previous revision {{n}}", { n: last.revision })
+                          : tr("Revision {{n}}", { n: last.revision })}
                       </p>
                     </>
                   )}
@@ -313,8 +317,8 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                     <div className="space-y-2 text-xs">
                       <p className={muted}>
                         {slot.approval_required
-                          ? "Schedule paused until an owner authorizes charges."
-                          : "Next run · " + new Date(slot.next_run).toLocaleString()}
+                          ? tr("Schedule paused until an owner authorizes charges.")
+                          : tr("Next run {{date}}", { date: new Date(slot.next_run).toLocaleString() })}
                       </p>
                       {health.can_decide && paid && (
                         <>
@@ -325,7 +329,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                                 checked={recurring === key}
                                 onChange={(e) => schedule(e.target.checked ? key : "")}
                               />
-                              Allow recurring model charges for r{revision}
+                              {tr("Allow recurring model charges for revision {{n}}", { n: revision })}
                             </label>
                           )}
                           <button
@@ -338,7 +342,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                               })
                             }
                           >
-                            {slot.approval_required ? "Authorize scheduled runs" : "Revoke scheduled consent"}
+                            {slot.approval_required ? tr("Authorize scheduled runs") : tr("Revoke scheduled consent")}
                           </button>
                         </>
                       )}
@@ -352,12 +356,12 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                         onClick={() => open(key, last)}
                       >
                         <History size={14} />
-                        View results & history
+                        {tr("View results & history")}
                       </button>
                     )}
                     {!archived && (
                       <button className={action} disabled={locked} onClick={() => edit({ key, value: p })}>
-                        Edit
+                        {tr("Edit")}
                       </button>
                     )}
                     <button
@@ -370,10 +374,10 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                         });
                       }}
                     >
-                      Duplicate
+                      {tr("Duplicate")}
                     </button>
                     {required ? (
-                      <span className={muted}>Required for changes</span>
+                      <span className={muted}>{tr("Required for changes")}</span>
                     ) : (
                       <button
                         className={action}
@@ -386,16 +390,15 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                           };
                           if (
                             window.confirm(
-                              (archived ? "Restore as manual" : "Archive and stop scheduling") +
-                                " · " +
-                                p.name +
-                                "?",
+                              archived
+                                ? tr("Restore {{name}} as manual?", { name: p.name ?? key })
+                                : tr("Archive {{name}} and stop its schedule?", { name: p.name ?? key }),
                             )
                           )
                             commit(withEvaluation(doc, key, policy), key, policy, false);
                         }}
                       >
-                        {archived ? "Restore" : "Archive"}
+                        {archived ? tr("Restore") : tr("Archive")}
                       </button>
                     )}
                     {!archived &&
@@ -409,7 +412,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                             })
                           }
                         >
-                          Cancel evaluation
+                          {tr("Cancel evaluation")}
                         </button>
                       ) : (
                         <button
@@ -418,7 +421,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                           onClick={() => void perform(() => start(key, p, revision))}
                         >
                           <Play size={14} />
-                          Run evaluation
+                          {tr("Run evaluation")}
                         </button>
                       ))}
                   </div>
@@ -432,7 +435,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
         <div className="space-y-3">
           <button className="text-accent inline-flex items-center gap-2" onClick={() => open("")}>
             <ArrowLeft size={14} />
-            Evaluations
+            {tr("Evaluations")}
           </button>
           <div className="flex items-center justify-between flex-wrap gap-2">
             <strong className="text-base">{report?.policy.name || items[detail]?.name || detail}</strong>
@@ -446,7 +449,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                   })
                 }
               >
-                Cancel evaluation
+                {tr("Cancel evaluation")}
               </button>
             ) : (
               newer &&
@@ -458,7 +461,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                     disabled={busy || stale || !!active || draft || !!issue(newer, doc)}
                     onClick={() => void perform(() => start(detail, newer, revision))}
                   >
-                    Run again · r{revision}
+                    {tr("Run again on revision {{n}}", { n: revision })}
                   </button>
                 </div>
               )
@@ -467,16 +470,19 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
           {report && <Metrics result={report} />}
           {report?.baseline && report.completed === report.total && (
             <div className={card}>
-              <strong>Compared with revision {report.baseline.revision}</strong>
+              <strong>{tr("Compared with revision {{n}}", { n: report.baseline.revision })}</strong>
               <div className="flex flex-wrap gap-4 text-xs">
                 <span>
-                  Reliability · {report.baseline.reliability.toFixed(1)}% → {report.reliability.toFixed(1)}%
+                  {tr("Reliability")} · {report.baseline.reliability.toFixed(1)}% → {report.reliability.toFixed(1)}%
                 </span>
                 <span>
-                  Avg. cost · ${report.baseline.mean_cost_usd.toFixed(4)} → ${report.mean_cost_usd.toFixed(4)}
+                  {tr("Avg. cost")} ·{" "}
+                  {report.cost_unknown
+                    ? costText(report.mean_cost_usd, true)
+                    : costText(report.baseline.mean_cost_usd) + " → " + costText(report.mean_cost_usd)}
                 </span>
                 <span>
-                  Avg. time · {(report.baseline.mean_duration_ms / 1000).toFixed(2)}s →{" "}
+                  {tr("Avg. time")} · {(report.baseline.mean_duration_ms / 1000).toFixed(2)}s →{" "}
                   {(report.mean_duration_ms / 1000).toFixed(2)}s
                 </span>
               </div>
@@ -485,9 +491,9 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
           {history.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center flex-wrap gap-2">
-                <strong>Evaluation history</strong>
+                <strong>{tr("Evaluation history")}</strong>
                 <select
-                  aria-label="Evaluation history"
+                  aria-label={tr("Evaluation history")}
                   disabled={busy}
                   className={action + " min-w-0 max-w-full bg-bg-input"}
                   value={selected || history[0]?.id}
@@ -499,23 +505,27 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                 >
                   {history.map((x) => (
                     <option key={x.id} value={x.id}>
-                      r{x.revision} · {x.status} · {x.origin} · {new Date(x.started_at).toLocaleString()}
+                      r{x.revision} · {statusName(x.status)} · {x.origin} · {new Date(x.started_at).toLocaleString()}
                     </option>
                   ))}
                 </select>
                 {report?.status === "failed" && report.revision === revision && !stale && (
                   <button className={action + " text-accent"} onClick={() => improve(report.id)}>
-                    Propose a fix
+                    {tr("Propose a fix")}
                   </button>
                 )}
               </div>
               {report?.error && <p className="text-red">{report.error}</p>}
               {report && (
                 <p className={muted}>
-                  {report.completed} / {report.total} runs complete · {scenariosPassed} /{" "}
-                  {report.total / report.policy.repetitions} scenarios passed
+                  {tr("{{done}} of {{total}} runs complete", { done: report.completed, total: report.total })} ·{" "}
+                  {tr("{{passed}} of {{total}} scenarios passed", {
+                    passed: scenariosPassed,
+                    total: report.total / report.policy.repetitions,
+                  })}
                   {" · "}
-                  {report.policy.mode} · {report.tokens.toLocaleString()} tokens · Evaluation {report.id}
+                  {modeName(report.policy.mode)} ·{" "}
+                  {tr("{{n}} tokens", { n: report.tokens.toLocaleString() })} · {tr("Evaluation {{id}}", { id: report.id })}
                 </p>
               )}
               {Array.from(scenarioPasses, ([k, n]) => (
@@ -524,31 +534,31 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                     {report?.revision === revision && !draft ? doc.scenarios?.[k]?.description || k : k}
                   </span>
                   <span>
-                    {n}/{report?.policy.repetitions} passed
+                    {tr("{{passed}} of {{total}} passed", { passed: n, total: report?.policy.repetitions ?? 0 })}
                   </span>
                 </div>
               ))}
               {report?.results?.map((t) => (
                 <div key={t.run.id} className="rounded-lg border border-border p-3 space-y-2">
                   <div className="flex flex-wrap gap-2 items-center">
-                    <strong className={t.passed ? "text-green" : "text-red"}>
-                      {t.passed ? "Passed" : "Failed"}
+                    <strong className={t.not_judged ? "text-text-muted" : t.passed ? "text-green" : "text-red"}>
+                      {t.not_judged ? tr("Not judged") : t.passed ? tr("Passed") : tr("Failed")}
                     </strong>
                     <span>
                       {t.scenario} · {t.repetition}
                     </span>
                     <span className={muted}>
-                      Checks {t.run.score}% · {(t.run.duration_ms / 1000).toFixed(2)}s · ${t.run.cost_usd.toFixed(4)}
+                      {tr("Checks {{n}}%", { n: t.run.score })} · {(t.run.duration_ms / 1000).toFixed(2)}s · {usageText(t.run)}
                     </span>
                     <button
                       className={action + " ml-auto"}
                       disabled={busy}
                       onClick={() => void perform(() => inspect(t.run.id))}
                     >
-                      Inspect run
+                      {tr("Inspect run")}
                     </button>
                   </div>
-                  <QualityEvidence result={t.run.quality} />
+                  <QualityEvidence result={t.run.quality} unknown={t.run.cost_unknown} />
                   {t.problems?.map((msg) => (
                     <p className="text-red text-xs" key={msg}>
                       {msg}
@@ -557,39 +567,49 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                   {t.previous && t.comparison && (
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className={muted}>
-                        vs r{t.previous_revision} · Checks {t.comparison.score_delta} pp ·{" "}
-                        {t.comparison.quality_delta != null && "Quality " + +t.comparison.quality_delta.toFixed(1) + " pp · "}
-                        {t.comparison.tokens_delta} tokens · ${t.comparison.cost_delta.toFixed(4)} ·{" "}
-                        {t.run.duration_ms - t.previous.duration_ms}ms
+                        {tr("Compared with revision {{n}}", { n: t.previous_revision ?? 0 })} ·{" "}
+                        {tr("Checks {{n}} points", { n: t.comparison.score_delta })} ·{" "}
+                        {t.comparison.quality_delta != null && tr("Quality {{n}} points", { n: +t.comparison.quality_delta.toFixed(1) }) + " · "}
+                        {tr("{{n}} tokens", { n: t.comparison.tokens_delta })} ·{" "}
+                        {!t.run.cost_unknown && costText(t.comparison.cost_delta) + " · "}
+                        {t.run.duration_ms - t.previous.duration_ms}{tr("ms")}
                       </span>
                       <button
                         className={action}
                         disabled={busy}
                         onClick={() => void perform(() => inspect(t.previous!.id))}
                       >
-                        Replay previous
+                        {tr("Replay previous")}
                       </button>
                     </div>
                   )}
                   {t.comparison?.regressions?.map((x) => (
                     <p className="text-red" key={x}>
-                      Regression · {x}
+                      {tr("Regression")} · {x}
                     </p>
                   ))}
                   {run && (run.id === t.run.id || run.id === t.previous?.id) && (
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
                         <strong>
-                          {run.scenario} · r{run.revision} · {run.status}
+                          {run.scenario} · r{run.revision} · {statusName(run.status)}
                         </strong>
                         <button className={action} onClick={() => replay(undefined)}>
-                          Close replay
+                          {tr("Close replay")}
                         </button>
                       </div>
+                      <RunNotes
+                        run={run}
+                        projectId={id}
+                        judged={(next) => {
+                          replay(next);
+                          update((x) => x + 1);
+                        }}
+                      />
                       {run.error && <p className="text-red">{run.error}</p>}
                       {run.checks?.map((check, i) => (
                         <p key={i} className={check.passed ? muted : "text-red"}>
-                          {check.passed ? "Passed" : "Failed"} · {check.name} {check.detail}
+                          {check.passed ? tr("Passed") : tr("Failed")} · {check.name} {check.detail}
                         </p>
                       ))}
                       {evidence && (
@@ -597,7 +617,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                           {[evidence.input, ...(evidence.timeline ?? [])].map((x, i) => (
                             <div key={i}>
                               <p className={muted}>
-                                {x.kind ?? "Message"} → {x.agent || x.interface}
+                                {x.kind?.replaceAll("_", " ") ?? tr("Message")} → {x.agent || x.interface}
                               </p>
                               <div className="whitespace-pre-wrap">{x.message || x.topic}</div>
                               {x.payload && (
@@ -610,7 +630,7 @@ export function SystemHealth({ projectId: id, revision, doc, draft, improve, sav
                           {evidence.expect?.map(
                             (check, i) =>
                               check.response_received?.contains && (
-                                <p key={i}>Expected reply to contain “{check.response_received.contains}”</p>
+                                <p key={i}>{tr("Expected the reply to contain “{{text}}”", { text: check.response_received.contains })}</p>
                               ),
                           )}
                         </div>

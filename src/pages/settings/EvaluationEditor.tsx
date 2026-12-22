@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Plus, Workflow, Bot, Box } from "lucide-react";
 import { Field, Amount, LLMNotice, availableKey, card, button, muted } from "./SystemFields";
 import { ScenarioBuilder } from "./ScenarioBuilder";
+import { modeName, tr } from "./systemText";
 import type { System, Evaluation, Scenario } from "./systemTypes";
 
 export const primary =
@@ -10,46 +11,41 @@ export const primary =
 export const modes = [
   {
     key: "scripted",
-    label: "Scripted",
     icon: Workflow,
-    hint: "Replay predefined steps without model charges.",
+    hint: "Replay scripted steps. No model runs, so it only checks who talks to whom.",
   },
   {
     key: "simulated",
-    label: "Simulated",
     icon: Bot,
-    hint: "Run real models with mock tool responses.",
+    hint: "Run real models and real tool definitions with mock tool responses.",
   },
   {
     key: "sandbox",
-    label: "Sandbox",
     icon: Box,
-    hint: "Run real models with isolated copies of apps and test data.",
+    hint: "Run real models with isolated copies of apps and test data. Connections answer from mocks.",
   },
 ] as const;
 export function definitions(doc: System): Record<string, Evaluation> {
-  if (!doc.evaluation) return doc.evaluations ?? {};
-  const { architects, app_triggers, ...policy } = doc.evaluation;
-  return { default: { name: "Default evaluation", ...policy } };
+  return doc.evaluations ?? {};
 }
 export function withEvaluation(doc: System, key: string, policy: Evaluation): System {
-  const { evaluation, ...rest } = doc;
-  return {
-    ...rest,
-    ...(evaluation && (evaluation.architects?.length || evaluation.app_triggers?.length)
-      ? { evaluation_access: { architects: evaluation.architects, app_triggers: evaluation.app_triggers } }
-      : {}),
-    evaluations: { ...definitions(doc), [key]: policy },
-  };
+  return { ...doc, evaluations: { ...definitions(doc), [key]: policy } };
 }
 export function selectedKeys(p: Evaluation, doc: System) {
   return !p.scenarios || p.scenarios === "all" ? Object.keys(doc.scenarios ?? {}) : [p.scenarios].flat();
 }
-function incompatible(s: Scenario | undefined, mode: Evaluation["mode"]) {
-  if (!s) return "Scenario unavailable";
-  if (mode === "scripted" && (!s.script?.length || s.judge)) return "Needs a script and deterministic checks";
-  if (mode !== "sandbox" && (s.snapshot || s.seeds?.length)) return "Requires Sandbox";
-  if (mode === "sandbox" && Object.keys(s.mocks ?? {}).length) return "Contains mock tools";
+/** A sandbox runs real app copies, so only connections may be mocked in it. */
+function mocksApp(s: Scenario, doc: System) {
+  return Object.entries(s.mocks ?? {}).some(([name, m]) => {
+    const key = m.capability || Object.keys(doc.capabilities ?? {}).find((k) => name.startsWith(k + "_"));
+    return (key && doc.bindings?.capabilities?.[key]?.type) !== "connection";
+  });
+}
+function incompatible(s: Scenario | undefined, mode: Evaluation["mode"], doc: System) {
+  if (!s) return tr("Scenario unavailable");
+  if (mode === "scripted" && (!s.script?.length || s.judge)) return tr("Needs scripted steps and no grading instructions");
+  if (mode !== "sandbox" && (s.snapshot || s.seeds?.length)) return tr("Needs Sandbox");
+  if (mode === "sandbox" && mocksApp(s, doc)) return tr("Mocks an app. Sandbox uses real app copies");
 }
 export function issue(p: Evaluation, doc: System) {
   const keys = selectedKeys(p, doc);
@@ -57,7 +53,7 @@ export function issue(p: Evaluation, doc: System) {
   if (keys.length * (p.repetitions ?? 1) > 200) return "Select at most 200 runs.";
   for (const k of keys) {
     const c = doc.scenarios?.[k],
-      problem = incompatible(c, p.mode ?? "scripted");
+      problem = incompatible(c, p.mode ?? "scripted", doc);
     if (problem) return (c?.description || k) + " · " + problem;
   }
 }
@@ -85,7 +81,7 @@ export function EvaluationEditor({
   const [creating, create] = useState(false);
   const [p, set] = useState<Evaluation>({
     mode: initial.key || initial.value.name ? "scripted" : "simulated",
-    repetitions: 1,
+    repetitions: initial.key || initial.value.name ? 1 : 3,
     schedule: "manual",
     scenarios: "all",
     ...initial.value,
@@ -132,9 +128,9 @@ export function EvaluationEditor({
       }}
     >
       <div className="flex items-center justify-between">
-        <h2 className="font-bold text-base">{initial.key ? "Edit evaluation" : "New evaluation"}</h2>
+        <h2 className="font-bold text-base">{initial.key ? tr("Edit evaluation") : tr("New evaluation")}</h2>
         <button type="button" className={button} onClick={close}>
-          Cancel
+          {tr("Cancel")}
         </button>
       </div>
       <fieldset disabled={busy} className="space-y-4 min-w-0">
@@ -146,14 +142,14 @@ export function EvaluationEditor({
             placeholder="Purchase decisions"
           />
           <div className="flex flex-wrap gap-3 justify-between items-center">
-            <strong>Scenarios · {selected.length} selected</strong>
+            <strong>{tr("Scenarios ({{n}} selected)", { n: selected.length })}</strong>
             <button
               type="button"
               className="text-accent inline-flex items-center gap-1 text-xs"
               onClick={() => create(true)}
             >
               <Plus size={14} />
-              Create scenario
+              {tr("Create scenario")}
             </button>
           </div>
           <label className="flex gap-2 items-center">
@@ -163,7 +159,7 @@ export function EvaluationEditor({
               checked={all}
               onChange={(e) => edit({ scenarios: e.target.checked ? "all" : [] })}
             />
-            All current and future scenarios
+            {tr("All current and future scenarios")}
           </label>
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
             {Object.entries(doc.scenarios ?? {}).map(([id, c]) => {
@@ -172,7 +168,7 @@ export function EvaluationEditor({
                 ([c.input.agent || doc.interfaces?.[c.input.interface ?? ""]?.agent].filter(
                   Boolean,
                 ) as string[]);
-              const reason = incompatible(c, p.mode);
+              const reason = incompatible(c, p.mode, doc);
               return (
                 <label
                   key={id}
@@ -197,7 +193,7 @@ export function EvaluationEditor({
                     <span className="block truncate">{c.description || id.replaceAll("_", " ")}</span>
                     <span className={muted}>
                       {agents.map((k) => doc.agents[k]?.name || k).join(", ")}
-                      {reason && <span className="block text-amber">{reason}</span>}
+                      {reason && <span className="block text-warn">{reason}</span>}
                     </span>
                   </span>
                 </label>
@@ -206,9 +202,9 @@ export function EvaluationEditor({
           </div>
         </section>
         <section className={card}>
-          <h3 className="font-bold">Execution mode</h3>
+          <h3 className="font-bold">{tr("Execution mode")}</h3>
           <div className="grid gap-3 md:grid-cols-3">
-            {modes.map(({ label, key, icon: Icon, hint }) => (
+            {modes.map(({ key, icon: Icon, hint }) => (
               <label
                 key={key}
                 className={
@@ -218,7 +214,7 @@ export function EvaluationEditor({
               >
                 <span className="flex gap-2 items-center font-semibold">
                   <Icon size={16} className="text-accent" />
-                  {label}
+                  {modeName(key)}
                   <input
                     className="ml-auto accent-accent"
                     type="radio"
@@ -227,7 +223,7 @@ export function EvaluationEditor({
                     onChange={() => edit({ mode: key, quality: p.quality ?? (key !== "scripted" ? {} : undefined) })}
                   />
                 </span>
-                <span className={"block " + muted}>{hint}</span>
+                <span className={"block " + muted}>{tr(hint)}</span>
               </label>
             ))}
           </div>
@@ -239,26 +235,46 @@ export function EvaluationEditor({
               value={p.repetitions}
               update={(repetitions) => edit({ repetitions })}
             />
+            <Amount
+              label="Runs that must pass (%)"
+              max={100}
+              value={p.pass_rate}
+              placeholder="66"
+              update={(pass_rate) => edit({ pass_rate })}
+            />
+            {paid && (
+              <Field
+                label="Memory"
+                options={["none", "copy"]}
+                labels={{ none: tr("Without memory"), copy: tr("Copy of live memory") }}
+                value={p.memory ?? "none"}
+                onChange={(memory) => edit({ memory: memory === "copy" ? "copy" : undefined })}
+              />
+            )}
             <Field
               label="Schedule"
               options={["manual", "hourly", "daily", "weekly"]}
-              labels={{ manual: "Manual", hourly: "Hourly", daily: "Daily", weekly: "Weekly" }}
+              labels={{ manual: tr("Manual"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") }}
               value={p.schedule}
               onChange={(schedule) => edit({ schedule: schedule as Evaluation["schedule"] })}
             />
           </div>
+          <p className={muted}>
+            {tr("With 3 runs, 2 must pass by default. Critical checks must pass in every run.")}{" "}
+            {paid && tr("Memory is copied for the test and deleted afterwards.")}
+          </p>
           {paid && p.schedule !== "manual" && (
-            <p className={muted}>An owner must authorize recurring charges after saving this revision.</p>
+            <p className={muted}>{tr("An owner must authorize recurring charges after saving this revision.")}</p>
           )}
         </section>
         {paid && (
           <section className={card}>
-            <h3 className="font-bold">Response quality</h3>
+            <h3 className="font-bold">{tr("Response quality")}</h3>
             <QualityFields doc={doc} value={p.quality} update={(quality) => edit({ quality })} />
           </section>
         )}
         <section className={card}>
-          <h3 className="font-bold">Success criteria</h3>
+          <h3 className="font-bold">{tr("Success criteria")}</h3>
           <div className="grid sm:grid-cols-3 gap-3">
             <Amount
               label="Minimum score per run (%)"
@@ -280,23 +296,22 @@ export function EvaluationEditor({
               onChange={(v) => edit({ thresholds: { ...t, maximum_duration: v || undefined } })}
             />
           </div>
-          <p className={muted}>The minimum score applies to functional checks. Cost and time include the review. Limits grade completed runs.</p>
+          <p className={muted}>{tr("The minimum score applies to functional checks. Cost and time include the review. Limits grade completed runs.")}</p>
         </section>
         <div className="flex items-center gap-3 flex-wrap sticky bottom-0 bg-bg py-3 border-t border-border">
           <div className="mr-auto space-y-1">
             <p className={problem ? "text-red" : ""}>
               {problem ||
-                selected.length +
-                  " scenarios × " +
-                  repeats +
-                  " repetitions = " +
-                  selected.length * repeats +
-                  " runs"}
+                tr("{{scenarios}} scenarios × {{repeats}} runs = {{total}} runs", {
+                  scenarios: selected.length,
+                  repeats,
+                  total: selected.length * repeats,
+                })}
             </p>
             {!staged && paid && <LLMNotice />}
           </div>
           <button type="submit" className={button} disabled={invalid}>
-            {staged ? "Add to project draft" : "Save"}
+            {staged ? tr("Add to project draft") : tr("Save")}
           </button>
           {!staged && (
             <button
@@ -305,7 +320,7 @@ export function EvaluationEditor({
               className={primary}
               disabled={invalid || !canRun}
             >
-              Save and run
+              {tr("Save and run")}
             </button>
           )}
         </div>

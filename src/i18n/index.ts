@@ -3,6 +3,8 @@ import { initReactI18next } from "react-i18next";
 import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 import es from "./locales/es.json";
+import systemFr from "./locales/system.fr.json";
+import systemEs from "./locales/system.es.json";
 
 export type DashboardLanguage = "en" | "fr" | "es";
 
@@ -30,8 +32,8 @@ function initialLanguage(): DashboardLanguage {
 i18n.use(initReactI18next).init({
   resources: {
     en: { translation: en },
-    fr: { translation: fr },
-    es: { translation: es },
+    fr: { translation: fr, system: systemFr },
+    es: { translation: es, system: systemEs },
   },
   lng: initialLanguage(),
   fallbackLng: "en",

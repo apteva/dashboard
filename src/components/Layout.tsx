@@ -116,8 +116,6 @@ export function Layout() {
     .map((page) => ({ to: `/pages/${encodeURIComponent(page.id)}?${page.scope === "global" || !currentProject ? "scope=global" : `project=${encodeURIComponent(currentProject.id)}`}`, label: page.title }));
   const [sidebarAppsOpen, setSidebarAppsOpen] = useState(false);
   const location = useLocation();
-  const nativeWorkspace = ["/system","/testing","/changes"].includes(location.pathname.replace(/\/+$/, "")) ||
-    (location.pathname === "/settings" && new URLSearchParams(location.search).get("tab") === "agent-system");
   const { user, logout } = useAuth();
   const summary = useProjectSummary(user && !allProjects ? currentProject?.id : undefined);
   const failures = failedChecks(summary.health);
@@ -277,13 +275,12 @@ export function Layout() {
   }, [user]);
 
   useEffect(() => {
-    if (nativeWorkspace) return;
     refreshHelperAvailability();
     window.addEventListener("apteva:helper-changed", refreshHelperAvailability);
     return () => {
       window.removeEventListener("apteva:helper-changed", refreshHelperAvailability);
     };
-  }, [refreshHelperAvailability, nativeWorkspace]);
+  }, [refreshHelperAvailability]);
 
   const refreshPlatformStatus = useCallback(async () => {
     setRefreshing(true);
@@ -863,7 +860,7 @@ export function Layout() {
       </main>
 
       <RealtimeVoiceDock />
-      {!nativeWorkspace && <ChatAssistantDock />}
+      <ChatAssistantDock />
       <ProductTour key={user ? user.id : "guest"} navPaths={navItems.map((item) => item.to)} onStart={beginTour} onPrepare={prepareTour} onEnd={endTour} />
     </div>
     </HostUIProvider>

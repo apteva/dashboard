@@ -28,14 +28,14 @@ test("changing the document invalidates a reviewed plan", async () => {
   start();
   const field = await screen.findByLabelText("Project YAML or JSON");
   fireEvent.change(field, { target: { value: "name: First" } });
-  fireEvent.click(screen.getByText("Validate and preview"));
-  await screen.findByText("Apply changes");
+  fireEvent.click(screen.getByText("Review and apply now"));
+  await screen.findByText("Apply now");
   fireEvent.change(field, { target: { value: "name: Second" } });
-  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.queryByText("Apply now")).toBeNull();
   expect(api.apply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Validate and preview"));
-  fireEvent.click(await screen.findByText("Apply changes"));
-  await screen.findByText("Saved revision 4.");
+  fireEvent.click(screen.getByText("Review and apply now"));
+  fireEvent.click(await screen.findByText("Apply now"));
+  await screen.findByText("Saved. The team is now at revision 4.");
   expect(api.apply).toHaveBeenCalledWith("demo", { document: "name: Second" }, plan);
 });
 test("advanced settings leave rollback in Changes", async () => {
@@ -47,9 +47,9 @@ test("advanced settings leave rollback in Changes", async () => {
 });
 test("unresolved dependencies block apply", async () => {
   start({ ...plan, problems: ["Missing Storage"] });
-  fireEvent.click(await screen.findByText("Validate and preview"));
+  fireEvent.click(await screen.findByText("Review and apply now"));
   await screen.findByText("Missing Storage");
-  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.queryByText("Apply now")).toBeNull();
 });
 
 test("editors can inspect both sides of a change without an apply button", async () => {
@@ -66,18 +66,18 @@ test("editors can inspect both sides of a change without an apply button", async
       },
     ],
   });
-  fireEvent.click(await screen.findByText("Validate and preview"));
+  fireEvent.click(await screen.findByText("Review and apply now"));
   await screen.findByText("A project owner can apply this definition.");
   fireEvent.click(screen.getByText("project"));
   expect(screen.getByText(/Previous project/)).toBeTruthy();
   expect(screen.getByText(/New project/)).toBeTruthy();
-  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.queryByText("Apply now")).toBeNull();
 });
 test("an externally changed project requires a fresh review", async () => {
   start({ ...plan, base: 4 });
-  fireEvent.click(await screen.findByText("Validate and preview"));
+  fireEvent.click(await screen.findByText("Review and apply now"));
   await screen.findByText(/This project changed/);
-  expect(screen.queryByText("Apply changes")).toBeNull();
+  expect(screen.queryByText("Apply now")).toBeNull();
   expect(api.apply).not.toHaveBeenCalled();
 });
 
@@ -250,7 +250,7 @@ const proposed: SystemProposal = {
   can_decide: true,
   policy: {
     mode: "approval",
-    verification: { mode: "scripted", repetitions: 1, scenarios: "all", minimum_score: 100 },
+    verification: { mode: "scripted", repetitions: 1, scenarios: "all" },
   },
   changes: plan.changes,
 };
@@ -260,7 +260,7 @@ test("a proposal from the editor leaves the live revision alone", async () => {
   api.proposal = mock(async () => proposed);
   start();
   fireEvent.change(await screen.findByLabelText("Project YAML or JSON"), { target: { value: "name: New" } });
-  fireEvent.click(screen.getByText("Propose changes"));
+  fireEvent.click(screen.getByText("Propose change"));
   fireEvent.change(await screen.findByLabelText("Reason for change"), {
     target: { value: "Improve routing" },
   });
@@ -349,7 +349,7 @@ test("verified snapshots replay real simulation reports and require explicit own
   api.versions = mock(async () => []);
   render(<ProjectTestRouter />);
   fireEvent.click(await screen.findByText("Open proposal"));
-  fireEvent.click(await screen.findByText("Replay candidate"));
+  fireEvent.click(await screen.findByText("Replay new"));
   await screen.findByLabelText("Playback controls");
   expect(api.simulation).toHaveBeenCalledWith("demo", "candidate");
   fireEvent.click(screen.getByText("Approve and deploy"));
@@ -453,14 +453,14 @@ test("inspect regressions, replay evidence and link a proposal to the failure", 
       ...v.definition,
       agents: {},
       scenarios: { review: { input: {}, script: [{}] } },
-      evaluation: { ...(await api.health("demo")).policy },
+      evaluations: { default: { name: "Default", ...(await api.health("demo")).policy } },
     },
   }));
   fireEvent.click(await screen.findByText("Open evaluations"));
   await screen.findByText("50.0%");
   fireEvent.click(await screen.findByText("View results & history"));
   await screen.findByText("Regression · Missing approval");
-  await screen.findByText(/0 \/ 1 scenarios passed/);
+  await screen.findByText(/0 of 1 scenarios passed/);
   fireEvent.click(screen.getByText("Replay previous"));
   expect(api.simulation).toHaveBeenCalledWith("demo", "before");
   fireEvent.click(await screen.findByText("Close replay"));
@@ -469,7 +469,7 @@ test("inspect regressions, replay evidence and link a proposal to the failure", 
   fireEvent.click(screen.getByText("Propose a fix"));
   fireEvent.click(await screen.findByText("View definition"));
   fireEvent.change(await screen.findByLabelText("Project YAML or JSON"), { target: { value: "name: New" } });
-  fireEvent.click(screen.getByText("Propose changes"));
+  fireEvent.click(screen.getByText("Propose change"));
   fireEvent.change(await screen.findByLabelText("Reason for change"), { target: { value: "Fix" } });
   fireEvent.click(screen.getByText("Save proposal"));
   await screen.findByText("Run verification");
@@ -502,7 +502,7 @@ test("running or repeating an evaluation does not authorize recurring charges", 
       ...v.definition,
       agents: {},
       scenarios: { review: { input: {}, script: [{}] } },
-      evaluation: { ...(await api.health("demo")).policy },
+      evaluations: { default: { name: "Default", ...(await api.health("demo")).policy } },
     },
   }));
   fireEvent.click(await screen.findByText("Open evaluations"));
@@ -538,7 +538,7 @@ test("capture is editable and save pins the reviewed revision", async () => {
   fireEvent.change(screen.getByLabelText("Captured scenario name"), { target: { value: "review" } });
   fireEvent.change(screen.getByLabelText("Captured scenario document"), { target: { value: "edited" } });
   fireEvent.click(screen.getByText("Save as new scenario"));
-  await screen.findByText(/Saved review in revision 4/);
+  await screen.findByText(/Saved review/);
   expect(api.saveCapture).toHaveBeenCalledWith("demo", "review", "edited", 3);
 });
 
@@ -574,13 +574,73 @@ test("evaluation results show quality separately from functional checks and reli
   api.health = mock(async () => ({ ...health, policy:scored.policy,latest:scored,history:[scored] }));
   api.evaluation = mock(async () => scored);
   start();
-  api.get = mock(async () => ({ ...v, definition: { ...v.definition, scenarios: { review: { input: {} } }, evaluation: scored.policy } }));
+  api.get = mock(async () => ({ ...v, definition: { ...v.definition, scenarios: { review: { input: {} } }, evaluations: { default: { name: "Default", ...scored.policy } } } }));
   fireEvent.click(await screen.findByText("Open evaluations"));
   await screen.findByText("Avg. quality");
   fireEvent.click(await screen.findByText("View results & history"));
   await screen.findByText(quality.explanation);
   expect(screen.getByText(/Checks 100%/)).toBeTruthy();
-  expect(screen.getByText("AI quality · 72.5/100")).toBeTruthy();
+  expect(screen.getByText("AI quality 72.5/100")).toBeTruthy();
   expect(screen.getByText("Below minimum quality score")).toBeTruthy();
   expect(screen.getByText(/54 judge tokens/)).toBeTruthy();
+});
+
+test("the history table shows result, mode, memory and subscription use, and a run can be judged again", async () => {
+  const unjudged = {
+    ...run, id: "b", status: "not_judged", passed: false, mode: "simulated", tokens: 1200, cost_unknown: true,
+    memory: { mode: "copy", records: 4, skills: 2 }, judge_error: "model unavailable", outdated: ["crm"],
+  };
+  api.get = mock(async () => ({ ...v, definition: { agents: { manager: {} }, scenarios: { review: {} } } }));
+  api.versions = mock(async () => []);
+  api.simulations = mock(async () => [unjudged, run]);
+  api.simulation = mock(async (_p: string, id: string) => (id === "b" ? unjudged : run));
+  api.judgeSimulation = mock(async () => ({ ...unjudged, status: "passed", passed: true, outdated: [] }));
+  render(<ProjectTestRouter initial="/testing?tab=runs" />);
+  const table = await screen.findByRole("table", { name: "Run history" });
+  expect(table.textContent).toContain("Not judged");
+  expect(table.textContent).toContain("With 4 memories");
+  expect(table.textContent).toContain("1,200 tokens · Included in subscription");
+  expect(table.textContent).toContain("Tools changed since");
+  expect(table.textContent).toContain("Routing check");
+  expect(document.body.textContent).not.toContain("$0.0000");
+  await screen.findByText(/Tested with a copy of 4 memories/);
+  fireEvent.click(await screen.findByText("Review again"));
+  await waitFor(() => expect(api.judgeSimulation).toHaveBeenCalledWith("demo", "b"));
+  await waitFor(() => expect(screen.queryByText("Review again")).toBeNull());
+});
+
+test("a run can use a copy of live memory", async () => {
+  api.get = mock(async () => ({ ...v, definition: { agents: { manager: {} }, scenarios: { review: {} } } }));
+  api.versions = mock(async () => []);
+  api.simulations = mock(async () => []);
+  api.simulate = mock(async () => run);
+  render(<ProjectTestRouter initial="/testing?tab=runs" />);
+  await screen.findByText("Run test");
+  expect(screen.queryByLabelText("Memory")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Run mode"), { target: { value: "simulated" } });
+  fireEvent.change(screen.getByLabelText("Memory"), { target: { value: "copy" } });
+  fireEvent.click(screen.getByText("Run test"));
+  await waitFor(() =>
+    expect(api.simulate).toHaveBeenCalledWith("demo", {
+      agent: "", scenario: "review", revision: 3, mode: "simulated", allow_models: true, memory: "copy",
+    }),
+  );
+});
+
+test("a verified proposal summarizes how many runs passed on each version", async () => {
+  const q = {
+    ...proposed,
+    status: "failed",
+    summary: [
+      { scenario: "review", mode: "simulated", runs: 3, required: 2, baseline_runs: 3, baseline_passed: 1,
+        candidate_passed: 2, passed: false, problems: ["Critical check failed in run 2"] },
+    ],
+  };
+  api.proposals = mock(async () => [q]);
+  api.proposal = mock(async () => q);
+  start();
+  fireEvent.click(await screen.findByText("Open proposal"));
+  await screen.findByText("Current 1 of 3");
+  expect(screen.getByText("New 2 of 3, needs 2")).toBeTruthy();
+  expect(screen.getByText("Critical check failed in run 2")).toBeTruthy();
 });

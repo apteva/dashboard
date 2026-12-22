@@ -1,3 +1,4 @@
+import { tr } from "./systemText";
 import { useNativeMessage } from "../../hooks/useNativeMessage";
 import { Exchange, InteractionTrace } from "../../components/InteractionTrace";
 import { useEffect, useRef, useState } from "react";
@@ -97,13 +98,13 @@ export function SystemRuntimePanel({
     <div className="space-y-4 text-text">
       <div className="flex items-center gap-2">
         {routesOnly ? (
-          <span className="text-xs font-medium text-text-muted">Live configuration</span>
+          <span className="text-xs font-medium text-text-muted">{tr("Live configuration")}</span>
         ) : (
-          <h4 className="font-bold">{captureOnly ? "Choose an execution" : "Permitted routes"}</h4>
+          <h4 className="font-bold">{captureOnly ? tr("Choose an execution") : tr("Permitted routes")}</h4>
         )}
         {runtime && <span className={chip}>v{runtime.revision}</span>}
         <button
-          aria-label="Refresh communication"
+          aria-label={tr("Refresh communication")}
           className={chip + " ml-auto"}
           onClick={() => setRefresh((x) => x + 1)}
         >
@@ -116,23 +117,23 @@ export function SystemRuntimePanel({
         </p>
       )}
       {captureOnly && draft && (
-        <p className="text-xs text-text-muted">Save or discard your draft before capturing an execution.</p>
+        <p className="text-xs text-text-muted">{tr("Save or discard your draft before capturing an execution.")}</p>
       )}
       {!captureOnly && draft && (
         <p className="text-xs text-accent">
-          Showing the active definition. Unsaved edits and historical revisions have no effect here.
+          {tr("Showing the active definition. Unsaved edits and historical revisions have no effect here.")}
         </p>
       )}
       {runtime && !runtime.enabled && (
         <p className="text-sm text-text-muted">
-          Create an agent to send a live message.
+          {tr("Create an agent to send a live message.")}
         </p>
       )}
       {runtime?.enabled && (
         <>
           <div className={card + " divide-y divide-border"}>
             {!runtime.relationships?.length && (
-              <p className="p-3 text-xs text-text-muted">No agent-to-agent routes.</p>
+              <p className="p-3 text-xs text-text-muted">{tr("No agent-to-agent routes.")}</p>
             )}
             {runtime.relationships?.map((edge) => (
               <div className="flex gap-2 flex-wrap items-center p-3 text-sm" key={edge.from + "." + edge.to}>
@@ -150,14 +151,14 @@ export function SystemRuntimePanel({
           </div>
           {Object.entries(runtime.groups ?? {}).map(([group, g]) => (
             <p key={group} className="text-xs text-text-muted">
-              <strong className="text-text">{group}</strong> · {g.agents?.join(", ") || "No members"}
+              <strong className="text-text">{group}</strong> · {g.agents?.join(", ") || tr("No members")}
             </p>
           ))}
           {!routesOnly && options.length > 0 && (
             <div className={card + " p-3 space-y-3"}>
               <div className="flex flex-wrap gap-2 items-center">
                 <label htmlFor="system-destination" className="font-bold text-sm">
-                  Live input
+                  {tr("Live input")}
                 </label>
                 <select
                   id="system-destination" disabled={sending}
@@ -167,7 +168,7 @@ export function SystemRuntimePanel({
                     selectTarget(e.target.value);
                   }}
                 >
-                  {!target && <option value="">Select a destination…</option>}
+                  {!target && <option value="">{tr("Select a destination…")}</option>}
                   {options.map(([value, name]) => (
                     <option key={value} value={value}>{name}</option>
                   ))}
@@ -175,24 +176,24 @@ export function SystemRuntimePanel({
               </div>
               <textarea
                 disabled={sending}
-                aria-label="Message to system"
+                aria-label={tr("Message to system")}
                 rows={2}
                 className="w-full rounded border border-border bg-bg-card p-2 text-sm"
-                placeholder="Send work to a running agent…"
+                placeholder={tr("Send work to a running agent…")}
                 value={message}
                 onChange={(e) => {
                   setMessage(e.target.value);
                 }}
               />
               <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-xs text-text-muted">Uses the live agent and its real tools.</span>
+                <span className="text-xs text-text-muted">{tr("Uses the live agent and its real tools.")}</span>
                 <button
                   disabled={sending || !target || !message.trim()}
                   onClick={() => target && void send(target.startsWith("interface:") ? { interface: target.slice(10) } : { agent: target })}
                   className="ml-auto bg-accent text-bg inline-flex gap-2 items-center px-3 py-2 rounded text-xs font-bold disabled:opacity-50"
                 >
                   <Send size={14} />
-                  {sending ? "Sending…" : "Send input"}
+                  {sending ? tr("Sending…") : tr("Send input")}
                 </button>
               </div>
               {sendError && (
@@ -204,8 +205,8 @@ export function SystemRuntimePanel({
           )}
         </>
       )}
-      {mode === "live" && <h4 className="font-bold">Execution history</h4>}
-      {history && !traces.size && <p className="text-sm text-text-muted">No interactions on this page.</p>}
+      {mode === "live" && <h4 className="font-bold">{tr("Execution history")}</h4>}
+      {history && !traces.size && <p className="text-sm text-text-muted">{tr("No interactions on this page.")}</p>}
       {[...traces.values()].map((item) => (
         <div className={card} key={item.trace_id}>
           <button
@@ -236,12 +237,12 @@ export function SystemRuntimePanel({
       ))}
       {history?.next && (
         <button className={chip} onClick={() => setCursor(history.next!)}>
-          Earlier interactions
+          {tr("Earlier interactions")}
         </button>
       )}
       {cursor && (
         <button className={chip} onClick={() => setCursor("")}>
-          Latest interactions
+          {tr("Latest interactions")}
         </button>
       )}
     </div>
@@ -257,7 +258,7 @@ export function SystemRuntimePanel({
         ? "No agents in this project"
         : count === 0
           ? "No agent-to-agent routes"
-          : count + (count === 1 ? " active route" : " active routes");
+          : (count === 1 ? tr("1 active route") : tr("{{n}} active routes", { n: count }));
   return (
     <Section title="Permitted routes" icon={Route} initiallyOpen={initiallyOpen} description={description}>
       {panel}

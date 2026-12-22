@@ -1,8 +1,9 @@
+import { tr } from "./systemText";
 import type { SystemPreview } from "../../api";
 
 function Value({ value }: { value: unknown }) {
   if (value == null) return <>—</>;
-  if (typeof value === "boolean") return <>{value ? "Yes" : "No"}</>;
+  if (typeof value === "boolean") return <>{value ? tr("Yes") : tr("No")}</>;
   if (typeof value !== "object")
     return <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{String(value) || "—"}</span>;
   if (Array.isArray(value))
@@ -15,7 +16,7 @@ function Value({ value }: { value: unknown }) {
         ))}
       </ul>
     ) : (
-      <>None</>
+      <>{tr("None")}</>
     );
   return (
     <dl className="border-l border-border pl-3 space-y-2">
@@ -48,7 +49,7 @@ export function SystemChanges({ changes }: { changes: SystemPreview["changes"] }
             >
               {sides.map((side) => (
                 <div key={side} className="min-w-0">
-                  <div className="mb-2 font-bold">{side === "before" ? "Current" : "Proposed"}</div>
+                  <div className="mb-2 font-bold">{side === "before" ? tr("Current") : tr("Proposed")}</div>
                   <Value value={item[side]} />
                 </div>
               ))}

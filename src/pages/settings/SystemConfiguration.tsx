@@ -2,6 +2,7 @@ import { QualityFields } from "./SystemQuality";
 import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck } from "lucide-react";
 import { AgentInstructionsEditor } from "../../components/AgentInstructionsEditor";
 import { ProactivityControl } from "../../components/ProactivityControl";
+import { modeLabels, modeName, tr } from "./systemText";
 import type { System, Agent, EvaluationAccess, Evolution, Verification, Binding } from "./systemTypes";
 import { Field, Amount, Choices, AddKey, Section, button, card, grid, muted, omitKey } from "./SystemFields";
 type Props = { doc: System; edit: (d: System) => void };
@@ -20,6 +21,7 @@ const categories = [
   "metadata",
   "mode",
   "proactivity",
+  "memory",
   "templates",
   "bindings",
   "interfaces",
@@ -38,23 +40,23 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
   return (
     <div className="space-y-4">
       <div className={card}>
-        <h2 className="text-base font-bold">Communication from {agent.name || key}</h2>
+        <h2 className="text-base font-bold">{tr("Communication from {{name}}", { name: agent.name || key })}</h2>
         <p className={muted}>
           {allow
-            ? "All routes are enabled by the project default. Change the default in Settings → Agent system to restrict routes."
-            : "Choose who this agent can contact directly. Replies follow the original request."}
+            ? tr("All routes are enabled by the project default. Change the default in Settings → Agent system to restrict routes.")
+            : tr("Choose who this agent can contact directly. Replies follow the original request.")}
         </p>
         {!peers.length ? (
-          <p className={muted}>Add another agent to configure routes.</p>
+          <p className={muted}>{tr("Add another agent to configure routes.")}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className={muted}>
                 <tr>
-                  <th className="text-left">Agent</th>
+                  <th className="text-left">{tr("Agent")}</th>
                   {actions.map((a) => (
-                    <th className="text-center p-2 capitalize" key={a}>
-                      {a}
+                    <th className="text-center p-2 first-letter:uppercase" key={a}>
+                      {tr(a)}
                     </th>
                   ))}
                 </tr>
@@ -71,7 +73,7 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
                             type="checkbox"
                             className="accent-accent size-4"
                             aria-label={
-                              { send: "Send to", request: "Request from", delegate: "Delegate to" }[action] +
+                              { send: tr("Send to"), request: tr("Request from"), delegate: tr("Delegate to") }[action] +
                               " · " +
                               k
                             }
@@ -119,17 +121,16 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
         />
       </div>
       <div className={card}>
-        <h2 className="font-bold">Specialist proposals</h2>
+        <h2 className="font-bold">{tr("Specialist proposals")}</h2>
         <p className={muted}>
-          By default this agent follows project policy. It can suggest an existing template or design a new role.
-          Original roles require owner approval. Change this setting only to restrict this agent.
+          {tr("By default this agent follows project policy. It can suggest an existing template or design a new role. Original roles require owner approval. Change this setting only to restrict this agent.")}
         </p>
         <div className={grid}>
           <Field
             label="Specialist policy"
             value={!agent.creation ? "project" : !agent.creation.max_children ? "off" : agent.creation.allow_generated ? "generated" : "templates"}
             options={["project", "off", ...(templates.length || (agent.creation?.max_children && !agent.creation.allow_generated) ? ["templates"] : []), "generated"]}
-            labels={{ project: "Use project policy", off: "Disabled", templates: "Selected templates only", generated: "Custom limits and AI-generated roles" }}
+            labels={{ project: tr("Use project policy"), off: tr("Disabled"), templates: tr("Selected templates only"), generated: tr("Custom limits and AI-generated roles") }}
             onChange={(mode) =>
               update({
                 creation: mode === "project" ? undefined : mode === "off" ? { max_children: 0 } : {
@@ -153,9 +154,10 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
           <>
             <p className={muted}>
               {agent.creation.allow_generated
-                ? "Use a selected template when it fits. A new role can be proposed without a template and always needs owner approval."
-                : "Select the templates this agent may use. With no selection it cannot propose a specialist."}
-              {" "}Specialists can only receive apps and permissions the parent already has.
+                ? tr("Use a selected template when it fits. A new role can be proposed without a template and always needs owner approval.")
+                : tr("Select the templates this agent may use. With no selection it cannot propose a specialist.")}
+              {" "}
+              {tr("Specialists can only receive apps and permissions the parent already has.")}
             </p>
             {templates.length > 0 && (
               <Choices
@@ -168,9 +170,23 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
           </>
         )}
       </div>
-      <details className={card}>
-        <summary className="cursor-pointer font-bold">Propose role changes</summary>
-        <p className={muted}>Edit this role in the project draft to test changes before deployment.</p>
+      <p className={muted}>
+        {tr("Name, model, mode and apps are in this agent’s own settings. To test a change before it goes live, use Settings → Agent system → Agent roles.")}
+      </p>
+    </div>
+  );
+}
+
+/** Edits one role in the project draft, so it can be tested before it goes live. */
+function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
+  const templates = keys(doc.templates);
+  const agent = doc.agents[key];
+  const update = (change: Partial<Agent>) =>
+    edit({ ...doc, agents: { ...doc.agents, [key]: { ...agent, ...change } } });
+  return (
+    <details className={card}>
+      <summary className="cursor-pointer font-bold">{agent.name || key}</summary>
+      <div className="space-y-4">
         <div className={grid}>
           <Field
             label="Display name"
@@ -191,15 +207,29 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
             placeholder="Inherit"
             onChange={(mode) => update({ mode: (mode || undefined) as Agent["mode"] })}
           />
+          <Field
+            label="Memory level"
+            value={agent.memory}
+            options={["off", "notes", "notes+flush", "retrieval", "learning"]}
+            labels={{
+              off: tr("Off"),
+              notes: tr("Notes"),
+              "notes+flush": tr("Notes, saved automatically"),
+              retrieval: tr("Notes and search"),
+              learning: tr("Notes, search and learning"),
+            }}
+            placeholder="Inherit"
+            onChange={(memory) => update({ memory: (memory || undefined) as Agent["memory"] })}
+          />
         </div>
         <AgentInstructionsEditor
           key={key}
           compact
           agentName={agent.name || key}
-          inputLabel="Instructions"
+          inputLabel={tr("Instructions")}
           value={agent.instructions ?? ""}
           placeholder={
-            agent.template ? "Inherit template instructions" : "Describe the role and its responsibilities"
+            agent.template ? tr("Inherit template instructions") : tr("Describe the role and its responsibilities")
           }
           onChange={(instructions) => update({ instructions: instructions || undefined })}
         />
@@ -235,7 +265,7 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
               disabled={agent.proactivity === undefined}
               onClick={() => update({ proactivity: undefined })}
             >
-              Reset to inherited proactivity
+              {tr("Reset to inherited proactivity")}
             </button>
           </div>
         </div>
@@ -254,8 +284,8 @@ export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agent
             })
           }
         />
-      </details>
-    </div>
+      </div>
+    </details>
   );
 }
 
@@ -264,7 +294,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
     templates = keys(doc.templates);
   const soleAgent = agents.length === 1 ? agents[0] : "";
   const names = Object.fromEntries(agents.map((k) => [k, doc.agents[k].name || k]));
-  const count = (n: number, label: string, plural = label + "s") => n + " " + (n === 1 ? label : plural);
+  const count = (n: number, label: string, plural = label + "s") => n + " " + tr(n === 1 ? label : plural);
   const patchPolicies = (p: System["policies"]) => edit({ ...doc, policies: { ...doc.policies, ...p } });
   const bind = (k: string, b: Binding) =>
     edit({ ...doc, bindings: { ...doc.bindings, capabilities: { ...doc.bindings?.capabilities, [k]: b } } });
@@ -277,14 +307,14 @@ export function TeamConfiguration({ doc, edit }: Props) {
         description={
           count(agents.length, "agent") +
           " · " +
-          (doc.policies?.communication === "allow" ? "All agents" : "Only permitted routes")
+          (doc.policies?.communication === "allow" ? tr("All agents") : tr("Only permitted routes"))
         }
       >
         <div className="grid gap-4 @lg:grid-cols-2">
           <Field label="System name" value={doc.name} onChange={(name) => edit({ ...doc, name })} />
           <Field
             label="Default communication"
-            labels={{ deny: "Only permitted routes", allow: "All agents" }}
+            labels={{ deny: tr("Only permitted routes"), allow: tr("All agents") }}
             value={doc.policies?.communication ?? "deny"}
             options={["deny", "allow"]}
             onChange={(communication) => patchPolicies({ communication: communication as "deny" | "allow" })}
@@ -304,19 +334,29 @@ export function TeamConfiguration({ doc, edit }: Props) {
           />
         </div>
       </Section>
+      {agents.length > 0 && (
+        <Section
+          title="Agent roles"
+          icon={Bot}
+          description={tr("Change instructions, model or apps, then test the change before it goes live")}
+        >
+          {agents.map((k) => (
+            <AgentRole key={k} doc={doc} edit={edit} agentKey={k} />
+          ))}
+        </Section>
+      )}
       <Section
         title="Agent templates"
         icon={LayoutTemplate}
         description={count(templates.length, "template")}
       >
         <p className={muted}>
-          Templates are optional. Agents can reuse one that fits or propose an original role.
-          Set individual restrictions under Agents → Communication → Specialist proposals.
+          {tr("Templates are optional. Agents can reuse one that fits or propose an original role. Set individual restrictions under Agents → Communication → Specialist proposals.")}
         </p>
         {templates.map((k) => (
           <Field
             key={k}
-            label={k + " template instructions"}
+            label={tr("{{name}} template instructions", { name: k })}
             multi
             value={doc.templates![k].instructions}
             onChange={(instructions) =>
@@ -334,7 +374,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
         {Object.entries(doc.groups ?? {}).map(([k, g]) => (
           <Choices
             key={k}
-            label={"Group " + k}
+            label={tr("Group {{name}}", { name: k })}
             options={agents}
             values={g.agents}
             update={(agents) => edit({ ...doc, groups: { ...doc.groups, [k]: { agents } } })}
@@ -354,7 +394,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
         {Object.entries(doc.interfaces ?? {}).map(([k, x]) => (
           <div key={k} className={settingsGrid}>
             <Field
-              label={k + " type"}
+              label={tr("{{name}} type", { name: k })}
               options={["api", "conversation", "event"]}
               value={x.type}
               onChange={(type) =>
@@ -365,7 +405,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
               }
             />
             <Field
-              label={k + " destination"}
+              label={tr("{{name}} destination", { name: k })}
               options={agents}
               labels={names}
               value={x.agent}
@@ -375,7 +415,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
               className={button}
               onClick={() => edit({ ...doc, interfaces: omitKey(doc.interfaces, k) })}
             >
-              Remove {k}
+              {tr("Remove {{name}}", { name: k })}
             </button>
           </div>
         ))}
@@ -401,18 +441,18 @@ export function TeamConfiguration({ doc, edit }: Props) {
                 count(keys(doc.capabilities).length, "capability", "capabilities"),
                 count(keys(doc.bindings?.models).length, "model"),
               ].join(" · ")
-            : "Connect team capabilities to apps and models."
+            : tr("Connect team capabilities to apps and models.")
         }
       >
         <p className={muted}>
-          Reference installed apps and authorized connections by name. Credentials stay in the project.
+          {tr("Reference installed apps and authorized connections by name. Credentials stay in the project.")}
         </p>
         {keys(doc.capabilities).map((k) => {
           const b = doc.bindings?.capabilities?.[k] ?? ({ type: "app", name: k } as Binding);
           return (
             <div key={k} className={settingsGrid}>
               <Field
-                label={k + " binding"}
+                label={tr("{{name}} binding", { name: k })}
                 options={["app", "connection"]}
                 value={b.type}
                 onChange={(type) =>
@@ -423,16 +463,16 @@ export function TeamConfiguration({ doc, edit }: Props) {
                   })
                 }
               />
-              <Field label={k + " name"} value={b.name} onChange={(name) => bind(k, { ...b, name })} />
+              <Field label={tr("{{name}} name", { name: k })} value={b.name} onChange={(name) => bind(k, { ...b, name })} />
               <Field
-                label={k + " scope"}
+                label={tr("{{name}} scope", { name: k })}
                 value={b.scope ?? "project"}
                 options={["project", "global"]}
                 onChange={(scope) => bind(k, { ...b, scope: scope as Binding["scope"] })}
               />
               {b.type === "connection" && (
                 <Field
-                  label={k + " service"}
+                  label={tr("{{name}} service", { name: k })}
                   value={b.service}
                   onChange={(service) => bind(k, { ...b, service })}
                 />
@@ -459,7 +499,7 @@ export function TeamConfiguration({ doc, edit }: Props) {
             {(["provider", "model"] as const).map((prop) => (
               <Field
                 key={prop}
-                label={k + " " + prop}
+                label={prop === "model" ? tr("{{name}} model", { name: k }) : tr("{{name}} provider", { name: k })}
                 value={m[prop]}
                 onChange={(s) =>
                   edit({
@@ -490,20 +530,16 @@ export function TeamConfiguration({ doc, edit }: Props) {
 }
 
 export function Policies({ doc, edit }: Props) {
-  const p = doc.evaluation_access ?? doc.evaluation ?? {},
+  const p = doc.evaluation_access ?? {},
     e = doc.evolution ?? { mode: "approval" },
     v = e.verification ?? {};
   const ev = (patch: EvaluationAccess) =>
-    edit(
-      doc.evaluation
-        ? { ...doc, evaluation: { ...doc.evaluation, ...patch } }
-        : { ...doc, evaluation_access: { ...doc.evaluation_access, ...patch } },
-    );
-  const evaluations = doc.evaluations ?? (doc.evaluation ? { default: doc.evaluation } : {});
+    edit({ ...doc, evaluation_access: { ...doc.evaluation_access, ...patch } });
+  const evaluations = doc.evaluations ?? {};
   const names = Object.fromEntries(
     Object.entries(evaluations)
       .filter(([, p]) => !p.archived)
-      .map(([id, p]) => [id, p.name ?? "Default evaluation"]),
+      .map(([id, p]) => [id, p.name ?? id]),
   );
   const change = (patch: Partial<Evolution>) => edit({ ...doc, evolution: { ...e, ...patch } });
   const verify = (patch: Verification) => change({ verification: { ...v, ...patch } });
@@ -536,16 +572,12 @@ export function Policies({ doc, edit }: Props) {
         icon={ShieldCheck}
         description={
           (e.mode === "automatic"
-            ? "Automatic deployment"
+            ? tr("Automatic deployment")
             : e.mode === "manual"
-              ? "Manual changes"
-              : "Approval required") +
+              ? tr("Manual changes")
+              : tr("Approval required")) +
           " · " +
-          (v.mode === "sandbox"
-            ? "Sandbox verification"
-            : v.mode === "simulated"
-              ? "Simulated verification"
-              : "Scripted verification")
+          modeName(v.mode)
         }
       >
         {!!Object.keys(names).length && (
@@ -558,8 +590,7 @@ export function Policies({ doc, edit }: Props) {
           />
         )}
         <p className={muted}>
-          Manual reserves proposals for operators. Approval lets agents and Helper submit drafts for owner review.
-          Automatic can deploy eligible verified changes. Original specialist roles always need owner approval.
+          {tr("Manual reserves proposals for operators. Approval lets agents and Helper submit drafts for owner review. Automatic can deploy eligible verified changes. Original specialist roles always need owner approval.")}
         </p>
         <div className={settingsGrid}>
           <Field
@@ -571,32 +602,45 @@ export function Policies({ doc, edit }: Props) {
           <Field
             label="Verification mode"
             options={modes}
+            labels={modeLabels()}
             value={v.mode ?? "scripted"}
             onChange={(s) => verify({ mode: s as Verification["mode"] })}
           />
           <Field
             label="Verify scenarios"
             options={v.evaluations?.length ? ["selected", ...options] : options}
-            labels={{ selected: "Required evaluations only", all: "All scenarios" }}
+            labels={{ selected: tr("Required evaluations only"), all: tr("All scenarios") }}
             value={v.scenarios ?? (v.evaluations?.length ? "selected" : "all")}
             onChange={(scenarios) => verify({ scenarios: scenarios === "selected" ? undefined : scenarios })}
           />
         </div>
         <div className="grid gap-4 items-end @lg:grid-cols-2">
           <Amount
-            label="Verification repetitions"
+            label="Verification runs per scenario"
             min={1}
             max={20}
-            value={v.repetitions ?? 1}
+            value={v.repetitions}
+            placeholder={v.mode && v.mode !== "scripted" ? "3" : tr("3 with a model, 1 for a routing check")}
             update={(repetitions) => verify({ repetitions })}
           />
           <Amount
-            label="Verification score (%)"
+            label="Verification runs that must pass (%)"
             max={100}
-            value={v.minimum_score ?? 100}
-            update={(minimum_score) => verify({ minimum_score })}
+            value={v.pass_rate}
+            placeholder="66"
+            update={(pass_rate) => verify({ pass_rate })}
+          />
+          <Field
+            label="Verification memory"
+            options={["none", "copy"]}
+            labels={{ none: tr("Without memory"), copy: tr("Copy of live memory") }}
+            value={v.memory ?? "none"}
+            onChange={(memory) => verify({ memory: memory === "copy" ? "copy" : undefined })}
           />
         </div>
+        <p className={muted}>
+          {tr("Changes to instructions, model, reasoning, mode, memory or new agents always run the real model, even when a routing check is chosen. Critical checks must pass in every run.")}
+        </p>
         <Choices
           label="Allowed changes"
           options={categories.filter((k) => !e.protected?.includes(k))}
@@ -622,11 +666,10 @@ export function Policies({ doc, edit }: Props) {
             checked={!!v.allow_regressions}
             onChange={(event) => verify({ allow_regressions: event.target.checked })}
           />
-          Allow score regressions
+          {tr("Allow score regressions")}
         </label>
         <p className={muted}>
-          Automatic deployment needs allowed changes and saved scenarios. Save policy changes separately from
-          proposals.
+          {tr("Automatic deployment needs allowed changes and saved scenarios. Save policy changes separately from proposals.")}
         </p>
       </Section>
     </>
