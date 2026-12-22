@@ -108,3 +108,15 @@ test("demo completes with five agents and a published issue", () => {
   expect(end.done).toEqual([true, true, true, true]);
   expect(end.messages.at(-1)).toBe("Issue 12 is live!");
 });
+
+test("system messages reuse the flight path and distinguish failure, reply and delegation",()=>{
+  for (const [operation,label] of [["send","Message"],["request","Request"],["delegate","Delegation"],["reply","Reply"],["publish","Group message"],["legacy","A2A"]] as const){
+    const data={...native, contract:"agent",trace_id:"trace",native:{actor_agent_id:2,operation}} as const;
+    expect(signal("agent.message",data)).toMatchObject({from:"agent:2",to:"agent:4",kind:"a2a",correlation:"trace",label});
+    expect(signal("agent.interaction.failed",data)).toMatchObject({kind:"preview",label:operation+" failed"});
+  }
+  expect(signal("agent.delivery",{...native,contract:"agent",install_id:8,native:{operation:"receive"}}))
+    .toMatchObject({kind:"chat",from:"app:8",to:"agent:4",label:"Input received"});
+  expect(signal("agent.response",{...native,contract:"agent",install_id:8,native:{operation:"reply",actor_agent_id:4}}))
+    .toMatchObject({kind:"chat",from:"agent:4",to:"app:8",label:"Reply sent"});
+});

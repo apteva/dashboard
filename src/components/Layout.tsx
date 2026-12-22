@@ -1,3 +1,4 @@
+import { ProjectDrafts, ProjectSummary, useProjectSummary, failedChecks } from "../hooks/useProjectWork";
 import { HostUIProvider } from "./apps/hostUI";
 import { ProductTour } from "./tour/ProductTour";
 import { PRODUCT_TOUR, requestProductTour } from "./tour/config";
@@ -41,11 +42,13 @@ import {
 // section underneath" threshold — picked empirically.
 const SIDEBAR_APPS_VISIBLE = 5;
 
-type PlatformNavIcon = "dashboard" | "pages" | "agents" | "integrations" | "apps" | "skills" | "usage" | "settings";
+type PlatformNavIcon = "dashboard" | "pages" | "agents" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
 
 const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/": "dashboard",
   "/agents": "agents",
+  "/testing": "testing",
+  "/changes": "changes",
   "/integrations": "integrations",
   "/apps": "apps",
   "/skills": "skills",
@@ -113,6 +116,9 @@ export function Layout() {
     .map((page) => ({ to: `/pages/${encodeURIComponent(page.id)}?${page.scope === "global" || !currentProject ? "scope=global" : `project=${encodeURIComponent(currentProject.id)}`}`, label: page.title }));
   const [sidebarAppsOpen, setSidebarAppsOpen] = useState(false);
   const location = useLocation();
+  const { user, logout } = useAuth();
+  const summary = useProjectSummary(user && !allProjects ? currentProject?.id : undefined);
+  const failures = failedChecks(summary.health);
   const navigate = useNavigate();
   // The sidebar picker is the one place that chooses the project scope.
   // A project page belongs to one project, so leaving that project leaves the
@@ -121,6 +127,10 @@ export function Layout() {
     if (value === ALL_PROJECTS_VALUE) selectAllProjects();
     else setCurrentProject(projects.find((p) => p.id === value) || null);
     const params = new URLSearchParams(location.search);
+    if (location.pathname === "/changes" || location.pathname === "/testing") {
+      const tab = params.get("tab");
+      navigate(location.pathname + (tab ? "?tab="+encodeURIComponent(tab) : ""));
+    }
     if (location.pathname.startsWith("/pages/") && params.get("project") && params.get("project") !== value) navigate("/");
   };
   // Links that name a scope (`/?scope=all`, `/analytics?project=…`) set the
@@ -128,7 +138,7 @@ export function Layout() {
   // A project page link keeps its parameter and moves the sidebar to the
   // page's project.
   useEffect(() => {
-    if (!projectsLoaded) return;
+    if (!projectsLoaded || location.pathname === "/system") return;
     const params = new URLSearchParams(location.search);
     const sync = scopeFromLink(location.pathname, params, projects.map((p) => p.id));
     if (!sync) return;
@@ -146,7 +156,6 @@ export function Layout() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectsLoaded, location.pathname, location.search]);
-  const { user, logout } = useAuth();
   useUILayoutRefresh(!!user);
   const tourDismissed = useProductTourDismissed();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -331,6 +340,7 @@ export function Layout() {
   const primaryNav = [
     { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
+    { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
   const manageNav = [
     { to: "/integrations", label: t("nav.integrations"), section: "nav.integrations" },
@@ -843,7 +853,9 @@ export function Layout() {
           </div>
         </div>
         <div data-tour="page" className="flex-1 min-h-0 overflow-hidden">
-          <Suspense fallback={<p className="p-4 text-sm text-text-muted">Loading…</p>}><Outlet /></Suspense>
+          <ProjectSummary.Provider value={summary}>
+            <ProjectDrafts key={user ? user.id : "anonymous"}><Suspense fallback={<p className="p-4 text-sm text-text-muted">Loading…</p>}><Outlet /></Suspense></ProjectDrafts>
+          </ProjectSummary.Provider>
         </div>
       </main>
 
@@ -986,7 +998,7 @@ function SidebarLink({
   compact = false,
   onNavigate,
 }: {
-  item: { to: string; label: string };
+  item: { to: string; label: string; badge?:number };
   navItems: { to: string; label: string }[];
   iconUrl?: string;
   iconStyle?: "image" | "monochrome";
@@ -1028,6 +1040,7 @@ function SidebarLink({
         <SidebarPlatformIcon name={platformIcon} compact={compact} />
       ) : null}
       <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+      {item.badge && <span className={compact ? "sr-only" : "ml-auto rounded-md bg-accent/10 text-accent text-xs px-2 py-0.5 tabular-nums"}>{item.badge}</span>}
     </NavLink>
   );
 }
@@ -1036,6 +1049,8 @@ function SidebarPlatformIcon({ name, compact = false }: { name: PlatformNavIcon;
   const paths: Record<PlatformNavIcon, ReactNode> = {
     dashboard: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     pages: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
+    testing: <path d="M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/>,
+    changes: <><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9q0-4-4-4h-3m3-3-3 3 3 3"/></>,
     agents: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2" /><path d="M17 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1" /></>,
     integrations: <><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" /></>,
     apps: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M17.5 14v7m-3.5-3.5h7" /></>,

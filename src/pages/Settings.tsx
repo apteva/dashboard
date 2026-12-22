@@ -19,6 +19,7 @@ const Appearance = lazy(() => import("./settings/GeneralSettings").then(m => ({ 
 const Interface = lazy(() => import("./settings/GeneralSettings").then(m => ({ default: m.InterfaceTab })));
 const Account = lazy(() => import("./settings/AccountSettings").then(m => ({ default: m.AccountTab })));
 const Projects = lazy(() => import("./settings/ProjectSettings").then(m => ({ default: m.ProjectsTab })));
+const AgentSystemSettings = lazy(() => import("./ProjectPages").then(m => ({ default: m.AgentSystemSettings })));
 const Presets = lazy(() => import("../components/projects/PresetSettings").then(m => ({ default: m.PresetSettings })));
 const Pages = lazy(() => import("../components/pages/PagesSettings").then(m => ({ default: m.PagesSettings })));
 const Providers = lazy(() => import("./settings/ProviderSettings").then(m => ({ default: m.ProvidersTab })));
@@ -45,6 +46,7 @@ function Screen({ id }: { id: string }) {
     case "appearance": return <Appearance />;
     case "interface": return <Interface />;
     case "projects": return <Projects />;
+    case "agent-system": return <AgentSystemSettings />;
     case "presets": return <Presets />;
     case "pages": return <Pages />;
     case "providers": return <Providers />;
@@ -150,7 +152,7 @@ export function Settings() {
         {SETTINGS_SECTIONS.map(item => <button key={item.id} type="button" onClick={() => openSection(item.id)} aria-current={section.id === item.id && !searching ? "page" : undefined} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition-colors focus-visible:outline-accent ${section.id === item.id && !searching ? "bg-accent/10 font-semibold text-accent" : "text-text-muted hover:bg-bg-hover hover:text-text"}`}><SectionIcon section={item.id} />{item.title}</button>)}
         <p className="mt-auto px-3 pt-6 text-[11px] leading-relaxed text-text-dim">Settings stay available in every interface mode. Your account permissions control what you can change.</p>
       </nav>
-      <main ref={scrollArea} className="page-safe-bottom min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main ref={scrollArea} className="page-safe-bottom relative min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="w-full">
           {searching ? <section className="space-y-4"><h2 className="text-base font-semibold">{entries.length} setting{entries.length === 1 ? "" : "s"} found</h2>{entries.length ? cards : <p className="text-sm text-text-muted">No settings match “{query}”. Try “public URL”, “Helper”, or “password”.</p>}<button onClick={() => setQuery("")} className="text-sm text-accent">Clear search</button></section> : <>
             {screen && <div className="mb-5 flex flex-wrap items-center gap-3">{!directSection && <button onClick={() => openSection(section.id)} className="min-h-9 text-xs text-accent hover:underline">← {section.title}</button>}<span className="text-xs text-text-dim">{settingsScopeLabel(screen, currentProject?.name)}</span>{hasChanges && <span role="status" className="text-xs text-warn">Unsaved changes</span>}</div>}

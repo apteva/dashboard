@@ -2,6 +2,8 @@
   "nav": {
     "dashboard": "Dashboard",
     "pages": "Pages",
+    "testing": "Testing",
+    "changes": "Changes",
     "agents": "Agents",
     "tasks": "Tasks",
     "activity": "Activity",

@@ -78,7 +78,7 @@ export function ProjectsTab() {
 
       <div className="space-y-3">
         {projects.map((p) => (
-          <div key={p.id} className={`border rounded-lg p-4 bg-bg-card flex items-center justify-between ${currentProject?.id === p.id ? "border-accent" : "border-border"}`}>
+          <div key={p.id} className={`border rounded-lg p-4 bg-bg-card flex flex-wrap gap-3 items-center justify-between ${currentProject?.id === p.id ? "border-accent" : "border-border"}`}>
             <div className="flex items-center gap-3">
               <div className="w-3 h-3 rounded-full" style={{ backgroundColor: p.color }} />
               <div>
@@ -86,7 +86,7 @@ export function ProjectsTab() {
                 {p.description && <p className="text-text-dim text-xs mt-0.5">{p.description}</p>}
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               {currentProject?.id !== p.id && (
                 <button onClick={() => setCurrentProject(p)} className="text-xs text-accent hover:text-accent-hover transition-colors">
                   Switch

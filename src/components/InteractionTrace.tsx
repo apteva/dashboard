@@ -1,0 +1,68 @@
+import { ScenarioCapture } from "./ScenarioCapture";
+import { useEffect, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { projectSystems, type Interaction, type InteractionHistory } from "../api";
+
+const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
+const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name;
+function Status({ item }: {item: Interaction}) {
+  const status = item.status === "unanswered" ? "No answer" : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
+    item.outcome === "failed" && ["delivered","settled"].includes(item.status) ? "failed" : item.status;
+  const problem = status === "failed" || status === "unknown" || status === "No answer";
+  const waiting = status === "pending" || status === "delivering";
+  return <span className={"inline-flex items-center gap-1.5 text-xs capitalize " +
+    (problem ? "text-red" : waiting ? "text-accent" : status === "Turn finished" ? "text-text-muted" : "text-green")}>
+    <span className="h-1.5 w-1.5 rounded-full bg-current"/>{status}
+  </span>;
+}
+
+export function Exchange({item}: {item: Interaction}) {
+  return <div className="flex items-center flex-wrap gap-2 min-w-0 text-xs">
+    <strong className="break-all">{who(item.from)}</strong>
+    <ArrowRight className="text-accent" size={14} aria-hidden/>
+    <strong className="break-all">{who(item.to)}</strong>
+    <span className="text-text-muted capitalize">{item.action}</span>
+    <Status item={item}/>
+    <time className="text-text-muted ml-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+  </div>;
+}
+
+export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOnly}: {onSaved?:()=>Promise<void>; readOnly?:boolean; projectId: string; trace: string; refresh?: number}) {
+  const [data, setData] = useState<InteractionHistory>();
+  const [error, setError] = useState("");
+  const [cursor, setCursor] = useState("");
+  useEffect(() => {
+    let closed = false;
+    void projectSystems.interactions(projectId, trace, cursor).then(page => {
+      if (!closed) { setData(page); setError(""); }
+    }, e => { if (!closed) setError(String(e)); });
+    return () => { closed = true; };
+  }, [projectId, trace, refresh, cursor]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!data) return <p role="status">Loading trace…</p>;
+  return <div className="space-y-3">
+    <div className="text-xs text-text-muted break-all">Trace {trace}</div>
+    {!readOnly && data.interactions.length>0 && <ScenarioCapture key={trace} project={projectId} source={{trace_id:trace}} onSaved={onSaved}/>}
+    {!data.interactions.length && <div className="text-sm text-text-muted">No interaction details available.</div>}
+    {data.next && <button className={chip} onClick={() => setCursor(data.next!)}>Earlier steps</button>}
+    <TraceItems items={data.interactions.slice().reverse()}/>
+    {cursor && <button className={chip} onClick={() => setCursor("")}>Latest steps</button>}
+  </div>;
+}
+
+
+export function TraceItems({items}:{items:Interaction[]}) {
+  return <>
+    {items.map(item => <article key={item.id} className="pl-3 border-l-2 border-border space-y-2">
+      <Exchange item={item}/>
+      {item.problem && <p className="text-xs text-red">{item.problem}</p>}
+      <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">{item.message}</div>
+      {item.steps?.map((step,i) => <div key={i} className="flex flex-wrap gap-2 text-xs text-text-muted">
+        <time>{new Date(step.time).toLocaleTimeString()}</time>
+        <span>{step.type}</span><strong className="text-text">{step.name}</strong>
+        {step.success === false && <span className="text-red">Failed</span>}
+      </div>)}
+      <div className="text-xs text-text-dim break-all">v{item.revision} · {item.id}{item.lifecycle && " · " + item.lifecycle}</div>
+    </article>)}
+  </>;
+}

@@ -240,3 +240,27 @@ test("Live team reads an export on open and AppBus change without replaying olde
     Object.assign(projectActivity, previous.api);
   }
 });
+
+test("native System inspection keeps app metadata and agent details without an embedded chat", () => {
+  const props = {
+    agents: [{ id: 7, name: "Research", project_id: "p", status: "running" }],
+    apps: [{ install_id: 8, name: "Conversations", activity_view: "conversation", project_id: "p", status: "running" }],
+    connections: [], errors: [], projectId: "p", projectNames: new Map(),
+    system: { edges: new Map([[7, ["app:8"]]]), activity: new Map(), states: new Map(), resources: new Map() },
+    widgetContext: { configurationPreview: true },
+  } as unknown as SystemWidgetProps;
+  const team = (nativeOnly: boolean) => <MemoryRouter><LiveTeam {...props} nativeOnly={nativeOnly} /></MemoryRouter>;
+  const view = render(team(true));
+  fireEvent.click(view.getByText("Research"));
+  expect(view.queryByText("Open in Conversations")).toBeNull();
+  expect(view.getByText("Configure agent")).toBeTruthy();
+  fireEvent.click(view.getByLabelText("Close panel"));
+  fireEvent.click(view.container.querySelector('[data-station="app:8"] button')!);
+  expect(view.queryByText("Chat with")).toBeNull();
+  expect(view.getByText(/running · 0 tools/)).toBeTruthy();
+  fireEvent.click(view.getByLabelText("Close panel"));
+  view.rerender(team(false));
+  fireEvent.click(view.getByText("Research"));
+  expect(view.getByText("Open in Conversations")).toBeTruthy();
+  expect(view.queryByText("Message Research")).toBeNull(); // Configuration preview never sends live messages.
+});

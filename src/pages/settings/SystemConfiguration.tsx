@@ -1,0 +1,678 @@
+import { QualityFields } from "./SystemQuality";
+import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck } from "lucide-react";
+import { AgentInstructionsEditor } from "../../components/AgentInstructionsEditor";
+import { ProactivityControl } from "../../components/ProactivityControl";
+import { modeLabels, modeName, tr } from "./systemText";
+import type { System, Agent, EvaluationAccess, Evolution, Verification, Binding } from "./systemTypes";
+import { Field, Amount, Choices, AddKey, Section, button, card, grid, muted, omitKey } from "./SystemFields";
+type Props = { doc: System; edit: (d: System) => void };
+const keys = (obj?: object) => Object.keys(obj ?? {});
+const settingsGrid = "grid gap-4 items-end @lg:grid-cols-2 @2xl:grid-cols-3";
+const modes = ["scripted", "simulated", "sandbox"];
+const categories = [
+  "instructions",
+  "model",
+  "reasoning",
+  "communication",
+  "create_agent",
+  "capabilities",
+  "permissions",
+  "groups",
+  "metadata",
+  "mode",
+  "proactivity",
+  "memory",
+  "templates",
+  "bindings",
+  "interfaces",
+];
+
+export function AgentConfiguration({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
+  const agents = keys(doc.agents),
+    templates = keys(doc.templates);
+  const agent = doc.agents[key];
+  function update(change: Partial<Agent>) {
+    edit({ ...doc, agents: { ...doc.agents, [key]: { ...agent, ...change } } });
+  }
+  const allow = doc.policies?.communication === "allow";
+  const actions = ["send", "request", "delegate"] as const;
+  const peers = agents.filter((k) => k !== key);
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <h2 className="text-base font-bold">{tr("Communication from {{name}}", { name: agent.name || key })}</h2>
+        <p className={muted}>
+          {allow
+            ? tr("All routes are enabled by the project default. Change the default in Settings → Agent system to restrict routes.")
+            : tr("Choose who this agent can contact directly. Replies follow the original request.")}
+        </p>
+        {!peers.length ? (
+          <p className={muted}>{tr("Add another agent to configure routes.")}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className={muted}>
+                <tr>
+                  <th className="text-left">{tr("Agent")}</th>
+                  {actions.map((a) => (
+                    <th className="text-center p-2 first-letter:uppercase" key={a}>
+                      {tr(a)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {peers.map((k) => (
+                  <tr key={k} className="border-t border-border">
+                    <th className="py-3 font-medium">{doc.agents[k].name || k}</th>
+                    {actions.map((action) => {
+                      const values = agent.communication?.[action] ?? [];
+                      return (
+                        <td key={action} className="text-center">
+                          <input
+                            type="checkbox"
+                            className="accent-accent size-4"
+                            aria-label={
+                              { send: tr("Send to"), request: tr("Request from"), delegate: tr("Delegate to") }[action] +
+                              " · " +
+                              k
+                            }
+                            disabled={allow}
+                            checked={allow || values.includes(k)}
+                            onChange={(e) => {
+                              const next = e.target.checked ? [...values, k] : values.filter((v) => v !== k);
+                              update({
+                                communication: {
+                                  ...agent.communication,
+                                  [action]: next.length ? next : undefined,
+                                },
+                              });
+                            }}
+                          />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Choices
+          label="Group membership"
+          options={keys(doc.groups)}
+          values={keys(doc.groups).filter((k) => doc.groups![k].agents.includes(key))}
+          update={(selected) =>
+            edit({
+              ...doc,
+              groups: Object.fromEntries(
+                Object.entries(doc.groups ?? {}).map(([k, g]) => {
+                  const included = g.agents.includes(key);
+                  return [
+                    k,
+                    included === selected.includes(k)
+                      ? g
+                      : { ...g, agents: included ? g.agents.filter((a) => a !== key) : [...g.agents, key] },
+                  ];
+                }),
+              ),
+            })
+          }
+        />
+      </div>
+      <div className={card}>
+        <h2 className="font-bold">{tr("Specialist proposals")}</h2>
+        <p className={muted}>
+          {tr("By default this agent follows project policy. It can suggest an existing template or design a new role. Original roles require owner approval. Change this setting only to restrict this agent.")}
+        </p>
+        <div className={grid}>
+          <Field
+            label="Specialist policy"
+            value={!agent.creation ? "project" : !agent.creation.max_children ? "off" : agent.creation.allow_generated ? "generated" : "templates"}
+            options={["project", "off", ...(templates.length || (agent.creation?.max_children && !agent.creation.allow_generated) ? ["templates"] : []), "generated"]}
+            labels={{ project: tr("Use project policy"), off: tr("Disabled"), templates: tr("Selected templates only"), generated: tr("Custom limits and AI-generated roles") }}
+            onChange={(mode) =>
+              update({
+                creation: mode === "project" ? undefined : mode === "off" ? { max_children: 0 } : {
+                  max_children: agent.creation?.max_children || 1,
+                  ...(mode === "generated" ? { allow_generated: true } : {}),
+                  ...(agent.creation?.templates?.length ? { templates: agent.creation.templates } : {}),
+                },
+              })
+            }
+          />
+          {agent.creation && agent.creation.max_children > 0 && (
+            <Amount
+              label="Maximum children"
+              min={1}
+              value={agent.creation.max_children}
+              update={(n) => update({ creation: { ...agent.creation!, max_children: n ?? 1 } })}
+            />
+          )}
+        </div>
+        {agent.creation && agent.creation.max_children > 0 && (
+          <>
+            <p className={muted}>
+              {agent.creation.allow_generated
+                ? tr("Use a selected template when it fits. A new role can be proposed without a template and always needs owner approval.")
+                : tr("Select the templates this agent may use. With no selection it cannot propose a specialist.")}
+              {" "}
+              {tr("Specialists can only receive apps and permissions the parent already has.")}
+            </p>
+            {templates.length > 0 && (
+              <Choices
+                label="May create from templates"
+                options={templates}
+                values={agent.creation.templates}
+                update={(selected) => update({ creation: { ...agent.creation!, templates: selected.length ? selected : undefined } })}
+              />
+            )}
+          </>
+        )}
+      </div>
+      <p className={muted}>
+        {tr("Name, model, mode and apps are in this agent’s own settings. To test a change before it goes live, use Settings → Agent system → Agent roles.")}
+      </p>
+    </div>
+  );
+}
+
+/** Edits one role in the project draft, so it can be tested before it goes live. */
+function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
+  const templates = keys(doc.templates);
+  const agent = doc.agents[key];
+  const update = (change: Partial<Agent>) =>
+    edit({ ...doc, agents: { ...doc.agents, [key]: { ...agent, ...change } } });
+  return (
+    <details className="min-w-0 rounded-lg border border-border bg-bg-card p-4">
+      <summary className="cursor-pointer font-bold">{agent.name || key}</summary>
+      <div className="mt-4 space-y-4">
+        <div className={grid}>
+          <Field
+            label="Display name"
+            value={agent.name}
+            onChange={(name) => update({ name: name || undefined })}
+          />
+          <Field
+            label="Agent template"
+            value={agent.template}
+            options={templates}
+            placeholder="No template"
+            onChange={(template) => update({ template: template || undefined })}
+          />
+          <Field
+            label="Agent mode"
+            value={agent.mode}
+            options={["cautious", "learn", "autonomous"]}
+            placeholder="Inherit"
+            onChange={(mode) => update({ mode: (mode || undefined) as Agent["mode"] })}
+          />
+          <Field
+            label="Memory level"
+            value={agent.memory}
+            options={["off", "notes", "notes+flush", "retrieval", "learning"]}
+            labels={{
+              off: tr("Off"),
+              notes: tr("Notes"),
+              "notes+flush": tr("Notes, saved automatically"),
+              retrieval: tr("Notes and search"),
+              learning: tr("Notes, search and learning"),
+            }}
+            placeholder="Inherit"
+            onChange={(memory) => update({ memory: (memory || undefined) as Agent["memory"] })}
+          />
+        </div>
+        <AgentInstructionsEditor
+          key={key}
+          compact
+          agentName={agent.name || key}
+          inputLabel={tr("Instructions")}
+          value={agent.instructions ?? ""}
+          placeholder={
+            agent.template ? tr("Inherit template instructions") : tr("Describe the role and its responsibilities")
+          }
+          onChange={(instructions) => update({ instructions: instructions || undefined })}
+        />
+        <div className={grid}>
+          <Field
+            label="Model binding"
+            value={agent.model}
+            options={keys(doc.bindings?.models)}
+            placeholder="Default"
+            onChange={(model) => update({ model: model || undefined })}
+          />
+          <Field
+            label="Reasoning effort"
+            options={["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]}
+            placeholder="Automatic"
+            value={agent.reasoning?.effort}
+            onChange={(effort) =>
+              update({
+                reasoning: effort
+                  ? { effort: effort as NonNullable<Agent["reasoning"]>["effort"] }
+                  : undefined,
+              })
+            }
+          />
+        </div>
+        <div className="space-y-2">
+            <ProactivityControl
+              value={agent.proactivity ?? doc.templates?.[agent.template ?? ""]?.proactivity ?? 25}
+              onChange={(proactivity) => update({ proactivity })}
+            />
+            <button
+              type="button"
+              className={button}
+              disabled={agent.proactivity === undefined}
+              onClick={() => update({ proactivity: undefined })}
+            >
+              {tr("Reset to inherited proactivity")}
+            </button>
+        </div>
+        <Choices
+          label="Attached capabilities"
+          options={keys(doc.capabilities)}
+          values={agent.capabilities}
+          update={(capabilities) =>
+            update({
+              capabilities,
+              permissions:
+                agent.permissions &&
+                Object.fromEntries(
+                  Object.entries(agent.permissions).filter(([k]) => capabilities.includes(k)),
+                ),
+            })
+          }
+        />
+      </div>
+    </details>
+  );
+}
+
+export function TeamConfiguration({ doc, edit }: Props) {
+  const agents = keys(doc.agents),
+    templates = keys(doc.templates);
+  const soleAgent = agents.length === 1 ? agents[0] : "";
+  const names = Object.fromEntries(agents.map((k) => [k, doc.agents[k].name || k]));
+  const count = (n: number, label: string, plural = label + "s") => n + " " + tr(n === 1 ? label : plural);
+  const patchPolicies = (p: System["policies"]) => edit({ ...doc, policies: { ...doc.policies, ...p } });
+  const bind = (k: string, b: Binding) =>
+    edit({ ...doc, bindings: { ...doc.bindings, capabilities: { ...doc.bindings?.capabilities, [k]: b } } });
+  return (
+    <div className="space-y-3">
+      <Section
+        title="Team settings and creation limits"
+        icon={Users}
+        initiallyOpen
+        description={
+          count(agents.length, "agent") +
+          " · " +
+          (doc.policies?.communication === "allow" ? tr("All agents") : tr("Only permitted routes"))
+        }
+      >
+        <div className="grid gap-4 @lg:grid-cols-2">
+          <Field label="System name" value={doc.name} onChange={(name) => edit({ ...doc, name })} />
+          <Field
+            label="Default communication"
+            labels={{ deny: tr("Only permitted routes"), allow: tr("All agents") }}
+            value={doc.policies?.communication ?? "deny"}
+            options={["deny", "allow"]}
+            onChange={(communication) => patchPolicies({ communication: communication as "deny" | "allow" })}
+          />
+          <Amount
+            label="Maximum agents"
+            placeholder="No limit"
+            min={1}
+            value={doc.policies?.max_agents}
+            update={(max_agents) => patchPolicies({ max_agents })}
+          />
+          <Amount
+            label="Maximum creation depth"
+            placeholder="No limit"
+            value={doc.policies?.max_creation_depth}
+            update={(max_creation_depth) => patchPolicies({ max_creation_depth })}
+          />
+        </div>
+      </Section>
+      {agents.length > 0 && (
+        <Section
+          title="Agent roles"
+          icon={Bot}
+          description={tr("Change instructions, model or apps, then test the change before it goes live")}
+        >
+          {agents.map((k) => (
+            <AgentRole key={k} doc={doc} edit={edit} agentKey={k} />
+          ))}
+        </Section>
+      )}
+      <Section
+        title="Agent templates"
+        icon={LayoutTemplate}
+        description={count(templates.length, "template")}
+      >
+        <p className={muted}>
+          {tr("Templates are optional. Agents can reuse one that fits or propose an original role. Set individual restrictions under Agents → Communication → Specialist proposals.")}
+        </p>
+        {templates.map((k) => (
+          <Field
+            key={k}
+            label={tr("{{name}} template instructions", { name: k })}
+            multi
+            value={doc.templates![k].instructions}
+            onChange={(instructions) =>
+              edit({ ...doc, templates: { ...doc.templates, [k]: { ...doc.templates![k], instructions } } })
+            }
+          />
+        ))}
+        <AddKey
+          label="Template"
+          existing={templates}
+          add={(k) => edit({ ...doc, templates: { ...doc.templates, [k]: { instructions: "" } } })}
+        />
+      </Section>
+      <Section title="Groups" icon={Users} description={count(keys(doc.groups).length, "group")}>
+        {Object.entries(doc.groups ?? {}).map(([k, g]) => (
+          <Choices
+            key={k}
+            label={tr("Group {{name}}", { name: k })}
+            options={agents}
+            values={g.agents}
+            update={(agents) => edit({ ...doc, groups: { ...doc.groups, [k]: { agents } } })}
+          />
+        ))}
+        {agents.length > 0 && (
+          <AddKey
+            label="Group"
+            existing={keys(doc.groups)}
+            add={(k) =>
+              edit({ ...doc, groups: { ...doc.groups, [k]: { agents: soleAgent ? [soleAgent] : [] } } })
+            }
+          />
+        )}
+      </Section>
+      <Section title="Named interfaces" icon={Blocks} description="Optional addresses for external callers">
+        {Object.entries(doc.interfaces ?? {}).map(([k, x]) => (
+          <div key={k} className={settingsGrid}>
+            <Field
+              label={tr("{{name}} type", { name: k })}
+              options={["api", "conversation", "event"]}
+              value={x.type}
+              onChange={(type) =>
+                edit({
+                  ...doc,
+                  interfaces: { ...doc.interfaces, [k]: { ...x, type: type as typeof x.type } },
+                })
+              }
+            />
+            <Field
+              label={tr("{{name}} destination", { name: k })}
+              options={agents}
+              labels={names}
+              value={x.agent}
+              onChange={(agent) => edit({ ...doc, interfaces: { ...doc.interfaces, [k]: { ...x, agent } } })}
+            />
+            <button
+              className={button}
+              onClick={() => edit({ ...doc, interfaces: omitKey(doc.interfaces, k) })}
+            >
+              {tr("Remove {{name}}", { name: k })}
+            </button>
+          </div>
+        ))}
+        {agents.length > 0 && (
+          <AddKey
+            label="Interface"
+            existing={keys(doc.interfaces)}
+            add={(k) =>
+              edit({
+                ...doc,
+                interfaces: { ...doc.interfaces, [k]: { agent: soleAgent, type: "conversation" } },
+              })
+            }
+          />
+        )}
+      </Section>
+      <Section
+        title="App and model bindings"
+        icon={Blocks}
+        description={
+          keys(doc.capabilities).length || keys(doc.bindings?.models).length
+            ? [
+                count(keys(doc.capabilities).length, "capability", "capabilities"),
+                count(keys(doc.bindings?.models).length, "model"),
+              ].join(" · ")
+            : tr("Connect team capabilities to apps and models.")
+        }
+      >
+        <p className={muted}>
+          {tr("Reference installed apps and authorized connections by name. Credentials stay in the project.")}
+        </p>
+        {keys(doc.capabilities).map((k) => {
+          const b = doc.bindings?.capabilities?.[k] ?? ({ type: "app", name: k } as Binding);
+          return (
+            <div key={k} className={settingsGrid}>
+              <Field
+                label={tr("{{name}} binding", { name: k })}
+                options={["app", "connection"]}
+                value={b.type}
+                onChange={(type) =>
+                  bind(k, {
+                    ...b,
+                    type: type as Binding["type"],
+                    service: type === "connection" ? b.service : undefined,
+                  })
+                }
+              />
+              <Field label={tr("{{name}} name", { name: k })} value={b.name} onChange={(name) => bind(k, { ...b, name })} />
+              <Field
+                label={tr("{{name}} scope", { name: k })}
+                value={b.scope ?? "project"}
+                options={["project", "global"]}
+                onChange={(scope) => bind(k, { ...b, scope: scope as Binding["scope"] })}
+              />
+              {b.type === "connection" && (
+                <Field
+                  label={tr("{{name}} service", { name: k })}
+                  value={b.service}
+                  onChange={(service) => bind(k, { ...b, service })}
+                />
+              )}
+            </div>
+          );
+        })}
+        <AddKey
+          label="Capability"
+          existing={keys(doc.capabilities)}
+          add={(k) =>
+            edit({
+              ...doc,
+              capabilities: { ...doc.capabilities, [k]: {} },
+              bindings: {
+                ...doc.bindings,
+                capabilities: { ...doc.bindings?.capabilities, [k]: { type: "app", name: k } },
+              },
+            })
+          }
+        />
+        {Object.entries(doc.bindings?.models ?? {}).map(([k, m]) => (
+          <div key={k} className={settingsGrid}>
+            {(["provider", "model"] as const).map((prop) => (
+              <Field
+                key={prop}
+                label={prop === "model" ? tr("{{name}} model", { name: k }) : tr("{{name}} provider", { name: k })}
+                value={m[prop]}
+                onChange={(s) =>
+                  edit({
+                    ...doc,
+                    bindings: {
+                      ...doc.bindings,
+                      models: { ...doc.bindings?.models, [k]: { ...m, [prop]: s } },
+                    },
+                  })
+                }
+              />
+            ))}
+          </div>
+        ))}
+        <AddKey
+          label="Model"
+          existing={keys(doc.bindings?.models)}
+          add={(k) =>
+            edit({
+              ...doc,
+              bindings: { ...doc.bindings, models: { ...doc.bindings?.models, [k]: { provider: "" } } },
+            })
+          }
+        />
+      </Section>
+    </div>
+  );
+}
+
+export function Policies({ doc, edit }: Props) {
+  const p = doc.evaluation_access ?? {},
+    e = doc.evolution ?? { mode: "approval" },
+    v = e.verification ?? {};
+  const ev = (patch: EvaluationAccess) =>
+    edit({ ...doc, evaluation_access: { ...doc.evaluation_access, ...patch } });
+  const evaluations = doc.evaluations ?? {};
+  const names = Object.fromEntries(
+    Object.entries(evaluations)
+      .filter(([, p]) => !p.archived)
+      .map(([id, p]) => [id, p.name ?? id]),
+  );
+  const change = (patch: Partial<Evolution>) => edit({ ...doc, evolution: { ...e, ...patch } });
+  const verify = (patch: Verification) => change({ verification: { ...v, ...patch } });
+  const options = ["all", ...keys(doc.scenarios).filter((k) => k !== "all")];
+  return (
+    <>
+      <Section title="AI judge defaults" description="Grading criteria and model for evaluations using project defaults" icon={Bot}>
+        <QualityFields project doc={doc} value={doc.quality} update={(quality) => edit({ ...doc, quality })} />
+      </Section>
+      <Section
+        title="Evaluation permissions"
+        description="Agents that can propose fixes and apps that can start scripted checks"
+        icon={ShieldCheck}
+      >
+        <Choices
+          label="Architect agents"
+          options={keys(doc.agents)}
+          values={p.architects}
+          update={(architects) => ev({ architects })}
+        />
+        <Choices
+          label="Apps allowed to trigger checks"
+          options={keys(doc.capabilities).filter((k) => doc.bindings?.capabilities?.[k]?.type === "app")}
+          values={p.app_triggers}
+          update={(app_triggers) => ev({ app_triggers })}
+        />
+      </Section>
+      <Section
+        title="Evolution and verification policy"
+        icon={ShieldCheck}
+        description={
+          (e.mode === "automatic"
+            ? tr("Automatic deployment")
+            : e.mode === "manual"
+              ? tr("Manual changes")
+              : tr("Approval required")) +
+          " · " +
+          modeName(v.mode)
+        }
+      >
+        {!!Object.keys(names).length && (
+          <Choices
+            label="Required evaluations"
+            options={Object.keys(names)}
+            labels={names}
+            values={v.evaluations}
+            update={(evaluations) => verify({ evaluations })}
+          />
+        )}
+        <p className={muted}>
+          {tr("Manual reserves proposals for operators. Approval lets agents and Helper submit drafts for owner review. Automatic can deploy eligible verified changes. Original specialist roles always need owner approval.")}
+        </p>
+        <div className={settingsGrid}>
+          <Field
+            label="Evolution mode"
+            options={["manual", "approval", "automatic"]}
+            labels={{ manual: tr("Manual"), approval: tr("Approval required"), automatic: tr("Automatic") }}
+            value={e.mode}
+            onChange={(s) => change({ mode: s as Evolution["mode"] })}
+          />
+          <Field
+            label="Verification mode"
+            options={modes}
+            labels={modeLabels()}
+            value={v.mode ?? "scripted"}
+            onChange={(s) => verify({ mode: s as Verification["mode"] })}
+          />
+          <Field
+            label="Verify scenarios"
+            options={v.evaluations?.length ? ["selected", ...options] : options}
+            labels={{ selected: tr("Required evaluations only"), all: tr("All scenarios") }}
+            value={v.scenarios ?? (v.evaluations?.length ? "selected" : "all")}
+            onChange={(scenarios) => verify({ scenarios: scenarios === "selected" ? undefined : scenarios })}
+          />
+        </div>
+        <div className="grid gap-4 items-end @lg:grid-cols-2">
+          <Amount
+            label="Verification runs per scenario"
+            min={1}
+            max={20}
+            value={v.repetitions}
+            placeholder={v.mode && v.mode !== "scripted" ? "3" : tr("3 with a model, 1 for a routing check")}
+            update={(repetitions) => verify({ repetitions })}
+          />
+          <Amount
+            label="Verification runs that must pass (%)"
+            max={100}
+            value={v.pass_rate}
+            placeholder="66"
+            update={(pass_rate) => verify({ pass_rate })}
+          />
+          <Field
+            label="Verification memory"
+            options={["none", "copy"]}
+            labels={{ none: tr("Without memory"), copy: tr("Copy of live memory") }}
+            value={v.memory ?? "none"}
+            onChange={(memory) => verify({ memory: memory === "copy" ? "copy" : undefined })}
+          />
+        </div>
+        <p className={muted}>
+          {tr("Changes to instructions, model, reasoning, mode, memory or new agents always run the real model, even when a routing check is chosen. Critical checks must pass in every run.")}
+        </p>
+        <Choices
+          label="Allowed changes"
+          options={categories.filter((k) => !e.protected?.includes(k))}
+          values={e.allowed_changes}
+          update={(allowed_changes) => change({ allowed_changes })}
+        />
+        <Choices
+          label="Protected fields"
+          options={[
+            ...categories,
+            "credentials",
+            "evolution_policy",
+            "policies",
+            "scenarios",
+            "creation",
+          ].filter((k) => !e.allowed_changes?.includes(k))}
+          values={e.protected}
+          update={(items) => change({ protected: items })}
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!v.allow_regressions}
+            onChange={(event) => verify({ allow_regressions: event.target.checked })}
+          />
+          {tr("Allow score regressions")}
+        </label>
+        <p className={muted}>
+          {tr("Automatic deployment needs allowed changes and saved scenarios. Save policy changes separately from proposals.")}
+        </p>
+      </Section>
+    </>
+  );
+}

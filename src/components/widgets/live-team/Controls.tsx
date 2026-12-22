@@ -1,7 +1,7 @@
 import { Pause, Play, SkipBack, SkipForward, Radio } from "lucide-react";
 import type { Replay } from "./usePlayback";
 
-export function ReplayBar({ state: r, control }: { state: Replay; control: (next: Partial<Replay> | null) => void }) {
+export function ReplayBar({ state: r, control, isolated }: { isolated?:boolean; state: Replay; control: (next: Partial<Replay> | null) => void }) {
   const last = r.events.length - 1;
   const seek = (index: number) => control({ index, playing: false });
   return (
@@ -36,12 +36,12 @@ export function ReplayBar({ state: r, control }: { state: Replay; control: (next
           </option>
         ))}
       </select>
-      <button className="cta" onClick={() => control(null)}>
+      {!isolated && <button className="cta" onClick={() => control(null)}>
         <Radio />
         Back to live
-      </button>
+      </button>}
       <span className="dim">
-        Recorded events on today’s layout · {new Date(r.events[r.index].time!).toLocaleString()}
+        {isolated ? "Simulation" : "Recorded events on today’s layout"} · {new Date(r.events[r.index].time!).toLocaleString()}
       </span>
     </div>
   );

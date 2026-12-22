@@ -35,6 +35,7 @@ export interface SettingProperty {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  enumNames?: string[];
   minimum?: number;
   maximum?: number;
 }

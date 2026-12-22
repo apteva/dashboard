@@ -1,4 +1,6 @@
 import { agentCardCapabilities } from "../AgentCapabilityIcons";
+import { ProjectStatus } from "./ProjectStatus";
+import { messageWidgetDefinition } from "./AgentMessageWidget";
 import { LiveTeam } from "./live-team/LiveTeam";
 import { QuickActionsWidget } from "./QuickActionsWidget";
 import { agentCountLabel, agentDirectoryDetail, orderAgentDirectory } from "./agentDirectory";
@@ -60,7 +62,10 @@ const rowsSchema = {
 export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDefinition[] {
   const appRows = context.apps;
   const definitions: WidgetDefinition[] = [
+    messageWidgetDefinition({project: context.allProjects ? undefined : context.projectId, agents: context.agents ?? []}),
     { key: "native:helper", supportedRows: ROOMY_ROWS, label: "Apteva Helper", description: "Build through the existing Conversations chat widget.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
+    { key: "native:testing", supportedRows: ROOMY_ROWS, label: "Testing", description: "Latest project evaluation and reliability.", supportedSizes: ["half", "full"], defaultSize: "half", kind: "builtin", render: () => <ProjectStatus projectId={context.allProjects ? undefined : context.projectId} /> },
+    { key: "native:pending-changes", supportedRows: ROOMY_ROWS, label: "Pending changes", description: "Review pending project proposals.", supportedSizes: ["half", "full"], defaultSize: "half", kind: "builtin", render: () => <ProjectStatus changes projectId={context.allProjects ? undefined : context.projectId} /> },
     { key: "native:live-team", supportedRows: ROOMY_ROWS, label: "Live team", description: "Watch agent creation, messages and tool calls across apps and integrations.", supportedSizes: ["half", "full"], defaultSize: "full", kind: "builtin", settingsSchema: { type: "object", properties: { project_only: { type: "boolean", title: "Only show project installs and tools attached to this team", default: false } } },
       render: (instance, renderContext) => {
         const scoped = !context.allProjects && context.projectId && instance.settings?.project_only === true;

@@ -29,13 +29,16 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   agentName?: string;
+  compact?: boolean;
+  inputLabel?: string;
+  placeholder?: string;
 }
 
 // Both modes operate on one authored directive. Section edits replace only the
 // selected source slice; displaying/switching modes never serializes the text.
-export function AgentInstructionsEditor({ value, onChange, agentName }: Props) {
+export function AgentInstructionsEditor({ value, onChange, agentName, compact, inputLabel, placeholder }: Props) {
   const id = useId();
-  const [mode, setMode] = useState<"sections" | "manual">("sections");
+  const [mode, setMode] = useState<"sections" | "manual">(compact ? "manual" : "sections");
   const [selected, setSelected] = useState(0);
   const [mobileCollapsed, setMobileCollapsed] = useState(false);
   const [emptySection, setEmptySection] = useState("Role");
@@ -118,7 +121,7 @@ export function AgentInstructionsEditor({ value, onChange, agentName }: Props) {
     <p className="text-[11px] text-text-dim">Only this section is edited. Custom instructions stay in the full directive.</p>
   </div>;
 
-  return <section className="@container min-w-0 space-y-3" aria-labelledby={`${id}-title`}>
+  return <section className="@container min-w-0 space-y-3" aria-labelledby={compact ? undefined : `${id}-title`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 id={`${id}-title`} className="text-sm font-semibold text-text">Instructions</h3>
       <div className="inline-flex rounded-lg border border-border bg-bg-input p-0.5" role="group" aria-label="Instructions editing mode">
@@ -129,11 +132,11 @@ export function AgentInstructionsEditor({ value, onChange, agentName }: Props) {
     </div>
 
     {mode === "manual" ? <div className="space-y-2">
-      <label htmlFor={`${id}-full-text`} className="block text-xs text-text-muted">Edit the entire authored directive</label>
-      <textarea id={`${id}-full-text`} rows={14} value={value} onChange={(event) => change(event.target.value)} spellCheck={false}
-        placeholder={"# Role\nYou are…\n\n# Working instructions\nDescribe how to handle requests."}
-        className={`${textInput} min-h-64 resize-y font-mono leading-relaxed`} />
-      <p className="text-xs leading-relaxed text-text-dim">Use any Markdown or custom headings. Returning to Sections preserves your text. Goals are optional.</p>
+      <label htmlFor={`${id}-full-text`} className={compact ? "sr-only" : "block text-xs text-text-muted"}>Edit the entire authored directive</label>
+      <textarea id={`${id}-full-text`} aria-label={inputLabel} rows={compact ? 3 : 14} value={value} onChange={(event) => change(event.target.value)} spellCheck={false}
+        placeholder={placeholder || "# Role\nYou are…\n\n# Working instructions\nDescribe how to handle requests."}
+        className={`${textInput} ${compact ? "min-h-20" : "min-h-64"} resize-y font-mono leading-relaxed`} />
+      {!compact && <p className="text-xs leading-relaxed text-text-dim">Use any Markdown or custom headings. Returning to Sections preserves your text. Goals are optional.</p>}
     </div> : <div className="rounded-lg border border-border">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         {hasGoals ? <span className="text-xs text-text-muted">Goals section · optional</span> : <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span className="text-text-muted">No standing goals</span><button type="button" onClick={() => add("Goals")} className="min-h-9 text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Add goals</button></div>}

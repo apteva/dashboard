@@ -23,6 +23,8 @@ type PresetCategory = (typeof CATEGORIES)[number]["id"];
 const DEFAULT_CATEGORY: PresetCategory = CATEGORIES[0].id;
 
 const DASHBOARD_LABELS: Record<string, string> = {
+  "native:testing": "Testing",
+  "native:pending-changes": "Pending changes",
   "native:live-team": "Live team",
   "native:agents": "Agents",
   "native:apps": "Apps",

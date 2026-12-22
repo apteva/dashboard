@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { projectActivity } from "../../../api";
+import { Timeline } from "./Timeline";
+import { projectActivity, projectSystems } from "../../../api";
 import type { ActivityEvent } from "../../../api/activity";
 import type { SystemWidgetProps } from "../WorkspaceWidgetUI";
 import { LiveTeam } from "./LiveTeam";
@@ -153,5 +154,34 @@ test("drill into one project, inspect paged history, seek, change speed and retu
     view.unmount();
     Object.assign(projectActivity, api);
     globalThis.EventSource = original;
+  }
+});
+
+test("Live Team loads private execution details only after explicit inspection", async () => {
+  const history = projectActivity.history;
+  const interactions = projectSystems.interactions;
+  const calls: string[] = [];
+  projectActivity.history = async () => ({events: [{
+    ...receipt("2"), type: "agent.message",
+    data: { version: 1, source:"server", contract:"agent", trace_id:"job", native: {operation:"delegate", actor_agent_id:2} }
+  }]});
+  projectSystems.interactions = async (project, trace) => {
+    calls.push(project + "/" + trace);
+    return {interactions:[{id:"work", trace_id:"job", revision:1, action:"delegate", from:"manager",to:"files",
+      status:"pending", message:"List shared files",created_at:"2026-03-01",updated_at:"2026-03-01"}]};
+  };
+  const page = render(<Timeline project="p" projects={new Map([["p","Office"]])} names={new Map()} play={()=>{}}/>);
+  try {
+    fireEvent.click(await page.findByText("agent.message"));
+    expect(calls).toHaveLength(0);
+    fireEvent.click(page.getByText("Inspect execution"));
+    await page.findByText("List shared files");
+    expect(calls).toEqual(["p/job"]);
+    fireEvent.click(page.getByText("Hide execution"));
+    expect(page.queryByText("List shared files")).toBeNull();
+  } finally {
+    page.unmount();
+    projectActivity.history = history;
+    projectSystems.interactions = interactions;
   }
 });
