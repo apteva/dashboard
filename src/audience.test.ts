@@ -86,6 +86,8 @@ describe("audience never unmounts a route", () => {
     expect(layout).toContain('section: "nav.agents"');
     expect(layout).toContain('section: "nav.skills"');
     expect(layout).toContain('shows("nav.appPages")');
+    // Chat is a default entry, with or without the Conversations app.
+    expect(layout).toContain('{ to: chatPage, label: t("nav.chat"), section: "nav.agents"');
   });
 
   test("interface level does not alter vocabulary or authorization", () => {

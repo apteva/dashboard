@@ -49,6 +49,7 @@ const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/": "dashboard",
   "/agents": "agents",
   "/conversations": "chat",
+  "/apps/conversations/page": "chat",
   "/work": "work",
   "/testing": "testing",
   "/changes": "changes",
@@ -374,13 +375,14 @@ export function Layout() {
       suggested?: boolean;
     }[]
   >([]);
-  // The built-in chat has its own entry until the Conversations app is installed.
+  // Chat is always in the menu. The Conversations app takes over its page.
+  const [chatPage, setChatPage] = useState("/conversations");
   const [nativeChat, setNativeChat] = useState(false);
   const chatNews = useAgentNews(nativeChat ? currentProject?.id : undefined);
   const primaryNav = [
     { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
-    ...(nativeChat ? [{ to: "/conversations", label: t("nav.chat"), section: "nav.agents", badge: chatNews.unread() || undefined }] : []),
+    { to: chatPage, label: t("nav.chat"), section: "nav.agents", badge: (nativeChat && chatNews.unread()) || undefined },
     { to: "/work", label: t("nav.work"), section: "nav.agents", badge: summary.requests || undefined },
     { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
@@ -398,6 +400,7 @@ export function Layout() {
     if (!currentProject?.id) {
       setAppNav([]);
       setNativeChat(false);
+      setChatPage("/conversations");
       return;
     }
     const epoch = ++fetchEpochRef.current;
@@ -415,6 +418,7 @@ export function Layout() {
           suggested?: boolean;
         }[] = [];
         const seen = new Set<string>();
+        let chat = "/conversations";
         for (const r of rows) {
           if (r.status !== "running" && !r.serving) continue;
           for (const p of r.ui_panels || []) {
@@ -426,6 +430,10 @@ export function Layout() {
             // any future cross-project leak from the API.
             if (seen.has(to)) continue;
             seen.add(to);
+            if (r.name === "conversations") {
+              chat = to;
+              continue;
+            }
             out.push({
               name: r.name,
               to,
@@ -437,6 +445,7 @@ export function Layout() {
           }
         }
         setAppNav(out);
+        setChatPage(chat);
       })
       .catch(() => {
         if (epoch !== fetchEpochRef.current) return;
