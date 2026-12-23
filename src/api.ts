@@ -5534,6 +5534,8 @@ export interface WorkItem {
   waiting?: string; until?: string; due?: string; overdue?: boolean; problem?: string; result?: string;
   /** Files that came with the work, and files of the result. */
   files?: MessageFile[]; result_files?: MessageFile[];
+  /** The structured part of the result. */
+  data?: Record<string, unknown>;
   /** The latest updates, oldest first. */
   progress?: {message?: string; done?: number; total?: number; created_at: string}[];
   created_at: string; updated_at: string;

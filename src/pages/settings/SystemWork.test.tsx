@@ -153,7 +153,7 @@ test("the team editor writes ask rules, budgets and triggers", () => {
 test("work shows the files that came with it and the files of its result", async () => {
   const { work } = replies as any;
   const file = (id: string, filename: string, mimeType: string) => ({ _file: true, ref: "blobref://" + id, filename, mimeType, size: 2048 });
-  replies.work = { items: [{ ...work.items[0], status: "done", result: "Done", files: [file("a1", "rows.csv", "text/csv")], result_files: [file("b2", "chart.png", "image/png"), file("c3", "page.html.zip", "application/zip")] }] };
+  replies.work = { items: [{ ...work.items[0], status: "done", result: "Done", data: { meters: 12.5, room: "hall" }, files: [file("a1", "rows.csv", "text/csv")], result_files: [file("b2", "chart.png", "image/png"), file("c3", "page.html.zip", "application/zip")] }] };
   try {
     render(<SystemWork projectId="p" />);
     fireEvent.click(await screen.findByRole("button", { name: /Tidy the list/ }));
@@ -165,6 +165,7 @@ test("work shows the files that came with it and the files of its result", async
     // A file that the browser cannot show is only a download.
     expect(result.getByText("page.html.zip").tagName).toBe("SPAN");
     expect(result.getAllByText("2 KB")).toHaveLength(2);
+    expect(screen.getAllByRole("definition").map((x) => x.textContent)).toEqual(["12.5", "hall"]);
   } finally {
     Object.assign(replies, { work });
   }

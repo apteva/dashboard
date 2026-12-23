@@ -259,6 +259,16 @@ function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (ke
             <div className="space-y-2">
               <p className={muted}>{x.status === "cancelled" ? tr("Reason") : tr("Result")}</p>
               <p className="whitespace-pre-wrap break-words">{x.result}</p>
+              {x.data && (
+                <dl className="space-y-1">
+                  {Object.entries(x.data).map(([k, v]) => (
+                    <div key={k} className="flex flex-wrap gap-x-2">
+                      <dt className={muted}>{k}</dt>
+                      <dd className="min-w-0 break-words">{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               <MessageFiles files={x.result_files} projectId={projectId} label={tr("Files of the result")} />
             </div>
           )}
