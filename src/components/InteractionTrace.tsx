@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { projectSystems, type Interaction, type InteractionHistory } from "../api";
 
 const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
-const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name === "@owner" ? "Owner" : name;
+const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name === "@owner" ? "Owner" : name === "@schedule" ? "Schedule" : name;
 function Status({ item }: {item: Interaction}) {
   const status = item.decision ? (item.decision === "approve" ? "Approved" : "Rejected") : item.to === "@owner" && item.status === "pending" ? "Waiting for the owner" : item.status === "unanswered" ? "No answer" : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
     item.outcome === "failed" && ["delivered","settled"].includes(item.status) ? "failed" : item.status;

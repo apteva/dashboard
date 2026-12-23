@@ -23,6 +23,7 @@ export const agentLabels = (doc: System) =>
     ...Object.entries(doc.agents).map(([id, a]) => [id, a.name || id]),
     ["@operator", tr("User")],
     ["@owner", tr("Owner")],
+    ["@schedule", tr("Schedule")],
     ...Object.keys(doc.interfaces ?? {}).map((k) => ["interface:" + k, tr("Interface {{name}}", { name: k })]),
   ]);
 export function useScenarioCatalog(project: string) {
@@ -167,6 +168,9 @@ export function ScenarioInputs({
   const inputs = [c.input, ...(c.timeline ?? [])];
   const agents = Object.keys(doc.agents),
     labels = agentLabels(doc);
+  const timed = (v: ScenarioInput) => (v.kind === "schedule" && doc.triggers?.[v.topic ?? ""]?.schedule ? doc.triggers[v.topic!] : undefined);
+  // The agent replies to whoever sent the input.
+  const sender = (v: ScenarioInput) => v.from || (timed(v) ? "@schedule" : "@operator");
   const set = (i: number, v: ScenarioInput) => {
     const agent = v.agent || doc.interfaces?.[v.interface ?? ""]?.agent;
     const add = [agent, v.from].filter((x): x is string => !!x);
@@ -177,12 +181,12 @@ export function ScenarioInputs({
       i === 0 &&
       agent &&
       !c.script?.length &&
-      (agent !== c.input.agent || v.from !== c.input.from || v.one_way !== c.input.one_way);
+      (agent !== c.input.agent || sender(v) !== sender(c.input) || v.one_way !== c.input.one_way);
     const prior = c.input.agent || doc.interfaces?.[c.input.interface ?? ""]?.agent || "";
     let expect = first
       ? c.expect.map((x) =>
-          x.response_received?.from === prior && [c.input.from, "@operator"].includes(x.response_received?.to)
-            ? { ...x, response_received: { ...x.response_received, from: agent, to: v.from || "@operator" } }
+          x.response_received?.from === prior && [sender(c.input), "@operator"].includes(x.response_received.to ?? "")
+            ? { ...x, response_received: { ...x.response_received, from: agent, to: sender(v) } }
             : x,
         )
       : c.expect;
@@ -192,7 +196,7 @@ export function ScenarioInputs({
           v.one_way &&
           x.response_received?.from === agent &&
           !x.response_received.contains &&
-          x.response_received.to === (v.from || "@operator")
+          x.response_received.to === sender(v)
         )
           return { critical: x.critical, observed: { agent, after_input: 1, action: "receive" as const } };
         if (
@@ -202,7 +206,7 @@ export function ScenarioInputs({
           x.observed.agent === agent &&
           !x.observed.within
         )
-          return { critical: x.critical, response_received: { from: agent, to: v.from || "@operator" } };
+          return { critical: x.critical, response_received: { from: agent, to: sender(v) } };
         return x;
       });
     }
@@ -330,7 +334,19 @@ export function ScenarioInputs({
                   change={(topic) => patch({ topic })}
                 />
               )}
-              {["schedule", "activation", "api"].includes(kind) && (
+              {kind === "schedule" && (
+                <Suggest
+                  label="Trigger name"
+                  options={Object.keys(doc.triggers ?? {}).filter((k) => doc.triggers![k].schedule)}
+                  value={v.topic}
+                  change={(topic) =>
+                    doc.triggers?.[topic]?.schedule
+                      ? patch({ topic, agent: doc.triggers[topic].agent, interface: undefined, payload: undefined, one_way: undefined })
+                      : patch({ topic })
+                  }
+                />
+              )}
+              {["activation", "api"].includes(kind) && (
                 <Field
                   label={kind === "api" ? tr("API operation") : tr("Trigger name")}
                   value={v.topic}
@@ -356,7 +372,7 @@ export function ScenarioInputs({
                 </>
               )}
             </div>
-            <label className="flex items-center gap-2 text-xs">
+            {!timed(v) && <label className="flex items-center gap-2 text-xs">
               <input
                 type="checkbox"
                 className="accent-accent"
@@ -364,7 +380,7 @@ export function ScenarioInputs({
                 onChange={(e) => patch({ one_way: e.target.checked || undefined })}
               />
               {tr("One-way delivery · No reply required")}
-            </label>
+            </label>}
             {v.one_way && (
               <p className={muted}>
                 {tr("Check for a tool call, handoff or state change below. Remove any scripted reply to this input.")}
@@ -395,6 +411,10 @@ export function ScenarioInputs({
                 </p>
               )}
               </>
+            ) : timed(v) ? (
+              <p className={muted}>
+                {tr("Sends the message of this trigger. Without a clock step, the clock moves to its next time.")}
+              </p>
             ) : kind === "approval" ? (
               <p className={muted}>
                 {tr("Decides a call that a permission rule holds back, or an approval the agent asked for. No real permission is granted.")}

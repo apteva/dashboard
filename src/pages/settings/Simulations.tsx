@@ -487,6 +487,7 @@ export function SimulationEvidence({ run, replay }: { run: SimulationRun; replay
                 {x.number} · {x.time} ·{" "}
               </span>
               {[x.kind.replaceAll("_", " "), x.source, x.topic].filter(Boolean).join(" · ")} → {x.agent}
+              {x.skipped && <span className="text-warn"> · {tr("Skipped: {{reason}}", { reason: x.skipped })}</span>}
             </div>
           ))}
         </div>

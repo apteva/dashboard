@@ -694,7 +694,7 @@ export function ProjectSystem({ projectId, page: home, agentId, onApplied }: Pro
                 <fieldset disabled={busy || stale} className="min-w-0">
                   <VisualForm key={load}>
                     <div className="space-y-3">
-                      <TeamConfiguration {...visual} />
+                      <TeamConfiguration {...visual} projectId={projectId} />
                       <Policies {...visual} />
                     </div>
                   </VisualForm>

@@ -9,12 +9,12 @@ import {
   type WorkItem,
   type WorkUpdate,
 } from "../../api";
+import { OwnerRequest } from "../../components/OwnerRequest";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
-import { Field, button, card, muted } from "./SystemFields";
+import { Field, button, muted } from "./SystemFields";
 import { tr } from "./systemText";
 
-const strong = button + " !bg-accent !text-bg font-bold";
 const statusNames: Record<string, string> = {
   open: "Not started",
   working: "In progress",
@@ -80,7 +80,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
     };
   }, [projectId, open, cursor, refresh]);
   const name = (key: string) =>
-    key === "@owner" ? tr("Owner") : key === "@operator" ? tr("User") : key === "@app" ? tr("App") : runtime?.agents?.[key] || key;
+    key === "@owner" ? tr("Owner") : key === "@operator" ? tr("User") : key === "@app" ? tr("App") : key === "@schedule" ? tr("Schedule") : runtime?.agents?.[key] || key;
   return (
     <div className="h-full overflow-y-auto bg-bg text-text">
       <div className="w-full space-y-6 p-4 sm:p-6">
@@ -183,73 +183,6 @@ function Budget({ b, name }: { b: BudgetStatus; name: string }) {
       </p>
       {b.paused && <p className="text-xs text-red">{tr("Paused until {{time}}, unless you let it continue.", { time: when(b.resets) })}</p>}
     </div>
-  );
-}
-
-function OwnerRequest({ x, from, projectId, done }: { x: Interaction; from: string; projectId: string; done: () => void }) {
-  const [text, write] = useState("");
-  const [busy, lock] = useState(false);
-  const [error, warn] = useState("");
-  async function answer(message: string, decision?: "approve" | "reject") {
-    lock(true);
-    warn("");
-    try {
-      await projectSystems.answer(projectId, { id: x.id, message: message.trim() || undefined, decision });
-      done();
-    } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
-      lock(false);
-    }
-  }
-  return (
-    <article className={card}>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <strong>{x.approval ? tr("{{name}} wants to use {{tool}}", { name: from, tool: x.approval.tool }) : tr("{{name}} asks", { name: from })}</strong>
-        <time className={muted + " ml-auto"} dateTime={x.created_at}>
-          {when(x.created_at)}
-        </time>
-      </div>
-      <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{x.message}</div>
-      {x.approval && <p className={muted}>{tr("An approval counts once, for exactly this call.")}</p>}
-      <Field
-        label={x.approval || x.choices?.length ? "Note (optional)" : "Your answer"}
-        multi={!x.approval && !x.choices?.length}
-        value={text}
-        onChange={write}
-      />
-      <div className="flex flex-wrap gap-2">
-        {x.approval ? (
-          <>
-            <button disabled={busy} className={strong} onClick={() => void answer(text, "approve")}>
-              {tr("Approve")}
-            </button>
-            <button disabled={busy} className={button} onClick={() => void answer(text, "reject")}>
-              {tr("Reject")}
-            </button>
-          </>
-        ) : x.choices?.length ? (
-          x.choices.map((choice, i) => (
-            <button
-              key={choice}
-              disabled={busy}
-              className={i ? button : strong}
-              onClick={() => void answer(text.trim() ? choice + "\n" + text : choice)}
-            >
-              {choice}
-            </button>
-          ))
-        ) : (
-          <button disabled={busy || !text.trim()} className={strong} onClick={() => void answer(text)}>
-            {tr("Send answer")}
-          </button>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-xs text-red">
-          {error}
-        </p>
-      )}
-    </article>
   );
 }
 

@@ -7,7 +7,9 @@ import fr from "./locales/system.fr.json";
 const settings = new URL("../pages/settings/", import.meta.url).pathname;
 const files = [
   ...readdirSync(settings).filter((x) => /\.tsx?$/.test(x) && !x.includes(".test.")).map((x) => settings + x),
-  new URL("../components/ScenarioCapture.tsx", import.meta.url).pathname,
+  ...["components/ScenarioCapture.tsx", "components/AgentChat.tsx", "components/FirstSteps.tsx", "components/OwnerRequest.tsx", "components/widgets/AgentMessageWidget.tsx", "utils/patchTeam.ts"].map(
+    (x) => new URL("../" + x, import.meta.url).pathname,
+  ),
 ];
 const ownLabels = new Set(["Field", "Amount", "Choices", "AddKey", "Section", "Suggest", "JSONField"]);
 

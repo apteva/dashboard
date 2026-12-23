@@ -275,10 +275,20 @@ export interface Bindings {
   models?: Record<string, Model>;
   capabilities?: Record<string, Binding>;
 }
+export interface Schedule {
+  every: "hour" | "day" | "week" | "month";
+  on?: ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday")[];
+  day?: number;
+  at: string;
+  timezone?: string;
+}
 export interface Trigger {
   agent: string;
-  capability: string;
-  events: string[];
+  schedule?: Schedule;
+  message?: string;
+  title?: string;
+  capability?: string;
+  events?: string[];
   description?: string;
   match?: Record<string, unknown>;
   paused?: boolean;

@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { instances, projectSystems as api, type Agent, type Interaction } from "../api";
+import { AgentChat } from "./AgentChat";
+
+const saved = { ...api }, agentsApi = { ...instances };
+const helper = { id: 1, name: "Ada", project_id: "p", status: "running", mode: "learn" } as Agent;
+const other = { ...helper, id: 2, name: "Ben" } as Agent;
+const at = (n: number) => `2026-01-01T10:00:0${n}Z`;
+const row = (id: string, patch: Partial<Interaction>): Interaction => ({
+  id, trace_id: id, status: "completed", action: "receive", revision: 1, from: "@operator", to: "ada", recipient_id: 1, created_at: at(0), updated_at: "", ...patch,
+});
+let doc: Record<string, unknown>;
+
+beforeEach(() => {
+  localStorage.clear();
+  doc = { apiVersion: "agentsystem/v1alpha1", kind: "System", name: "T", agents: { ada: { instructions: "Help" } } };
+  api.runtime = mock(async () => ({ enabled: true, revision: 1, agent_ids: { ada: 1, ben: 2 }, agents: { ada: "Ada", ben: "Ben" }, relationships: null }));
+  api.interactions = mock(async () => ({ interactions: [] }));
+  api.news = mock(async () => ({ interactions: [] }));
+  api.requests = mock(async () => ({ requests: [] }));
+  api.get = mock(async () => ({ revision: 3, definition: doc, yaml: "", agent_ids: { ada: 1, ben: 2 } }));
+  api.preview = mock(async () => ({ base: 3, plan: "x", can_apply: true, changes: [] }));
+  api.apply = mock(async (_p: string, input: { document: string } | { restore: number }) => {
+    if ("document" in input) doc = JSON.parse(input.document);
+    return { revision: 4, definition: doc, yaml: "" };
+  });
+});
+afterEach(() => { cleanup(); Object.assign(api, saved); Object.assign(instances, agentsApi); });
+
+const show = (agents = [helper, other], agent = agents[0], onSelect = mock(() => {})) => {
+  render(<MemoryRouter><AgentChat project="p" agents={agents} agent={agent} showList onSelect={onSelect} onChanged={() => {}}/></MemoryRouter>);
+  return onSelect;
+};
+
+test("the agent writes first, its question is answered in place and a scheduled message is labelled", async () => {
+  const question = row("q", { action: "request", from: "ada", to: "@owner", sender_id: 1, recipient_id: 0, status: "pending", message: "Which color?", choices: ["Red", "Blue"], created_at: at(3) });
+  let history = [
+    question,
+    row("r", { action: "reply", from: "ada", to: "@schedule", parent_id: "s", trace_id: "s", message: "Report ready", created_at: at(2) }),
+    row("s", { from: "@schedule", title: "Weekly report", message: "Write the report", created_at: at(1) }),
+    row("n", { action: "send", from: "ada", to: "@owner", sender_id: 1, recipient_id: 0, message: "Good morning" }),
+  ];
+  api.interactions = mock(async () => ({ interactions: history }));
+  api.answer = mock(async () => {
+    history = [row("a", { action: "reply", from: "@owner", to: "ada", parent_id: "q", message: "Blue", created_at: at(4) }), { ...question, status: "completed" }, ...history.slice(1)];
+    return history[0];
+  });
+  show();
+  await screen.findByText("Good morning");
+  expect(screen.getByText(/Scheduled message · Weekly report/)).toBeTruthy();
+  expect(screen.getByText("Report ready")).toBeTruthy();
+  fireEvent.click(screen.getByText("Blue"));
+  await waitFor(() => expect(api.answer).toHaveBeenCalledWith("p", { id: "q", message: "Blue", decision: undefined }));
+  await waitFor(() => expect(screen.queryAllByText("Red").length).toBe(0));
+  expect(screen.getByText("Blue")).toBeTruthy();
+});
+
+test("a question inside an exchange keeps the exchange open", async () => {
+  api.interactions = mock(async () => ({ interactions: [
+    row("q", { action: "request", from: "ada", to: "@owner", trace_id: "i", parent_id: "i", status: "pending", message: "Delete it?", approval: { capability: "crm", tool: "crm_delete" }, created_at: at(1) }),
+    row("i", { status: "pending", lifecycle: "event.settled", message: "Clean up" }),
+  ] }));
+  show();
+  await screen.findByText("Waiting for your answer");
+  expect(screen.getByText("Approve")).toBeTruthy();
+  expect(screen.queryByText("Finished without a reply")).toBeNull();
+});
+
+test("earlier messages stay when new ones arrive", async () => {
+  api.interactions = mock(async (_p: string, _t?: string, before?: string) =>
+    before ? { interactions: [row("old", { message: "First message" })] } : { interactions: [row("new", { message: "Latest message", created_at: at(5) })], next: "7" });
+  show();
+  fireEvent.click(await screen.findByText("Earlier messages"));
+  await screen.findByText("First message");
+  expect(screen.getByText("Latest message")).toBeTruthy();
+  expect(screen.queryByText("Earlier messages")).toBeNull();
+  expect(api.interactions).toHaveBeenCalledWith("p", "", "7", 1);
+});
+
+test("the list shows who wrote or asks, and selects an agent", async () => {
+  api.news = mock(async () => ({ interactions: [row("n", { action: "send", sender_id: 2, from: "ben", to: "@owner" })] }));
+  const select = show();
+  await screen.findByText("New message");
+  api.requests = mock(async () => ({ requests: [row("q", { sender_id: 2 })] }));
+  window.dispatchEvent(new Event("apteva:chat-seen"));
+  await screen.findByText("Needs your answer");
+  fireEvent.click(screen.getByText("Ben"));
+  expect(select).toHaveBeenCalledWith(other);
+});
+
+test("a stopped agent can be started from the chat", async () => {
+  instances.start = mock(async () => helper);
+  show([{ ...helper, status: "stopped" }]);
+  fireEvent.click(await screen.findByText("Start Ada"));
+  await waitFor(() => expect(instances.start).toHaveBeenCalledWith(1));
+});
+
+test("the next steps add a weekly task, a budget and a connected teammate", async () => {
+  api.interactions = mock(async () => ({ interactions: [row("i", { message: "Hello" })] }));
+  instances.create = mock(async () => {
+    doc = { ...doc, agents: { ...(doc.agents as object), ben: { instructions: "Research" } } };
+    return other;
+  });
+  show([helper]);
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.click(await screen.findByText("Set a weekly task"));
+  type("Task name", "Weekly report");
+  type("What should Ada do?", "Write the report");
+  fireEvent.click(screen.getByText("Save task"));
+  await waitFor(() => expect(doc.triggers).toMatchObject({ weekly_report: { agent: "ada", title: "Weekly report", message: "Write the report", schedule: { every: "week", on: ["monday"] } } }));
+  await waitFor(() => expect(screen.queryAllByText("Set a weekly task").length).toBe(0));
+
+  fireEvent.click(screen.getByText("Set a budget"));
+  type("Budget in tokens", "50000");
+  fireEvent.click(screen.getByText("Save budget"));
+  await waitFor(() => expect(doc.policies).toEqual({ budget: { period: "day", tokens: 50000 } }));
+  await screen.findByText(/Agents ask you before/);
+
+  fireEvent.click(await screen.findByText("Add a teammate"));
+  type("Teammate name", "Ben");
+  type("What should it do?", "Research");
+  api.preview = mock(async () => { throw Error("Server away"); });
+  fireEvent.click(screen.getByText("Add teammate"));
+  await screen.findByText("Server away");
+  api.preview = mock(async () => ({ base: 3, plan: "x", can_apply: true, changes: [] }));
+  fireEvent.click(screen.getByText("Add teammate"));
+  await waitFor(() => expect(doc.agents).toMatchObject({ ada: { communication: { request: ["ben"], delegate: ["ben"] } }, ben: { communication: { send: ["ada"], request: ["ada"] } } }));
+  expect(instances.create).toHaveBeenCalledTimes(1);
+});
