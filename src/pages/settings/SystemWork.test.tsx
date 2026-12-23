@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { useState } from "react";
 import { SystemWork } from "./SystemWork";
 import { TeamConfiguration } from "./SystemConfiguration";
-import type { System } from "./systemTypes";
+import { ScenarioFiles } from "./ScenarioInputs";
+import { TraceItems } from "../../components/InteractionTrace";
+import type { ScenarioFile, System } from "./systemTypes";
 
 const real = globalThis.fetch;
 let sent: { url: string; body: any }[] = [];
@@ -62,6 +64,27 @@ test("the owner decides, chooses and answers", async () => {
   fireEvent.click(send);
   await waitFor(() => expect(within(question).getByRole("alert").textContent).toContain("only the project owner"));
   expect(sent.at(-1)?.body).toEqual({ id: "c", message: "March" });
+});
+
+test("an app asks under its own name and work shows its progress", async () => {
+  const { requests, work } = replies as any;
+  replies.requests = { requests: [request({ id: "t", from: "@app", app: "Crypto Wallet", message: "Send $200?", choices: ["Approve", "Reject"] })] };
+  replies.work = { items: [{ ...work.items[0], progress: [{ message: "Started", created_at: at }, { message: "Home page checked", done: 3, total: 10, created_at: at }] }] };
+  try {
+    render(<SystemWork projectId="p" />);
+    const card = within(await screen.findByRole("region", { name: "Needs you" })).getByRole("article");
+    expect(card.textContent).toContain("Crypto Wallet asks");
+    fireEvent.click(within(card).getByText("Approve"));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ id: "t", message: "Approve" }));
+    const row = screen.getByRole("button", { name: /Tidy the list/ });
+    expect(row.textContent).toContain("3 of 10 · Home page checked");
+    expect(row.textContent).not.toContain("Started");
+    expect(screen.getByRole("progressbar", { name: "Tidy the list" }).getAttribute("aria-valuenow")).toBe("3");
+    fireEvent.click(row);
+    expect(document.body.textContent).toContain("Started");
+  } finally {
+    Object.assign(replies, { requests, work });
+  }
 });
 
 test("work shows why it waits and needs a reason to cancel", async () => {
@@ -125,4 +148,47 @@ test("the team editor writes ask rules, budgets and triggers", () => {
   });
   type("weekly_report repeats", "month");
   expect(doc.triggers?.weekly_report.schedule).toEqual({ every: "month", day: 1, at: "17:30", timezone: "Europe/Paris" });
+});
+
+test("work shows the files that came with it and the files of its result", async () => {
+  const { work } = replies as any;
+  const file = (id: string, filename: string, mimeType: string) => ({ _file: true, ref: "blobref://" + id, filename, mimeType, size: 2048 });
+  replies.work = { items: [{ ...work.items[0], status: "done", result: "Done", files: [file("a1", "rows.csv", "text/csv")], result_files: [file("b2", "chart.png", "image/png"), file("c3", "page.html.zip", "application/zip")] }] };
+  try {
+    render(<SystemWork projectId="p" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Tidy the list/ }));
+    const given = within(screen.getByRole("list", { name: "Files for the work" }));
+    expect(given.getByText("rows.csv").getAttribute("href")).toBe("/api/projects/p/system/files/a1?view=1");
+    expect(given.getByRole("link", { name: "Download rows.csv" }).getAttribute("href")).toBe("/api/projects/p/system/files/a1");
+    const result = within(screen.getByRole("list", { name: "Files of the result" }));
+    expect(result.getByRole("img", { name: "chart.png" })).toBeTruthy();
+    // A file that the browser cannot show is only a download.
+    expect(result.getByText("page.html.zip").tagName).toBe("SPAN");
+    expect(result.getAllByText("2 KB")).toHaveLength(2);
+  } finally {
+    Object.assign(replies, { work });
+  }
+});
+
+test("a test run shows its files by name only", () => {
+  render(<TraceItems items={[request({ id: "x", files: [{ ref: "blobref://a1", filename: "chart.png", mimeType: "image/png", size: 3 }] }) as any]} />);
+  expect(screen.getByText("chart.png")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+test("a scenario message carries files", () => {
+  let files: ScenarioFile[] | undefined;
+  function Editor() {
+    const [value, set] = useState<ScenarioFile[]>();
+    files = value;
+    return <ScenarioFiles files={value} change={set} />;
+  }
+  render(<Editor />);
+  fireEvent.click(screen.getByText("Attach file"));
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "rows.csv" } });
+  fireEvent.change(screen.getByLabelText("File text (optional)"), { target: { value: "a,b" } });
+  expect(files).toEqual([{ name: "rows.csv", text: "a,b" }]);
+  fireEvent.click(screen.getByText("Remove file"));
+  expect(files).toBeUndefined();
 });

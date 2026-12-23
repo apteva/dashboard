@@ -5,7 +5,8 @@ import { useAppEvents } from "../../hooks/useAppEvents";
 import { useNativeMessage } from "../../hooks/useNativeMessage";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { renderSafeMarkdown } from "../../utils/safeMarkdown";
-import { InteractionTrace } from "../InteractionTrace";
+import { InteractionTrace, queued } from "../InteractionTrace";
+import { MessageFiles } from "../MessageFiles";
 import { OwnerRequest } from "../OwnerRequest";
 import { tr } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
@@ -81,7 +82,7 @@ export function exchanges(items: Interaction[]) {
       (active(x) || x.status === "delivered" && !finished(x)));
     const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
     const busy = !reply && !["failed", "unknown", "completed"].includes(input.status) &&
-      !!(waiting || current && !finished(current));
+      !queued(input) && !!(waiting && !queued(waiting.job) || current && !finished(current));
     return { input, reply, jobs, notes, waiting, busy, current };
   });
 }
@@ -289,6 +290,7 @@ function OwnerNote({ note, answer, name, project, done }: Note & { name: string;
     <div className="flex items-center gap-1 text-xs font-semibold text-accent">{name}<Stamp value={note.created_at}/></div>
     {note.approval && <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>}
     <Markdown text={note.message ?? ""}/>
+    <MessageFiles files={note.files} projectId={project}/>
     {decision ? <p className={"text-xs " + (decision === "approve" ? "text-green" : "text-red")}>{decision === "approve" ? tr("Approved") : tr("Rejected")}</p> :
       note.action === "request" && !answer && <p className="text-xs text-text-muted">{tr("This question is closed.")}</p>}
     {!decision && answer?.message && <p className="whitespace-pre-wrap border-l-2 border-border pl-2 text-sm">{answer.message}</p>}
@@ -314,9 +316,11 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
   const failed = input.status === "failed" || reply?.outcome === "failed";
   const asked = notes.some(x => x.note.action === "request" && x.note.status === "pending" && !x.answer);
   const scheduled = input.from === "@schedule";
-  const noReply = !asked && !failed && !reply && !busy && finished(input);
+  const noReply = !asked && !failed && !reply && !busy && !waiting && finished(input);
   const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
   const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
+    : queued(input) ? tr("Waits until {{name}} runs again", { name })
+    : waiting && queued(waiting.job) ? tr("Waits until {{name}} runs again", { name: names?.[waiting.job.to] || waiting.job.to })
     : noReply ? "Finished without a reply"
     : asked ? tr("Waiting for your answer")
     : waiting ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
@@ -333,15 +337,16 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
         {answer ? (answer.outcome === "failed" ? " · Failed" : " · Replied") : job.status === "failed" ? " · Failed" : finished(job) ? " · No reply" : ""}
         </span>
       </summary>
-      <p className="mt-2 whitespace-pre-wrap">{job.message}</p>
-      {answer && <p className="mt-2 whitespace-pre-wrap border-l-2 border-accent pl-2">{answer.message}</p>}
+      <div className="mt-2 space-y-2"><p className="whitespace-pre-wrap">{job.message}</p><MessageFiles files={job.files} projectId={project}/></div>
+      {answer && <div className="mt-2 space-y-2 border-l-2 border-accent pl-2"><p className="whitespace-pre-wrap">{answer.message}</p><MessageFiles files={answer.files} projectId={project}/></div>}
     </details>)}
     {notes.map(x => <OwnerNote key={x.note.id} {...x} name={name} project={project} done={done}/>)}
     {reply && <>
       <div className="flex items-center pt-1 text-xs font-semibold text-accent">{name}<Stamp value={reply.created_at}/></div>
       <Markdown text={reply.message ?? ""}/>
+      <MessageFiles files={reply.files} projectId={project}/>
     </>}
-    {input.problem && <p className="text-xs text-red">{input.problem}</p>}
+    {input.problem && !queued(input) && <p className="text-xs text-red">{input.problem}</p>}
     <div className="flex items-center gap-2 text-xs text-text-muted">
       {busy && <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"/>}
       {reply && !failed && <Check size={14} className="text-green"/>}

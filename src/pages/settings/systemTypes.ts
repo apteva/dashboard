@@ -43,7 +43,12 @@ export interface Evolution {
   protected?: string[];
   verification?: Verification;
 }
+export interface ScenarioFile {
+  name: string;
+  text?: string;
+}
 export interface ScenarioInput {
+  files?: ScenarioFile[];
   speed?: number;
   one_way?: boolean;
   kind?: "message" | "app_event" | "integration_event" | "webhook" | "schedule" | "activation" | "agent_message" | "api" | "approval" | "answer" | "failure" | "driver";
@@ -88,9 +93,10 @@ export interface Seed {
   input?: Record<string, unknown>;
 }
 export interface ScriptStep {
+  files?: ScenarioFile[];
   after_input?: number;
   agent: string;
-  action: "send" | "request" | "delegate" | "reply" | "publish" | "tool" | "approval" | "advance" | "wait" | "cancel" | "accept";
+  action: "send" | "request" | "delegate" | "reply" | "publish" | "tool" | "approval" | "advance" | "wait" | "cancel" | "accept" | "progress";
   title?: string;
   due?: string;
   until?: string;
@@ -125,6 +131,7 @@ export interface Pair {
   equals?: string;
   starts_with?: string;
   not_contains?: string;
+  file?: string;
 }
 export interface ToolCheck {
   with?: Record<string, unknown>;
@@ -151,6 +158,8 @@ export interface WorkCheck {
   owner: string;
   status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
   title?: string;
+  progress?: string;
+  file?: string;
 }
 export interface BudgetCheck {
   agent: string;

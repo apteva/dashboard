@@ -1,4 +1,4 @@
-import { ScenarioInputs, agentLabels, useScenarioCatalog, Suggest, type Catalog } from "./ScenarioInputs";
+import { ScenarioFiles, ScenarioInputs, agentLabels, useScenarioCatalog, Suggest, type Catalog } from "./ScenarioInputs";
 const checkLabels = {
   response_received: "Agent replies",
   agent_delegated: "Agent delegates work",
@@ -33,7 +33,7 @@ const checks = [
   "edge",
   "observed",
 ];
-const actions = ["send", "delegate", "request", "publish", "reply", "tool", "approval", "advance", "wait", "cancel", "accept"];
+const actions = ["send", "delegate", "request", "publish", "reply", "tool", "approval", "advance", "wait", "cancel", "accept", "progress"];
 const replace = <T,>(items: T[], index: number, value: T) =>
   items.map((old, i) => (i === index ? value : old));
 const without = <T,>(items: T[], index: number) => items.filter((_, i) => i !== index);
@@ -218,6 +218,16 @@ function CheckEditor({
               value={check.work.title}
               onChange={(title) => patch({ title: title || undefined })}
             />
+            <Field
+              label="Progress contains"
+              value={check.work.progress}
+              onChange={(progress) => patch({ progress: progress || undefined })}
+            />
+            <Field
+              label="Result has a file named"
+              value={check.work.file}
+              onChange={(file) => patch({ file: file || undefined })}
+            />
           </>
         ) : check.budget_reached ? (
           <>
@@ -334,6 +344,11 @@ function CheckEditor({
               label={textChecks[textKind]}
               value={pair[textKind]}
               onChange={(value) => patch({ ...noText, [textKind]: value || undefined })}
+            />
+            <Field
+              label="Has a file named"
+              value={pair.file}
+              onChange={(file) => patch({ file: file || undefined })}
             />
           </>
         )}
@@ -791,6 +806,8 @@ export function ScenarioEditor({
                       />
                     )}
                   </>
+                ) : step.action === "progress" ? (
+                  <Field label="What is done" value={step.message} onChange={(message) => set({ message })} />
                 ) : step.action === "accept" ? (
                   <>
                     <Field
@@ -859,6 +876,7 @@ export function ScenarioEditor({
                       value={step.message}
                       onChange={(message) => set({ message })}
                     />
+                    <ScenarioFiles files={step.files} change={(files) => set({ files })} />
                   </>
                 )}
               </div>

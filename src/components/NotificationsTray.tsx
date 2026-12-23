@@ -8,7 +8,7 @@ import { userNotifications, type UserNotification } from "../api";
 import { useAuth } from "../hooks/useAuth";
 import { relativeTime } from "./relativeTime";
 
-function safeAppURL(value:string){return value.startsWith("/apps/")&&!value.includes("\\") ? value : "/settings?tab=notifications";}
+function safeAppURL(value:string){return (value.startsWith("/apps/")||value.startsWith("/work?"))&&!value.includes("\\") ? value : "/settings?tab=notifications";}
 export function NotificationsTray(){
   const {user}=useAuth();const navigate=useNavigate();const {items,unreadCount,tabCount,nextBefore,markRead,remove}=useNotifications();
   const [open,setOpen]=useState(false);const [error,setError]=useState("");const [busy,setBusy]=useState(false);const root=useRef<HTMLDivElement>(null);

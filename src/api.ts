@@ -5515,15 +5515,27 @@ export interface Interaction {
   /** One exact tool call that waits for the owner. */
   approval?: {capability: string; tool: string; arguments?: Record<string, unknown>};
   decision?: "approve" | "reject";
+  /** The suggested answer that the owner chose. */
+  choice?: string;
+  /** The app that asked the owner. */
+  app?: string;
   /** The time trigger that sent this message. */
   trigger?: string;
+  files?: MessageFile[];
 }
+export interface MessageFile { ref: string; filename: string; mimeType: string; size: number }
+export const systemFileURL = (project: string, ref: string, view = false) =>
+  BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
 /** A delegation or accepted work. Its id is the id of the interaction. */
 export interface WorkItem {
   id: string; trace_id: string; parent_id?: string; title: string; instructions?: string;
   owner: string; owner_id?: number; requester: string; requester_id?: number;
   status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
   waiting?: string; until?: string; due?: string; overdue?: boolean; problem?: string; result?: string;
+  /** Files that came with the work, and files of the result. */
+  files?: MessageFile[]; result_files?: MessageFile[];
+  /** The latest updates, oldest first. */
+  progress?: {message?: string; done?: number; total?: number; created_at: string}[];
   created_at: string; updated_at: string;
 }
 export interface WorkUpdate { id: string; action: "cancel" | "due"; reason?: string; due?: string }

@@ -133,6 +133,8 @@ test("settling the original turn does not hide a live delegation, resumed execut
     [[{...resumed,status:"settled",lifecycle:"event.settled"},job,root], "Finished without a reply"],
     [[done,answer,job,root], "Completed · 4.0s"],
     [[{...root,status:"failed",lifecycle:"event.error"}], "Failed"],
+    [[{...root,status:"delivering",lifecycle:undefined,problem:"The agent is not running."}], "Waits until Manager runs again"],
+    [[{...job,status:"delivering",problem:"The agent is not running."},root], "Waits until Finance runs again"],
   ];
   for (const [interactions,label] of scenarios) {
     api.interactions = mock(async () => ({interactions}));

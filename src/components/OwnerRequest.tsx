@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { projectSystems, type Interaction } from "../api";
 import { Field, button, card, muted } from "../pages/settings/SystemFields";
+import { MessageFiles } from "./MessageFiles";
 import { tr } from "../pages/settings/systemText";
 
 const strong = button + " !bg-accent !text-bg font-bold";
@@ -31,6 +32,7 @@ export function OwnerRequest({ x, from, projectId, done }: { x: Interaction; fro
         </time>
       </div>
       <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{x.message}</div>
+      <MessageFiles files={x.files} projectId={projectId} />
       {x.approval && <p className={muted}>{tr("An approval counts once, for exactly this call.")}</p>}
       <Field
         label={x.approval || x.choices?.length ? "Note (optional)" : "Your answer"}
