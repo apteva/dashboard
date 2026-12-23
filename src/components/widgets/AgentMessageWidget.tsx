@@ -5,7 +5,7 @@ import { useAppEvents } from "../../hooks/useAppEvents";
 import { useNativeMessage } from "../../hooks/useNativeMessage";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 import { renderSafeMarkdown } from "../../utils/safeMarkdown";
-import { InteractionTrace } from "../InteractionTrace";
+import { InteractionTrace, queued } from "../InteractionTrace";
 import { MessageFiles } from "../MessageFiles";
 import { OwnerRequest } from "../OwnerRequest";
 import { tr } from "../../pages/settings/systemText";
@@ -82,7 +82,7 @@ export function exchanges(items: Interaction[]) {
       (active(x) || x.status === "delivered" && !finished(x)));
     const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
     const busy = !reply && !["failed", "unknown", "completed"].includes(input.status) &&
-      !!(waiting || current && !finished(current));
+      !queued(input) && !!(waiting && !queued(waiting.job) || current && !finished(current));
     return { input, reply, jobs, notes, waiting, busy, current };
   });
 }
@@ -316,9 +316,11 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
   const failed = input.status === "failed" || reply?.outcome === "failed";
   const asked = notes.some(x => x.note.action === "request" && x.note.status === "pending" && !x.answer);
   const scheduled = input.from === "@schedule";
-  const noReply = !asked && !failed && !reply && !busy && finished(input);
+  const noReply = !asked && !failed && !reply && !busy && !waiting && finished(input);
   const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
   const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
+    : queued(input) ? tr("Waits until {{name}} runs again", { name })
+    : waiting && queued(waiting.job) ? tr("Waits until {{name}} runs again", { name: names?.[waiting.job.to] || waiting.job.to })
     : noReply ? "Finished without a reply"
     : asked ? tr("Waiting for your answer")
     : waiting ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
@@ -344,7 +346,7 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
       <Markdown text={reply.message ?? ""}/>
       <MessageFiles files={reply.files} projectId={project}/>
     </>}
-    {input.problem && <p className="text-xs text-red">{input.problem}</p>}
+    {input.problem && !queued(input) && <p className="text-xs text-red">{input.problem}</p>}
     <div className="flex items-center gap-2 text-xs text-text-muted">
       {busy && <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse"/>}
       {reply && !failed && <Check size={14} className="text-green"/>}

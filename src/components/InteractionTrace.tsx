@@ -3,14 +3,17 @@ import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { projectSystems, type Interaction, type InteractionHistory } from "../api";
 import { MessageFiles } from "./MessageFiles";
+import { tr } from "../pages/settings/systemText";
 
 const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
 const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name === "@owner" ? "Owner" : name === "@schedule" ? "Schedule" : name;
+/** The recipient is stopped. The server delivers the message once it runs. */
+export const queued = (x: Interaction) => x.status === "delivering" && !!x.problem;
 function Status({ item }: {item: Interaction}) {
-  const status = item.decision ? (item.decision === "approve" ? "Approved" : "Rejected") : item.to === "@owner" && item.status === "pending" ? "Waiting for the owner" : item.status === "unanswered" ? "No answer" : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
+  const status = item.decision ? (item.decision === "approve" ? "Approved" : "Rejected") : item.to === "@owner" && item.status === "pending" ? "Waiting for the owner" : item.status === "unanswered" ? "No answer" : queued(item) ? tr("Waits for the agent") : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
     item.outcome === "failed" && ["delivered","settled"].includes(item.status) ? "failed" : item.status;
   const problem = status === "Rejected" || status === "failed" || status === "unknown" || status === "No answer";
-  const waiting = status === "pending" || status === "delivering" || status === "Waiting for the owner";
+  const waiting = status === "pending" || status === "delivering" || queued(item) || status === "Waiting for the owner";
   return <span className={"inline-flex items-center gap-1.5 text-xs capitalize " +
     (problem ? "text-red" : waiting ? "text-accent" : status === "Turn finished" || status === "cancelled" ? "text-text-muted" : "text-green")}>
     <span className="h-1.5 w-1.5 rounded-full bg-current"/>{status}
@@ -58,7 +61,7 @@ export function TraceItems({items, projectId}:{items:Interaction[]; projectId?: 
     {items.map(item => <article key={item.id} className="pl-3 border-l-2 border-border space-y-2">
       <Exchange item={item}/>
       {item.title && <p className="text-sm font-semibold break-words">{item.title}</p>}
-      {item.problem && <p className="text-xs text-red">{item.problem}</p>}
+      {item.problem && <p className={"text-xs " + (queued(item) ? "text-text-muted" : "text-red")}>{item.problem}</p>}
       <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">{item.message}</div>
       <MessageFiles files={item.files} projectId={projectId}/>
       {item.steps?.map((step,i) => <div key={i} className="flex flex-wrap gap-2 text-xs text-text-muted">

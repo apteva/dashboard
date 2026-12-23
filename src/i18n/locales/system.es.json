@@ -743,6 +743,8 @@
   "View definition": "Ver definición",
   "View results & history": "Ver resultados e historial",
   "Waiting": "En espera",
+  "Waits for the agent": "Espera al agente",
+  "Waits until {{name}} runs again": "Espera a que {{name}} vuelva a funcionar",
   "Waiting for your answer": "Esperando tu respuesta",
   "Waits for: {{reason}}": "Espera: {{reason}}",
   "Webhook": "Webhook",
