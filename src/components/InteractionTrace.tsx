@@ -2,6 +2,7 @@ import { ScenarioCapture } from "./ScenarioCapture";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { projectSystems, type Interaction, type InteractionHistory } from "../api";
+import { MessageFiles } from "./MessageFiles";
 
 const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
 const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name === "@owner" ? "Owner" : name === "@schedule" ? "Schedule" : name;
@@ -18,7 +19,7 @@ function Status({ item }: {item: Interaction}) {
 
 export function Exchange({item}: {item: Interaction}) {
   return <div className="flex items-center flex-wrap gap-2 min-w-0 text-xs">
-    <strong className="break-all">{who(item.from)}</strong>
+    <strong className="break-all">{item.from === "@app" && item.app || who(item.from)}</strong>
     <ArrowRight className="text-accent" size={14} aria-hidden/>
     <strong className="break-all">{who(item.to)}</strong>
     <span className="text-text-muted capitalize">{item.action}</span>
@@ -45,19 +46,21 @@ export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOn
     {!readOnly && data.interactions.length>0 && <ScenarioCapture key={trace} project={projectId} source={{trace_id:trace}} onSaved={onSaved}/>}
     {!data.interactions.length && <div className="text-sm text-text-muted">No interaction details available.</div>}
     {data.next && <button className={chip} onClick={() => setCursor(data.next!)}>Earlier steps</button>}
-    <TraceItems items={data.interactions.slice().reverse()}/>
+    <TraceItems projectId={projectId} items={data.interactions.slice().reverse()}/>
     {cursor && <button className={chip} onClick={() => setCursor("")}>Latest steps</button>}
   </div>;
 }
 
 
-export function TraceItems({items}:{items:Interaction[]}) {
+/** Without a project, files are shown by name only: a test run does not keep them. */
+export function TraceItems({items, projectId}:{items:Interaction[]; projectId?: string}) {
   return <>
     {items.map(item => <article key={item.id} className="pl-3 border-l-2 border-border space-y-2">
       <Exchange item={item}/>
       {item.title && <p className="text-sm font-semibold break-words">{item.title}</p>}
       {item.problem && <p className="text-xs text-red">{item.problem}</p>}
       <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">{item.message}</div>
+      <MessageFiles files={item.files} projectId={projectId}/>
       {item.steps?.map((step,i) => <div key={i} className="flex flex-wrap gap-2 text-xs text-text-muted">
         <time>{new Date(step.time).toLocaleTimeString()}</time>
         <span>{step.type}</span><strong className="text-text">{step.name}</strong>

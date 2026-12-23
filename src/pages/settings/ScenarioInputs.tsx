@@ -3,7 +3,7 @@ import { useState, useEffect, useId } from "react";
 import { Plus, Zap, Clock3 } from "lucide-react";
 import { apps, subscriptions, type AppRow, type SubscriptionInfo } from "../../api";
 import { Field, field, grid, card, muted, button } from "./SystemFields";
-import type { System, Scenario, ScenarioInput } from "./systemTypes";
+import type { System, Scenario, ScenarioFile, ScenarioInput } from "./systemTypes";
 
 const kinds = {
   message: "User message",
@@ -405,6 +405,7 @@ export function ScenarioInputs({
                 placeholder="What should the agent receive?"
                 onChange={(message) => patch({ message })}
               />
+              {(kind === "message" || kind === "agent_message") && <ScenarioFiles files={v.files} change={(files) => patch({ files })} />}
               {kind === "answer" && (
                 <p className={muted}>
                   {tr("Answers the oldest open question that this agent sent to the owner. Use Continue to extend a budget.")}
@@ -539,6 +540,33 @@ function EventFields({
         <summary className={muted + " cursor-pointer"}>{tr("Advanced data")}</summary>
         <Payload value={value} change={change} />
       </details>
+    </div>
+  );
+}
+
+/** Small stand-in files that go with a message of a test. */
+export function ScenarioFiles({ files = [], change }: { files?: ScenarioFile[]; change: (files?: ScenarioFile[]) => void }) {
+  const set = (i: number, patch: Partial<ScenarioFile>) => change(files.map((f, n) => (n === i ? { ...f, ...patch } : f)));
+  return (
+    <div className="col-span-full space-y-2">
+      {files.map((f, i) => (
+        <div key={i} className="flex flex-wrap items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <Field label="File name" value={f.name} onChange={(name) => set(i, { name })} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <Field label="File text (optional)" value={f.text} onChange={(text) => set(i, { text: text || undefined })} />
+          </div>
+          <button type="button" className={button} onClick={() => change(files.length > 1 ? files.filter((_, n) => n !== i) : undefined)}>
+            {tr("Remove file")}
+          </button>
+        </div>
+      ))}
+      {files.length < 10 && (
+        <button type="button" className={button} onClick={() => change([...files, { name: "" }])}>
+          {tr("Attach file")}
+        </button>
+      )}
     </div>
   );
 }

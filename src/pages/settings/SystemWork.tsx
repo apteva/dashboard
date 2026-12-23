@@ -10,6 +10,7 @@ import {
   type WorkUpdate,
 } from "../../api";
 import { OwnerRequest } from "../../components/OwnerRequest";
+import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { Field, button, muted } from "./SystemFields";
@@ -111,7 +112,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
             </h2>
             {!requests.length && <p className={muted}>{tr("Nothing waits for you.")}</p>}
             {requests.map((x) => (
-              <OwnerRequest key={x.id} x={x} from={name(x.from)} projectId={projectId} done={reload} />
+              <OwnerRequest key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
             ))}
           </section>
         )}
@@ -186,12 +187,31 @@ function Budget({ b, name }: { b: BudgetStatus; name: string }) {
   );
 }
 
+type Update = NonNullable<WorkItem["progress"]>[number];
+const progressText = (p: Update) =>
+  [p.total && tr("{{done}} of {{total}}", { done: p.done ?? 0, total: p.total }), p.message].filter(Boolean).join(" · ");
+
+/** The latest update of open work, with a bar when its steps can be counted. */
+function Progress({ at, title }: { at: Update; title: string }) {
+  return (
+    <span className="block space-y-1 text-xs">
+      <span className="block break-words">{progressText(at)}</span>
+      {!!at.total && (
+        <span role="progressbar" aria-label={title} aria-valuenow={at.done ?? 0} aria-valuemin={0} aria-valuemax={at.total} className="block h-1.5 max-w-xs overflow-hidden rounded-full bg-bg-hover">
+          <span className="block h-full rounded-full bg-accent" style={{ width: (100 * (at.done ?? 0)) / at.total + "%" }} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (key: string) => string; projectId: string; done: () => void; refresh: number }) {
   const [open, show] = useState(false);
   const [reason, write] = useState("");
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   const final = ["done", "failed", "cancelled"].includes(x.status);
+  const latest = x.progress?.at(-1);
   async function change(update: WorkUpdate) {
     lock(true);
     warn("");
@@ -223,6 +243,7 @@ function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (ke
               {x.until && " · " + tr("Until {{time}}", { time: when(x.until) })}
             </span>
           )}
+          {!final && latest && <Progress at={latest} title={x.title} />}
           {!final && x.problem && <span className="block text-xs text-warn">{x.problem}</span>}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
@@ -233,10 +254,27 @@ function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (ke
       {open && (
         <div className="space-y-4 border-t border-border p-4 text-sm">
           {x.instructions && x.instructions !== x.title && <p className="whitespace-pre-wrap break-words">{x.instructions}</p>}
+          <MessageFiles files={x.files} projectId={projectId} label={tr("Files for the work")} />
           {x.result && (
-            <div>
+            <div className="space-y-2">
               <p className={muted}>{x.status === "cancelled" ? tr("Reason") : tr("Result")}</p>
               <p className="whitespace-pre-wrap break-words">{x.result}</p>
+              <MessageFiles files={x.result_files} projectId={projectId} label={tr("Files of the result")} />
+            </div>
+          )}
+          {!!x.progress?.length && (
+            <div>
+              <p className={muted}>{tr("Progress")}</p>
+              <ol className="mt-1 space-y-1">
+                {x.progress.toReversed().map((p, i) => (
+                  <li key={i} className="flex flex-wrap justify-between gap-x-4">
+                    <span className="min-w-0 break-words">{progressText(p)}</span>
+                    <time className={muted} dateTime={p.created_at}>
+                      {when(p.created_at)}
+                    </time>
+                  </li>
+                ))}
+              </ol>
             </div>
           )}
           {!final && (
