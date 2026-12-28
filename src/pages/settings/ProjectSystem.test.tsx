@@ -86,7 +86,7 @@ const input = {
   trace_id: "trace",
   revision: 3,
   action: "receive",
-  from: "@operator",
+  from: "@user",
   to: "manager",
   status: "pending",
   message: "List files",

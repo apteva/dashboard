@@ -10,10 +10,10 @@ const manager = {id: 42, name: "Manager", project_id: "lab", status: "running"};
 const finance = {...manager, id: 43, name: "Finance"};
 const agents = [manager, finance];
 const item: Interaction = { id: "input", trace_id: "trace-a", status: "pending", action: "receive", revision: 1,
-  from: "@operator", to: "manager", recipient_id: 42, message: "Review purchase", created_at: "2026-01-01T10:00:00Z", updated_at: "" };
+  from: "@user", to: "manager", recipient_id: 42, message: "Review purchase", created_at: "2026-01-01T10:00:00Z", updated_at: "" };
 const job = {...item, id: "delegate", action: "delegate", parent_id: item.id, from: "manager", to: "finance", message: "Calculate total"};
 const answer = {...item, id: "answer", action: "reply", parent_id: job.id, from: "finance", to: "manager", message: "$900 per year"};
-const done = {...item, id: "reply", action: "reply", parent_id: item.id, from: "manager", to: "@operator", message: "**Review required**", created_at:"2026-01-01T10:00:04Z"};
+const done = {...item, id: "reply", action: "reply", parent_id: item.id, from: "manager", to: "@user", message: "**Review required**", created_at:"2026-01-01T10:00:04Z"};
 
 beforeEach(() => {
   api.runtime = mock(async () => ({enabled:true, revision:1, agent_ids: {manager:42, finance:43}, agents: {manager:"Manager", finance:"Finance"}, relationships:null}));

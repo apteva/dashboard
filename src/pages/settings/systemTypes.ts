@@ -220,6 +220,8 @@ export interface PermissionRule {
 }
 export interface PermissionSet {
   default: "allow" | "ask" | "deny";
+  /** Who decides about held calls, if not the owner, such as @anna. */
+  approver?: string;
   rules?: PermissionRule[];
 }
 export interface Reasoning {
@@ -234,6 +236,9 @@ export interface Creation {
   templates?: string[];
   allow_generated?: boolean;
   max_children: number;
+  /** Groups that get one more agent without a question. */
+  agents?: string[];
+  any_instructions?: boolean;
 }
 export interface Budget {
   cost_usd?: number;
@@ -257,6 +262,8 @@ export interface Agent {
 }
 export interface Group {
   agents: string[];
+  /** What agents that are alike have in common. */
+  member?: Agent;
 }
 export interface Interface {
   type: "conversation" | "event" | "api";
@@ -283,12 +290,18 @@ export interface Binding {
 export interface Bindings {
   models?: Record<string, Model>;
   capabilities?: Record<string, Binding>;
+  people?: Record<string, { email: string }>;
+}
+export interface Person {
+  name?: string;
+  description?: string;
 }
 export interface Schedule {
-  every: "hour" | "day" | "week" | "month";
+  /** hour, day, week, month, or minutes such as 5m. */
+  every: string;
   on?: ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday")[];
   day?: number;
-  at: string;
+  at?: string;
   timezone?: string;
 }
 export interface Trigger {
@@ -296,6 +309,11 @@ export interface Trigger {
   schedule?: Schedule;
   message?: string;
   title?: string;
+  /** The field of an event that says which conversation it belongs to. */
+  conversation?: string;
+  urgent?: boolean;
+  /** How long the message is of use, such as 2h. */
+  expires?: string;
   capability?: string;
   events?: string[];
   description?: string;
@@ -313,6 +331,7 @@ export interface System {
   name: string;
   description?: string;
   agents: Record<string, Agent>;
+  people?: Record<string, Person>;
   templates?: Record<string, Agent>;
   groups?: Record<string, Group>;
   interfaces?: Record<string, Interface>;

@@ -1,4 +1,4 @@
-import { tr, trAll } from "./systemText";
+import { senderName, tr, trAll } from "./systemText";
 import { useState, useEffect, useId } from "react";
 import { Plus, Zap, Clock3 } from "lucide-react";
 import { apps, subscriptions, type AppRow, type SubscriptionInfo } from "../../api";
@@ -21,9 +21,8 @@ const kinds = {
 export const agentLabels = (doc: System) =>
   Object.fromEntries([
     ...Object.entries(doc.agents).map(([id, a]) => [id, a.name || id]),
-    ["@operator", tr("User")],
-    ["@owner", tr("Owner")],
-    ["@schedule", tr("Schedule")],
+    ...["@user", "@owner", "@schedule", "@event"].map((k) => [k, senderName(k)]),
+    ...Object.entries(doc.people ?? {}).map(([k, p]) => ["@" + k, p.name || "@" + k]),
     ...Object.keys(doc.interfaces ?? {}).map((k) => ["interface:" + k, tr("Interface {{name}}", { name: k })]),
   ]);
 export function useScenarioCatalog(project: string) {
@@ -170,7 +169,7 @@ export function ScenarioInputs({
     labels = agentLabels(doc);
   const timed = (v: ScenarioInput) => (v.kind === "schedule" && doc.triggers?.[v.topic ?? ""]?.schedule ? doc.triggers[v.topic!] : undefined);
   // The agent replies to whoever sent the input.
-  const sender = (v: ScenarioInput) => v.from || (timed(v) ? "@schedule" : "@operator");
+  const sender = (v: ScenarioInput) => v.from || (timed(v) ? "@schedule" : "@user");
   const set = (i: number, v: ScenarioInput) => {
     const agent = v.agent || doc.interfaces?.[v.interface ?? ""]?.agent;
     const add = [agent, v.from].filter((x): x is string => !!x);
@@ -185,7 +184,7 @@ export function ScenarioInputs({
     const prior = c.input.agent || doc.interfaces?.[c.input.interface ?? ""]?.agent || "";
     let expect = first
       ? c.expect.map((x) =>
-          x.response_received?.from === prior && [sender(c.input), "@operator"].includes(x.response_received.to ?? "")
+          x.response_received?.from === prior && [sender(c.input), "@user"].includes(x.response_received.to ?? "")
             ? { ...x, response_received: { ...x.response_received, from: agent, to: sender(v) } }
             : x,
         )

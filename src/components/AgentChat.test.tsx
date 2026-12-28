@@ -9,7 +9,7 @@ const helper = { id: 1, name: "Ada", project_id: "p", status: "running", mode: "
 const other = { ...helper, id: 2, name: "Ben" } as Agent;
 const at = (n: number) => `2026-01-01T10:00:0${n}Z`;
 const row = (id: string, patch: Partial<Interaction>): Interaction => ({
-  id, trace_id: id, status: "completed", action: "receive", revision: 1, from: "@operator", to: "ada", recipient_id: 1, created_at: at(0), updated_at: "", ...patch,
+  id, trace_id: id, status: "completed", action: "receive", revision: 1, from: "@user", to: "ada", recipient_id: 1, created_at: at(0), updated_at: "", ...patch,
 });
 let doc: Record<string, unknown>;
 

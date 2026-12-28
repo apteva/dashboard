@@ -8,7 +8,7 @@ import { renderSafeMarkdown } from "../../utils/safeMarkdown";
 import { InteractionTrace, queued } from "../InteractionTrace";
 import { MessageFiles } from "../MessageFiles";
 import { OwnerRequest } from "../OwnerRequest";
-import { tr } from "../../pages/settings/systemText";
+import { isUser, tr } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import { WIDGET_SIZES } from "../apps/contributions";
 
@@ -68,7 +68,7 @@ const toOwner = (x: Interaction) => x.to === "@owner" && (x.action === "send" ||
 
 export function exchanges(items: Interaction[]) {
   const ordered = items.slice().reverse();
-  return ordered.filter(x => x.action === "receive" && (x.from === "@operator" || x.from === "@schedule")).map(input => {
+  return ordered.filter(x => x.action === "receive" && (isUser(x.from) || x.from === "@schedule" || x.from === "@event")).map(input => {
     const rows = ordered.filter(x => x.trace_id === input.trace_id);
     const replyTo = (x: Interaction) => rows.find(r => r.action === "reply" && r.parent_id === x.id);
     const reply = replyTo(input);
@@ -315,7 +315,6 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
 }) {
   const failed = input.status === "failed" || reply?.outcome === "failed";
   const asked = notes.some(x => x.note.action === "request" && x.note.status === "pending" && !x.answer);
-  const scheduled = input.from === "@schedule";
   const noReply = !asked && !failed && !reply && !busy && !waiting && finished(input);
   const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
   const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
@@ -327,7 +326,7 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
     : tool ? "Using " + tool : current?.lifecycle === "event.active" ? "Thinking…" :
     input.status === "delivering" ? "Sending…" : "Waiting for reply…";
   return <article className="space-y-2 border-b border-border/60 py-3 last:border-0">
-    <div className="flex items-center text-xs font-medium text-text-muted">{scheduled ? tr("Scheduled message") + (input.title ? " · " + input.title : "") : "You"}<Stamp value={input.created_at}/></div>
+    <div className="flex items-center text-xs font-medium text-text-muted">{isUser(input.from) ? "You" : [tr(input.from === "@event" ? "Event" : "Scheduled message"), input.title, input.conversation].filter(Boolean).join(" · ")}<Stamp value={input.created_at}/></div>
     <p className="whitespace-pre-wrap text-sm">{input.message}</p>
     {jobs.map(({job, answer}) => <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">

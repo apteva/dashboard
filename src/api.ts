@@ -5521,6 +5521,12 @@ export interface Interaction {
   app?: string;
   /** The time trigger that sent this message. */
   trigger?: string;
+  /** What the message belongs to, such as customer=42. */
+  conversation?: string;
+  urgent?: boolean;
+  expires_at?: string;
+  /** The group that was asked. One of its agents got the message. */
+  group?: string;
   files?: MessageFile[];
 }
 export interface MessageFile { ref: string; filename: string; mimeType: string; size: number }

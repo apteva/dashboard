@@ -3,10 +3,9 @@ import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { projectSystems, type Interaction, type InteractionHistory } from "../api";
 import { MessageFiles } from "./MessageFiles";
-import { tr } from "../pages/settings/systemText";
+import { senderName, tr } from "../pages/settings/systemText";
 
 const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
-const who = (name: string) => name === "@operator" ? "Operator" : name === "@app" ? "App" : name === "@system" ? "Apteva" : name === "@owner" ? "Owner" : name === "@schedule" ? "Schedule" : name;
 /** The recipient is stopped. The server delivers the message once it runs. */
 export const queued = (x: Interaction) => x.status === "delivering" && !!x.problem;
 function Status({ item }: {item: Interaction}) {
@@ -22,10 +21,12 @@ function Status({ item }: {item: Interaction}) {
 
 export function Exchange({item}: {item: Interaction}) {
   return <div className="flex items-center flex-wrap gap-2 min-w-0 text-xs">
-    <strong className="break-all">{item.from === "@app" && item.app || who(item.from)}</strong>
+    <strong className="break-all">{item.from === "@app" && item.app || senderName(item.from)}</strong>
     <ArrowRight className="text-accent" size={14} aria-hidden/>
-    <strong className="break-all">{who(item.to)}</strong>
+    <strong className="break-all">{senderName(item.to)}</strong>
     <span className="text-text-muted capitalize">{item.action}</span>
+    {item.urgent && <span className={chip}>{tr("Urgent")}</span>}
+    {item.conversation && <span className={chip + " break-all"}>{item.conversation}</span>}
     <Status item={item}/>
     <time className="text-text-muted ml-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
   </div>;

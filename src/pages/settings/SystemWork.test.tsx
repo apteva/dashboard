@@ -150,6 +150,48 @@ test("the team editor writes ask rules, budgets and triggers", () => {
   expect(doc.triggers?.weekly_report.schedule).toEqual({ every: "month", day: 1, at: "17:30", timezone: "Europe/Paris" });
 });
 
+test("the team editor writes people, approvers, conversations and minutes", () => {
+  let doc: System = {
+    apiVersion: "agentsystem/v1alpha1",
+    kind: "System",
+    name: "Team",
+    capabilities: { crm: {} },
+    agents: { desk: { instructions: "Help", capabilities: ["crm"] }, "drone-1": { instructions: "Fly" }, "drone-2": { instructions: "Fly" } },
+    groups: { drone: { agents: ["drone-1", "drone-2"], member: { instructions: "Fly" } } },
+    triggers: { called: { agent: "desk", capability: "crm", events: ["called"] }, patrol: { agent: "drone", message: "Look around", schedule: { every: "day", at: "08:00", timezone: "Europe/Paris" } } },
+  };
+  function Editor() {
+    const [value, set] = useState(doc);
+    doc = value;
+    return <TeamConfiguration doc={value} edit={set} />;
+  }
+  render(<Editor />);
+  const type = (label: string, value: string) => fireEvent.change(screen.getAllByLabelText(label)[0], { target: { value } });
+  expect(screen.queryByLabelText("crm: who approves")).toBeNull();
+  type("Person name", "Anna");
+  fireEvent.click(screen.getByText("Add person"));
+  type("@anna name", "Anna Berg");
+  type("@anna email of the account", "anna@example.test");
+  expect(doc.people).toEqual({ anna: { name: "Anna Berg" } });
+  expect(doc.bindings?.people).toEqual({ anna: { email: "anna@example.test" } });
+  type("crm: who approves", "@anna");
+  expect(doc.agents.desk.permissions?.crm).toEqual({ default: "allow", approver: "@anna" });
+  type("crm: who approves", "@owner");
+  expect(doc.agents.desk.permissions?.crm.approver).toBeUndefined();
+  type("called: one conversation per (optional)", "customer");
+  type("called: of use for (optional)", "2h");
+  type("called message", "Answer the customer");
+  fireEvent.click(screen.getAllByLabelText("Urgent")[0]);
+  expect(doc.triggers?.called).toEqual({ agent: "desk", capability: "crm", events: ["called"], conversation: "customer", expires: "2h", message: "Answer the customer", urgent: true });
+  type("patrol repeats", "5m");
+  expect(doc.triggers?.patrol.schedule).toEqual({ every: "5m" });
+  expect(screen.queryByLabelText("patrol time")).toBeNull();
+  type("patrol repeats", "day");
+  expect(doc.triggers?.patrol.schedule).toMatchObject({ every: "day", at: "09:00" });
+  expect((screen.getByLabelText("patrol agent") as HTMLSelectElement).value).toBe("drone");
+  expect(screen.getByText(/drone: 2 agents that are alike/)).toBeTruthy();
+});
+
 test("work shows the files that came with it and the files of its result", async () => {
   const { work } = replies as any;
   const file = (id: string, filename: string, mimeType: string) => ({ _file: true, ref: "blobref://" + id, filename, mimeType, size: 2048 });

@@ -14,7 +14,7 @@ import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { Field, button, muted } from "./SystemFields";
-import { tr } from "./systemText";
+import { senderName, tr } from "./systemText";
 
 const statusNames: Record<string, string> = {
   open: "Not started",
@@ -81,7 +81,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
     };
   }, [projectId, open, cursor, refresh]);
   const name = (key: string) =>
-    key === "@owner" ? tr("Owner") : key === "@operator" ? tr("User") : key === "@app" ? tr("App") : key === "@schedule" ? tr("Schedule") : runtime?.agents?.[key] || key;
+    runtime?.agents?.[key] || senderName(key);
   return (
     <div className="h-full overflow-y-auto bg-bg text-text">
       <div className="w-full space-y-6 p-4 sm:p-6">
