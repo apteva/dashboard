@@ -1,4 +1,9 @@
 {
+  "Maximum simultaneous turns": "Tours simultanés maximum",
+  "Conversation namespace for {{name}}": "Espace de noms des conversations pour {{name}}",
+  "Unknown model price": "Tarif du modèle inconnu",
+  "Check pricing": "Vérifier le tarif",
+  "Review model pricing before continuing.": "Vérifiez le tarif du modèle avant de continuer.",
   "${{cost}} plus subscription use": "{{cost}} $ plus l’usage de l’abonnement",
   "1 active route": "1 route active",
   "1 run per scenario": "1 exécution par scénario",

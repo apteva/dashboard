@@ -313,8 +313,9 @@ function WorkHistory({ projectId, id, refresh, name }: {
 }
 
 function Budget({ b, name }: { b: BudgetStatus; name: string }) {
+  const unknown = !!(b.budget.cost_usd && b.used.unpriced);
   const parts = [
-    b.budget.cost_usd && "$" + (b.used.cost_usd ?? 0).toFixed(2) + " / $" + b.budget.cost_usd.toFixed(2),
+    unknown ? tr("Unknown model price") : b.budget.cost_usd && "$" + (b.used.cost_usd ?? 0).toFixed(2) + " / $" + b.budget.cost_usd.toFixed(2),
     b.budget.tokens && tr("{{used}} of {{n}} tokens", { used: (b.used.tokens ?? 0).toLocaleString(), n: b.budget.tokens.toLocaleString() }),
   ].filter(Boolean);
   const color = b.percent >= 100 ? "bg-red" : b.percent >= 80 ? "bg-warn" : "bg-accent";
@@ -322,16 +323,16 @@ function Budget({ b, name }: { b: BudgetStatus; name: string }) {
     <div className="space-y-2 rounded-lg border border-border bg-bg-card p-4">
       <div className="flex items-center justify-between gap-2 text-sm">
         <strong className="min-w-0 break-words">{name}</strong>
-        <span className={b.percent >= 100 ? "text-red" : "text-text-muted"}>{b.percent}%</span>
+        <span className={b.percent >= 100 ? "text-red" : "text-text-muted"}>{unknown ? tr("Check pricing") : b.percent + "%"}</span>
       </div>
-      <div role="progressbar" aria-label={name} aria-valuenow={Math.min(100, b.percent)} aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-bg-hover">
+      {!unknown && <div role="progressbar" aria-label={name} aria-valuenow={Math.min(100, b.percent)} aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-bg-hover">
         <div className={"h-full rounded-full " + color} style={{ width: Math.min(100, b.percent) + "%" }} />
-      </div>
+      </div>}
       <p className={muted}>
         {parts.join(" · ")} · {b.budget.period === "month" ? tr("per month") : tr("per day")}
         {!!b.extra && " · " + tr("Extensions: {{n}}", { n: b.extra })}
       </p>
-      {b.paused && <p className="text-xs text-red">{tr("Paused until {{time}}, unless you let it continue.", { time: when(b.resets) })}</p>}
+      {unknown ? <p className="text-xs text-red">{tr("Review model pricing before continuing.")}</p> : b.paused && <p className="text-xs text-red">{tr("Paused until {{time}}, unless you let it continue.", { time: when(b.resets) })}</p>}
     </div>
   );
 }

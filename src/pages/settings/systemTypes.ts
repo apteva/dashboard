@@ -194,6 +194,7 @@ export interface Limits {
   cost_cents?: number;
 }
 export interface Usage {
+  unpriced?: boolean;
   cost_usd?: number;
   tokens?: number;
 }
@@ -270,8 +271,10 @@ export interface Interface {
   agent: string;
 }
 export interface Capability {
+  events?: Record<string, {payload?: Record<string, unknown>}>;
 }
 export interface Policies {
+  parallel?: number;
   communication?: "deny" | "allow";
   max_agents?: number;
   max_creation_depth?: number;
@@ -311,6 +314,7 @@ export interface Trigger {
   title?: string;
   /** The field of an event that says which conversation it belongs to. */
   conversation?: string;
+  conversation_name?: string;
   urgent?: boolean;
   /** How long the message is of use, such as 2h. */
   expires?: string;

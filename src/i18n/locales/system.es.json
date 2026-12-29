@@ -1,4 +1,9 @@
 {
+  "Maximum simultaneous turns": "Máximo de turnos simultáneos",
+  "Conversation namespace for {{name}}": "Espacio de nombres de conversaciones para {{name}}",
+  "Unknown model price": "Precio del modelo desconocido",
+  "Check pricing": "Revisar el precio",
+  "Review model pricing before continuing.": "Revisa el precio del modelo antes de continuar.",
   "${{cost}} plus subscription use": "{{cost}} $ más el uso de la suscripción",
   "1 active route": "1 ruta activa",
   "1 run per scenario": "1 ejecución por escenario",

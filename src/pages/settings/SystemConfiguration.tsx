@@ -487,6 +487,13 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
             onChange={(communication) => patchPolicies({ communication: communication as "deny" | "allow" })}
           />
           <Amount
+            label="Maximum simultaneous turns"
+            placeholder="No limit"
+            min={1}
+            value={doc.policies?.parallel}
+            update={(parallel) => patchPolicies({ parallel })}
+          />
+          <Amount
             label="Maximum agents"
             placeholder="No limit"
             min={1}
@@ -575,8 +582,16 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
                       label={tr("{{name}}: one conversation per (optional)", { name: k })}
                       placeholder="customer"
                       value={t.conversation}
-                      onChange={(conversation) => set({ conversation: conversation || undefined })}
+                      onChange={(conversation) => set({ conversation: conversation || undefined, conversation_name: conversation ? t.conversation_name : undefined })}
                     />
+                    {t.conversation && (
+                      <Field
+                        label={tr("Conversation namespace for {{name}}", { name: k })}
+                        placeholder={t.conversation}
+                        value={t.conversation_name}
+                        onChange={(value) => set({ conversation_name: value || undefined })}
+                      />
+                    )}
                   </>
                 )}
                 <Field
