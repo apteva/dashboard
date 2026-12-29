@@ -13,10 +13,10 @@ import { ExchangeList } from "./widgets/AgentMessageWidget";
  * The built-in chat. It needs no app: one conversation per agent on the
  * messages of the server. The Conversations app replaces it when installed.
  */
-export function AgentChat({ project, agents, agent, showList, onSelect, onChanged }: {
+export function AgentChat({ project, agents, agent, showList, focusTrace, onSelect, onChanged }: {
   project: string; agents: Agent[]; agent: Agent;
   /** False where the sidebar already lists the agents. */
-  showList: boolean;
+  showList: boolean; focusTrace?:string;
   onSelect: (agent: Agent) => void;
   onChanged: () => void;
 }) {
@@ -54,7 +54,11 @@ export function AgentChat({ project, agents, agent, showList, onSelect, onChange
       <Link to="?new=1" className="mt-1 rounded-lg px-3 py-2 text-sm text-text-muted hover:bg-bg-hover hover:text-text">+ {tr("New agent")}</Link>
     </nav>}
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4 md:px-6">
-      <ExchangeList key={agent.id} project={project} agent={agent}
+      <div className="flex items-center justify-end gap-3 py-2 text-xs font-semibold text-accent">
+        <Link to={"/inbox?"+new URLSearchParams({project})}>{tr("Inbox")}{news.asks() ? " · "+news.asks() : ""}</Link>
+        <Link to={"/work?"+new URLSearchParams({project})}>{tr("Work")}</Link>
+      </div>
+      <ExchangeList key={JSON.stringify([project,agent.id,focusTrace])} focusTrace={focusTrace} project={project} agent={agent}
         empty={tr("Write your first message to {{name}}.", { name: agent.name })}
         onLatest={(time, count) => { markSeen(project, agent.id, time); setExchanged(count > 0); }}/>
       {agent.status !== "running" && <div className="mt-2 flex items-center gap-3">

@@ -13,6 +13,8 @@ import { useAuth } from "../hooks/useAuth";
 import { useProjects } from "../hooks/useProjects";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { openWorkspaceHelper } from "../utils/workspaceSetup";
+import { NativeHelper } from "../components/NativeHelper";
+import { tr } from "./settings/systemText";
 import { useTheme, type ThemeMode, type ThemeName } from "../hooks/useTheme";
 
 type HelperSurface = Awaited<ReturnType<typeof openWorkspaceHelper>>;
@@ -89,6 +91,7 @@ function SystemIcon() {
 export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel = "business", onboarding = true }: { projectId: string; userId: number; initialInterfaceLevel?: InterfaceLevel; onboarding?: boolean; onFinish?: (destination: string, interfaceLevel?: InterfaceLevel) => Promise<void> }) {
   const navigate = useNavigate();
   const [review, setReview] = useState<ReviewSnapshot | null>(null);
+  const [native,setNative]=useState(false);
   const [aiAvailable, setAIAvailable] = useState(false);
   const [draft, setDraft] = useState<WorkspaceSetupDraft | null>(null);
   const [catalog, setCatalog] = useState<ProjectPreset[]>([]);
@@ -314,14 +317,19 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
     {error && <p role="alert" className="mt-3 text-sm text-red">{error}</p>}
   </section>;
 
+  if (native) return <>
+    <NativeHelper key={projectId} project={projectId} finish={finish} back={() => setNative(false)} />
+    {error && <p role="alert" className="text-center text-sm text-red">{error}</p>}
+  </>;
   if (draft.mode === "choice") return <section className="m-auto w-full max-w-xl py-8">
     <h1 className="text-3xl font-semibold">How would you like to configure your workspace?</h1>
     <p className="mt-3 text-sm text-text-muted">Choose how to get started. You can change your choice as you go.</p>
     <div className="mt-7 grid gap-3">
-      <button disabled={busy || !aiAvailable} aria-describedby={!aiAvailable ? "setup-ai-unavailable" : undefined} onClick={() => chooseMode("ai")} className={`rounded-xl border p-5 text-left disabled:opacity-50 ${aiAvailable ? "border-accent bg-accent/5" : "border-border"}`}><span className={`block font-semibold ${aiAvailable ? "text-accent" : "text-text-muted"}`}>Configure with AI</span><span className="mt-2 block text-sm text-text-muted">{aiAvailable ? "Talk with Apteva Helper. It will configure real staged agents and resources as you go, then let you activate them." : "Connect a provider to set up your workspace with Apteva Helper."}</span></button>
+      <button disabled={busy || !aiAvailable} aria-describedby={!aiAvailable ? "setup-ai-unavailable" : undefined} onClick={() => setNative(true)} className={`rounded-xl border p-5 text-left disabled:opacity-50 ${aiAvailable ? "border-accent bg-accent/5" : "border-border"}`}><span className={`block font-semibold ${aiAvailable ? "text-accent" : "text-text-muted"}`}>Configure with AI</span><span className="mt-2 block text-sm text-text-muted">{aiAvailable ? tr("Ask Helper to draft your first agent. Review and edit before creating it. No apps needed.") : "Connect a provider to set up your workspace with Apteva Helper."}</span></button>
       <button disabled={busy || !aiAvailable} aria-describedby={!aiAvailable ? "setup-ai-unavailable" : undefined} onClick={() => finish("/conversations?new=1")} className="rounded-xl border border-border bg-bg-card p-5 text-left disabled:opacity-50"><span className="block font-semibold">Start simple</span><span className="mt-2 block text-sm text-text-muted">Name one agent, say what it should do and start talking. No apps needed.</span></button>
       <button disabled={busy} onClick={browse} className="rounded-xl border border-border bg-bg-card p-5 text-left disabled:opacity-50"><span className="block font-semibold">Explore presets</span><span className="mt-2 block text-sm text-text-muted">Explore presets and choose the agents and capabilities to start with.</span></button>
     </div>
+    {aiAvailable && <button className="mt-4 text-sm text-text-muted underline" disabled={busy} onClick={()=>chooseMode("ai")}>{tr("Advanced setup with Conversations (installs the app if needed)")}</button>}
     {!aiAvailable && <p id="setup-ai-unavailable" className="mt-4 text-sm text-text-muted"><Link className="text-accent" to="/onboarding?provider=1">Connect AI</Link> to configure your workspace with Helper. Agents will need a provider before they can run.</p>}
     {onboarding && <div className="mt-6 border-t border-border pt-5"><button disabled={busy} onClick={() => finish("/")} className={secondaryClass}>Set up later · Explore workspace</button></div>}
     {busy && <p role="status" className="mt-4 text-sm text-text-muted">Preparing setup…</p>}

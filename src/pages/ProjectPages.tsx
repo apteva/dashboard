@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useProjects } from "../hooks/useProjects";
 import { ProjectSystem } from "./settings/ProjectSystem";
@@ -33,10 +34,12 @@ function Workspace({
     />
   );
 }
-export function WorkPage() {
-  usePageTitle("Work");
+export function WorkPage({inbox=false}: {inbox?:boolean}) {
+  const [params] = useSearchParams();
+  const focus = inbox ? "" : params.get("item") ?? "";
+  usePageTitle(inbox ? "Inbox" : "Work");
   const { currentProject } = useProjects();
-  return currentProject ? <SystemWork key={currentProject.id} projectId={currentProject.id} /> : null;
+  return currentProject ? <SystemWork key={JSON.stringify([currentProject.id,inbox,focus])} inbox={inbox} focus={focus} projectId={currentProject.id} /> : null;
 }
 export function TestingPage() {
   usePageTitle("Testing");

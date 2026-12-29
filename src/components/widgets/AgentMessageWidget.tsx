@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Check, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { projectSystems, type Agent, type Interaction, type SystemRuntime } from "../../api";
+import { NativeFiles } from "../NativeFiles";
+import { useSystemRecovery } from "../../hooks/useSystemRecovery";
+import { workURL } from "../../utils/nativeLinks";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { useNativeMessage } from "../../hooks/useNativeMessage";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
@@ -8,7 +11,7 @@ import { renderSafeMarkdown } from "../../utils/safeMarkdown";
 import { InteractionTrace, queued } from "../InteractionTrace";
 import { MessageFiles } from "../MessageFiles";
 import { OwnerRequest } from "../OwnerRequest";
-import { isUser, tr } from "../../pages/settings/systemText";
+import { isUser, tr, workStatusName } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import { WIDGET_SIZES } from "../apps/contributions";
 
@@ -64,7 +67,9 @@ export function AgentMessageWidget({ project, agents, pinned, embedded }: Props)
   </section>;
 }
 
-const toOwner = (x: Interaction) => x.to === "@owner" && (x.action === "send" || x.action === "request");
+const toOwner = (x: Interaction) => (x.action === "send" && x.to.startsWith("@")) ||
+  (x.action === "request" && (x.to === "@owner" || x.can_answer !== undefined));
+const standaloneResult = (x: Interaction) => x.action === "reply" && !x.parent_id && !!x.work_id && !x.recipient_id;
 
 const needsAnswer = (x: Interaction) => x.action === "request" &&
   (x.approval?.status ? x.approval.status === "waiting" : x.status === "pending");
@@ -75,7 +80,7 @@ export function exchanges(items: Interaction[]) {
     const rows = ordered.filter(x => x.trace_id === input.trace_id);
     const replyTo = (x: Interaction) => rows.find(r => r.action === "reply" && r.parent_id === x.id);
     const reply = replyTo(input);
-    const jobs = rows.filter(x => x.from === input.to && x.to !== "@owner" && ["delegate", "request"].includes(x.action))
+    const jobs = rows.filter(x => x.from === input.to && !toOwner(x) && ["delegate", "request"].includes(x.action))
       .map(job => ({ job, answer: replyTo(job) }));
     const notes = rows.filter(toOwner).map(note => ({ note, answer: replyTo(note) }));
     // A Core turn can settle while a delegated job is still running. Its
@@ -100,7 +105,7 @@ export function timeline(items: Interaction[]): Entry[] {
   return items.slice().reverse().flatMap((x): Entry[] => {
     const exchange = byInput.get(x.id);
     if (exchange) return [{ exchange }];
-    if (!toOwner(x) || shown.has(x.id)) return [];
+    if ((!toOwner(x) && !standaloneResult(x)) || shown.has(x.id)) return [];
     return [{ own: { note: x, answer: items.find(r => r.action === "reply" && r.parent_id === x.id) } }];
   });
 }
@@ -115,8 +120,8 @@ function active(x: Interaction) {
 }
 
 /** The conversation of the signed-in person with one agent. */
-export function ExchangeList({ project, agent, empty, onLatest }: {
-  project: string; agent: Recipient; empty?: string;
+export function ExchangeList({ project, agent, empty, onLatest, focusTrace }: {
+  project: string; agent: Recipient; empty?: string; focusTrace?:string;
   /** Called with the time of the newest message that is on screen. */
   onLatest?: (time: string, count: number) => void;
 }) {
@@ -134,7 +139,7 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const { message, setMessage, sending, sendError, send } = useNativeMessage(project, () => {
+  const { files, setFiles, message, setMessage, sending, sendError, send } = useNativeMessage(project, () => {
     follow.current = true;
     update(n => n + 1);
     editor.current?.focus();
@@ -142,14 +147,24 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
   const key = Object.keys(runtime?.agent_ids ?? {}).find(k => runtime?.agent_ids?.[k] === agent.id);
   const entries = useMemo(() => timeline(history ?? []), [history]);
   const running = entries.findLast(x => x.exchange?.busy)?.exchange;
-  const latest = history?.[0]?.created_at;
+  const latest = useMemo(() => {
+    const visible = entries.flatMap(row=>row.own ? [row.own.note, row.own.answer] :
+      [row.exchange.input, row.exchange.reply, ...row.exchange.notes.flatMap(n=>[n.note,n.answer])]);
+    return visible.reduce((at,x)=>x && x.created_at>at ? x.created_at : at,"");
+  },[entries]);
   const count = entries.length;
-  useEffect(() => { if (latest) onLatest?.(latest, count); }, [latest, count]);
+  useEffect(() => {
+    function mark() { if (latest && !document.hidden && follow.current && !focusTrace) onLatest?.(latest,count); }
+    mark();
+    document.addEventListener("visibilitychange",mark);
+    return ()=>document.removeEventListener("visibilitychange",mark);
+  },[latest,count,focusTrace]);
   const pending = running?.current ?? running?.waiting?.job;
   const trace = pending?.trace_id;
+  useSystemRecovery(project,()=>{setRuntime(undefined);update(n=>n+1);});
   useAppEvents<Interaction>("apteva-server", project, ev => {
-    if (ev.topic !== "system.interaction" || timer.current) return;
-    if (ev.data?.recipient_id !== agent.id && ev.data?.sender_id !== agent.id) return;
+    if (timer.current || !["system.interaction","system.work","system.approval"].includes(ev.topic)) return;
+    if (ev.topic==="system.interaction" && ev.data?.recipient_id !== agent.id && ev.data?.sender_id !== agent.id) return;
     timer.current = window.setTimeout(() => { timer.current = 0; update(n => n + 1); }, 200);
   }, {enabled: typeof EventSource !== "undefined"});
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -159,7 +174,7 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
       try {
         let [model, page] = await Promise.all([
           runtime ?? projectSystems.runtime(project),
-          projectSystems.interactions(project, "", "", agent.id),
+          projectSystems.interactions(project, focusTrace || "", "", agent.id),
         ]);
         // A teammate can join while this chat is open.
         if (runtime && page.interactions.some(x => x.recipient_id && !model.agents?.[x.to] && !asked.current.has(x.to) && asked.current.add(x.to)))
@@ -224,7 +239,7 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
   async function loadEarlier() {
     if (!earlier) return;
     try {
-      const page = await projectSystems.interactions(project, "", earlier, agent.id);
+      const page = await projectSystems.interactions(project, focusTrace || "", earlier, agent.id);
       follow.current = false;
       height.current = list.current?.scrollHeight ?? 0;
       setHistory(old => merge(old ?? [], page.interactions));
@@ -242,6 +257,7 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
     <div ref={list} role="log" aria-label="Recent exchanges" onScroll={e => {
       const el = e.currentTarget;
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      if(follow.current && latest && !document.hidden && !focusTrace) onLatest?.(latest,count);
     }} className="absolute inset-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
       {earlier && <button className={action + " mx-auto my-2 flex"} onClick={() => void loadEarlier()}>{tr("Earlier messages")}</button>}
       {!entries.length && !error && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-text-muted">
@@ -264,7 +280,12 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
     </div>}
     {stopped && <p className="py-2 text-xs text-text-muted">Start {agent.name} to send messages.</p>}
     {sendError && <p role="alert" className="py-2 text-xs text-red">{sendError}</p>}
-    <form className="mt-3 flex items-end gap-2 rounded-xl border border-border bg-bg-input p-2 focus-within:border-accent"
+    <div className="mt-2 flex items-center justify-between gap-2">
+      {focusTrace ? <a className="text-sm text-accent" href={"/conversations?"+new URLSearchParams({project,agent:String(agent.id)})}>{tr("All messages")}</a> :
+        <NativeFiles files={files} change={setFiles} busy={sending}/>}
+      <button type="button" className={action} onClick={()=>update(n=>n+1)}><RefreshCw size={13}/>{tr("Refresh")}</button>
+    </div>
+    {!focusTrace && <form className="mt-1 flex items-end gap-2 rounded-xl border border-border bg-bg-input p-2 focus-within:border-accent"
       onSubmit={e => { e.preventDefault(); submit(); }}>
       <textarea ref={editor} rows={1} aria-label={"Message " + agent.name} placeholder={"Message " + agent.name + "…"}
         value={message} readOnly={sending} disabled={stopped || !key} onChange={e => setMessage(e.target.value)}
@@ -273,7 +294,7 @@ export function ExchangeList({ project, agent, empty, onLatest }: {
         }} className="my-1 min-w-0 flex-1 resize-none bg-transparent px-1 text-sm leading-6 text-text outline-none focus:outline-none"/>
       <button type="submit" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-bg disabled:bg-border disabled:text-text-muted"
         disabled={disabled} aria-label="Send message"><ArrowUp size={17}/></button>
-    </form>
+    </form>}
   </>;
 }
 
@@ -294,6 +315,7 @@ function OwnerNote({ note, answer, name, project, done }: Note & { name: string;
     <div className="flex items-center gap-1 text-xs font-semibold text-accent">{name}<Stamp value={note.created_at}/></div>
     {note.approval && <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>}
     <Markdown text={note.message ?? ""}/>
+    {note.work_id && <WorkLink project={project} item={note}/>}
     <MessageFiles files={note.files} projectId={project}/>
     {decision ? <p className={"text-xs " + (decision === "approve" ? "text-green" : "text-red")}>{decision === "approve" ? tr("Approved") : tr("Rejected")}</p> :
       note.action === "request" && !answer && <p className="text-xs text-text-muted">{tr("This question is closed.")}</p>}
@@ -311,6 +333,27 @@ function Stamp({ value }: { value: string }) {
 function Markdown({ text }: { text: string }) {
   const html = useMemo(() => renderSafeMarkdown(text), [text]);
   return <div className="chat-md text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: html }}/>;
+}
+
+function WorkLink({project,item,track=false,done}:{project:string;item:Interaction;track?:boolean;done?:()=>void}) {
+  const [busy,lock]=useState(false);
+  const [error,warn]=useState("");
+  const [linked,setLinked]=useState("");
+  const id=item.work_id || item.tracked_work_id || linked;
+  if (id) return <a className="inline-flex items-center gap-1 text-xs font-medium text-accent" href={workURL(project,id)}>
+    {tr("Open work")}{item.work_status && " · "+workStatusName(item.work_status)}
+  </a>;
+  if(!track || !isUser(item.from) || item.status==="failed") return null;
+  return <>
+    <button type="button" disabled={busy} className={action} onClick={async()=>{
+      lock(true);warn("");
+      try {
+        const work=await projectSystems.updateWork(project,{action:"create",key:"track-"+item.id,source_id:item.id,title:""});
+        setLinked(work.id);done?.();
+      } catch(e) { warn(String(e)); } finally {lock(false);}
+    }}>{tr("Track as work")}</button>
+    {error && <span role="alert" className="text-red">{error}</span>}
+  </>;
 }
 
 function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, current}, project, name, names, tool, open, toggle, refresh, done }: {
@@ -333,6 +376,8 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
   return <article className="space-y-2 border-b border-border/60 py-3 last:border-0">
     <div className="flex items-center text-xs font-medium text-text-muted">{isUser(input.from) ? "You" : [tr(input.from === "@event" ? "Event" : "Scheduled message"), input.title, input.conversation].filter(Boolean).join(" · ")}<Stamp value={input.created_at}/></div>
     <p className="whitespace-pre-wrap text-sm">{input.message}</p>
+    <MessageFiles files={input.files} projectId={project}/>
+    <WorkLink item={input} project={project} track done={done}/>
     {jobs.map(({job, answer}) => <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
         <ChevronRight className="shrink-0 text-accent transition-transform group-open:rotate-90" size={14} aria-hidden/>
@@ -341,7 +386,7 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
         {answer ? (answer.outcome === "failed" ? " · Failed" : " · Replied") : job.status === "failed" ? " · Failed" : job.work_id && job.action === "delegate" ? " · " + tr("Work handed over") : finished(job) ? " · No reply" : ""}
         </span>
       </summary>
-      <div className="mt-2 space-y-2"><p className="whitespace-pre-wrap">{job.message}</p><MessageFiles files={job.files} projectId={project}/></div>
+      <div className="mt-2 space-y-2"><p className="whitespace-pre-wrap">{job.message}</p><WorkLink item={job} project={project}/><MessageFiles files={job.files} projectId={project}/></div>
       {answer && <div className="mt-2 space-y-2 border-l-2 border-accent pl-2"><p className="whitespace-pre-wrap">{answer.message}</p><MessageFiles files={answer.files} projectId={project}/></div>}
     </details>)}
     {notes.map(x => <OwnerNote key={x.note.id} {...x} name={name} project={project} done={done}/>)}

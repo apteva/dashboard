@@ -1068,7 +1068,9 @@ export interface WorkspaceSetupProposal {
   result?: WorkspaceSetupProposalResult;
 }
 
+export interface SetupAdvice {name:string; instructions:string; answer:string}
 export const workspaceSetup = {
+  advise: (projectId:string,goal:string,draft?:SetupAdvice)=>request<SetupAdvice>("POST",`/projects/${encodeURIComponent(projectId)}/setup/helper`,{goal,draft}),
   get: (projectId: string) => request<WorkspaceSetupDraft>("GET", `/projects/${encodeURIComponent(projectId)}/setup/session`),
   save: (projectId: string, draft: WorkspaceSetupDraft) => request<WorkspaceSetupDraft>("PUT", `/projects/${encodeURIComponent(projectId)}/setup/session`, draft),
   proposal: (projectId: string) => request<WorkspaceSetupProposal>("GET", `/projects/${encodeURIComponent(projectId)}/setup/proposal`),
@@ -5490,7 +5492,11 @@ export interface SystemPreview {
 }
 export type SystemInput = { document: string } | { restore: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
+export interface OperatorUpload { filename: string; mimeType: string; data: string }
 export interface Interaction {
+  can_answer?: boolean;
+  tracked_work_id?: string;
+  work_status?: WorkItem["status"];
   sender_id?: number;
   recipient_id?: number;
   id: string;
@@ -5535,13 +5541,14 @@ export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
 type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
 export interface ApprovalRecord {
-  id: string; agent: string; approver: string; capability: string; tool: string;
+  work_id?: string; decided_by?: number; id: string; agent: string; approver: string; capability: string; tool: string;
   status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;
 }
 /** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {
   install_id?: number;
-  events?: {action: string; by: string; note?: string; at: string}[];
+  source_id?: string;
+  events?: {action: string; user_id?: number; by: string; note?: string; at: string}[];
   id: string; trace_id: string; parent_id?: string; title: string; instructions?: string;
   owner: string; owner_id?: number; requester: string; requester_id?: number;
   status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
@@ -5555,7 +5562,7 @@ export interface WorkItem {
   created_at: string; updated_at: string;
 }
 export type WorkUpdate =
-  | { action: "create"; title: string; message?: string; agent?: string; due?: string }
+  | { action: "create"; key: string; source_id?: string; uploads?: OperatorUpload[]; title: string; message?: string; agent?: string; due?: string }
   | { id: string; action: "assign"; agent: string }
   | { id: string; action: "finish" | "cancel" | "reopen"; reason: string; agent?: string }
   | { id: string; action: "due"; due?: string }
@@ -5692,15 +5699,24 @@ export const projectSystems = {
   cancelSimulation: (id:string,run:string) => request<SimulationRun>("POST",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/cancel",{}),
   compareSimulations: (id:string,run:string,base:string) => request<SimulationComparison>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/compare?with="+encodeURIComponent(base)),
   runtime: (id: string) => request<SystemRuntime>("GET", systemPath(id) + "/runtime"),
-  work: (id: string, {open, before}: {open?: boolean; before?: string} = {}) => {
-    const q = new URLSearchParams({...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
+  work: (id: string, {open, before, agent, attention}: {open?: boolean; before?: string; agent?: string; attention?: boolean} = {}) => {
+    const q = new URLSearchParams({...(agent ? {agent} : {}), ...(attention ? {attention:"1"} : {}), ...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
     return request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work" + (q.size ? "?" + q : ""));
   },
-  workItem: (id: string, item: string) => request<{items: WorkItem[]}>("GET", systemPath(id) + "/work?id=" + encodeURIComponent(item)),
-  approvals: (id: string) => request<{approvals: ApprovalRecord[]}>("GET", systemPath(id) + "/approvals"),
+  workItem: (id: string, item: string) => request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work?id=" + encodeURIComponent(item)),
+  approvals: (id: string, before?:string) => request<{approvals: ApprovalRecord[]; next?:string}>("GET", systemPath(id) + "/approvals" + (before ? "?before="+encodeURIComponent(before) : "")),
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
-  requests: (id: string) => request<{requests: Interaction[]}>("GET", systemPath(id) + "/requests"),
+  requests: async (id: string) => {
+    const requests: Interaction[] = [];
+    let after: string | undefined;
+    do {
+      const page: { requests: Interaction[]; next?: string } = await request("GET", systemPath(id) + "/requests" + (after ? "?after=" + encodeURIComponent(after) : ""));
+      requests.push(...(page.requests ?? []));
+      after = page.next;
+    } while (after);
+    return { requests };
+  },
   answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
   /** What agents told the owner while nobody waited for it. */
   news: (id: string) => request<{interactions: Interaction[]}>("GET", systemPath(id) + "/news"),
@@ -5710,8 +5726,8 @@ export const projectSystems = {
   interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,
       ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1"})})),
-  receive: (id: string, key: string, target: {agent: string; interface?: never} | {interface: string; agent?: never}, message: string, expectedAgent?: number) => request<Interaction>("POST",
-    systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message}),
+  receive: (id: string, key: string, target: {agent: string; interface?: never} | {interface: string; agent?: never}, message: string, expectedAgent?: number, uploads?: OperatorUpload[]) => request<Interaction>("POST",
+    systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message, uploads}),
   get: (id: string, version?: number) =>
     request<SystemSnapshot>("GET", systemPath(id) + (version ? `/versions/${version}` : "")),
   versions: (id: string) => request<SystemRevision[]>("GET", systemPath(id) + "/versions"),

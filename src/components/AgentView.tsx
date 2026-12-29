@@ -2251,7 +2251,7 @@ function ThreadSummary({
   return (
     <div className="p-3 min-w-0">
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-[10px] uppercase tracking-wide text-text-muted font-bold">Current work</h2>
+        <h2 className="text-[10px] uppercase tracking-wide text-text-muted font-bold">Runtime threads</h2>
         <span className="text-[10px] text-text-dim">{rows.length} threads</span>
       </div>
       <div className="space-y-1">

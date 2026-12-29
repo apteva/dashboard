@@ -1,3 +1,4 @@
+import { tr } from "../pages/settings/systemText";
 import { ProjectDrafts, ProjectSummary, useProjectSummary, failedChecks } from "../hooks/useProjectWork";
 import { HostUIProvider } from "./apps/hostUI";
 import { ProductTour } from "./tour/ProductTour";
@@ -43,7 +44,7 @@ import {
 // section underneath" threshold — picked empirically.
 const SIDEBAR_APPS_VISIBLE = 5;
 
-type PlatformNavIcon = "dashboard" | "pages" | "agents" | "chat" | "work" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
+type PlatformNavIcon = "dashboard" | "pages" | "agents" | "chat" | "inbox" | "work" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
 
 const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/": "dashboard",
@@ -51,6 +52,7 @@ const platformNavIcons: Record<string, PlatformNavIcon> = {
   "/conversations": "chat",
   "/apps/conversations/page": "chat",
   "/work": "work",
+  "/inbox": "inbox",
   "/testing": "testing",
   "/changes": "changes",
   "/integrations": "integrations",
@@ -383,7 +385,8 @@ export function Layout() {
     { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
     { to: chatPage, label: t("nav.chat"), section: "nav.agents", badge: (nativeChat && chatNews.unread()) || undefined },
-    { to: "/work", label: t("nav.work"), section: "nav.agents", badge: summary.requests || undefined },
+    { to: "/inbox", label: tr("Inbox"), badge: summary.requests || undefined },
+    { to: "/work", label: t("nav.work") },
     { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
   // Fetch epoch — every effect run bumps this and only the latest run
@@ -1069,6 +1072,7 @@ function SidebarPlatformIcon({ name, compact = false }: { name: PlatformNavIcon;
     dashboard: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     pages: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
     chat: <path d="M4 5h16v11H9l-5 4V5Z"/>,
+    inbox: <path d="M3 13l4-9h10l4 9v7H3zM3 13h5l2 3h4l2-3h5"/>,
     work: <path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/>,
     testing: <path d="M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/>,
     changes: <><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9q0-4-4-4h-3m3-3-3 3 3 3"/></>,

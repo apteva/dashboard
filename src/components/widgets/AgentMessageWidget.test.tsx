@@ -156,3 +156,19 @@ test("a delivered approval still needs a decision and a settled delegation can s
   expect(screen.getByText("Reject")).toBeTruthy();
   expect(screen.getByText("Waiting for your answer")).toBeTruthy();
 });
+
+test("a result with no delivery message appears once and links to completed work", async()=>{
+  api.interactions=mock(async()=>({interactions:[{...done,parent_id:undefined,recipient_id:undefined,work_id:"memo",work_status:"done" as const,to:"@owner"}]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Review required");
+  expect(screen.getByRole("link",{name:/Open work/}).getAttribute("href")).toBe("/work?project=lab&item=memo");
+});
+test("track the source message once without delivering another chat",async()=>{
+  api.interactions=mock(async()=>({interactions:[item]}));
+  api.updateWork=mock(async()=>({id:"w"} as any));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  fireEvent.click(await screen.findByText("Track as work"));
+  await screen.findByText("Open work");
+  expect(api.updateWork).toHaveBeenCalledWith("lab",expect.objectContaining({source_id:"input",action:"create",key:"track-input"}));
+  expect(api.receive).not.toHaveBeenCalled();
+});

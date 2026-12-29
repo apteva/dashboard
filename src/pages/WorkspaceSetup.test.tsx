@@ -153,7 +153,7 @@ test("AI is offered only when connected", async () => {
 test("AI failure stays on the conversation branch with retry and back", async () => {
   saved.mode = "choice";
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: /Configure with AI/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Advanced setup with Conversations/ }));
   await screen.findByRole("alert");
   expect(String(saved.mode)).toBe("ai");
   expect(screen.queryByRole("searchbox")).toBeNull();
@@ -283,4 +283,20 @@ test("AI review waits until Helper has created a real agent", async () => {
   await waitFor(() => expect(reviewButton.disabled).toBe(true));
   expect(screen.queryByRole("button", {name:"Confirm and activate"})).toBeNull();
   expect(finish).not.toHaveBeenCalled();
+});
+
+test("native Helper only drafts text until reviewed and creates without any apps",async()=>{
+  saved.mode="choice";
+  workspaceSetup.advise=mock(async()=>({name:"Writer",instructions:"Prepare a memo",answer:"Review this draft"}));
+  instances.create=mock(async()=>({id:42} as any));
+  mount();
+  fireEvent.click(await screen.findByRole("button",{name:/Configure with AI/}));
+  fireEvent.change(await screen.findByLabelText("What should your agent do?"),{target:{value:"Write for me"}});
+  fireEvent.click(screen.getByText("Ask Helper"));
+  await screen.findByText("Review this draft");
+  expect(instances.create).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Agent name"),{target:{value:"Editor"}});
+  fireEvent.click(screen.getByText("Create and start agent"));
+  await waitFor(()=>expect(instances.create).toHaveBeenCalledWith("Editor","Prepare a memo","cautious","p",true,expect.objectContaining({boundAppInstallIDs:[],boundConnectionIDs:[]})));
+  expect(auth.prepareOnboarding).not.toHaveBeenCalled();
 });

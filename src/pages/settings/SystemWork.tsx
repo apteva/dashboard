@@ -14,42 +14,42 @@ import { OwnerRequest } from "../../components/OwnerRequest";
 import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
+import { NativeFiles, readUploads } from "../../components/NativeFiles";
+import { useSystemRecovery } from "../../hooks/useSystemRecovery";
+import { workURL, chatURL } from "../../utils/nativeLinks";
 import { Field, button, muted } from "./SystemFields";
-import { senderName, tr } from "./systemText";
+import { senderName, tr, workStatusName } from "./systemText";
 
-const statusNames: Record<string, string> = {
-  open: "Not started",
-  working: "In progress",
-  waiting: "Waiting",
-  done: "Done",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
 const statusColor = (status: string) =>
   status === "failed" ? "text-red" : status === "done" ? "text-green" : status === "waiting" ? "text-warn" : status === "working" ? "text-accent" : "text-text-muted";
 const when = (time: string) => new Date(time).toLocaleString();
 
 /** What the team is doing, and what needs the owner. It works without any app. */
-export function SystemWork({ projectId }: { projectId: string }) {
+export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: string; inbox?: boolean; focus?: string }) {
   useTranslation(); // Redraws this page when the language changes.
+  const [news, setNews] = useState<Interaction[]>([]);
+  const [limited, setLimited] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntime>();
   const [requests, setRequests] = useState<Interaction[]>();
+  const [decisionCursor, pageDecisions] = useState("");
+  const [nextDecisions, setNextDecisions] = useState<string>();
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [creating, create] = useState(false);
   const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
   const [items, setItems] = useState<WorkItem[]>();
   const [next, setNext] = useState<string>();
-  const [open, onlyOpen] = useState(true);
+  const [open, onlyOpen] = useState(!focus && !inbox);
   const [cursor, setCursor] = useState("");
   const [error, setError] = useState("");
   const [refresh, tick] = useState(0);
   const reload = () => tick((n) => n + 1);
+  useSystemRecovery(projectId, reload);
   const timer = useRef(0);
   useAppEvents(
     "apteva-server",
     projectId,
     (e) => {
-      if (!["system.interaction", "system.work"].includes(e.topic) || timer.current) return;
+      if (!["system.interaction", "system.work", "system.approval"].includes(e.topic) || timer.current) return;
       timer.current = window.setTimeout(() => {
         timer.current = 0;
         reload();
@@ -60,46 +60,56 @@ export function SystemWork({ projectId }: { projectId: string }) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     let closed = false;
-    void Promise.all([
-      projectSystems.runtime(projectId),
-      projectSystems.requests(projectId),
-      projectSystems.budgets(projectId),
-      projectSystems.approvals(projectId),
-      projectSystems.work(projectId, { open, before: cursor }),
-    ]).then(
-      ([team, asked, limits, decisions, work]) => {
+    setError("");
+    function load<T>(pending: Promise<T>, apply: (data:T)=>void, editorOnly=false) {
+      void pending.then(data => { if (!closed) apply(data); }, e => {
         if (closed) return;
-        setRuntime(team);
-        setRequests(asked.requests);
-        setBudgets(limits.budgets);
-        setApprovals(decisions.approvals ?? []);
-        setItems(work.items);
-        setNext(work.next);
-        setError("");
-      },
-      (e) => {
-        if (!closed) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
+        if (editorOnly && e?.status === 403) {
+          setLimited(true);
+          setItems(undefined);
+          setBudgets([]);
+          setRuntime(undefined);
+        } else setError(e instanceof Error ? e.message : String(e));
+      });
+    }
+    load(projectSystems.requests(projectId), data=>setRequests(data.requests));
+    load(projectSystems.approvals(projectId,decisionCursor), data=>{
+      setApprovals(data.approvals ?? []);
+      setNextDecisions(data.next);
+    });
+    if (inbox) load(projectSystems.news(projectId), data=>setNews(data.interactions ?? []));
+    load(projectSystems.runtime(projectId), setRuntime, true);
+    if (!inbox) load(projectSystems.budgets(projectId), data=>setBudgets(data.budgets ?? []),true);
+    const work = focus ? projectSystems.workItem(projectId,focus) : projectSystems.work(projectId, { open, before:cursor, attention:inbox });
+    load(work, page=>{
+      setLimited(false);
+      setItems(page.items ?? []);
+      setNext(page.next);
+    },true);
     return () => {
       closed = true;
     };
-  }, [projectId, open, cursor, refresh]);
+  }, [projectId, open, cursor, refresh, focus, inbox, decisionCursor]);
   const name = (key: string) =>
     key ? runtime?.agents?.[key] || senderName(key) : tr("Unassigned");
   return (
     <div className="h-full overflow-y-auto bg-bg text-text">
       <div className="w-full space-y-6 p-4 sm:p-6">
         <div>
-          <h1 className="text-xl font-bold">{tr("Work")}</h1>
-          <p className="mt-1 text-sm text-text-muted">{tr("What your agents are working on, and what needs your decision.")}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="mr-auto text-xl font-bold">{inbox ? tr("Inbox") : tr("Work")}</h1>
+            {inbox || focus ? <a className={button} href={workURL(projectId)}>{tr("All work")}</a> :
+              <a className={button} href={"/inbox?"+new URLSearchParams({project:projectId})}>{tr("Inbox")}</a>}
+            <button type="button" className={button} onClick={reload}>{tr("Refresh")}</button>
+          </div>
+          <p className="mt-1 text-sm text-text-muted">{inbox ? tr("Questions, decisions, updates and results from your team.") : tr("What your agents are working on, and what needs your decision.")}</p>
         </div>
         {error && (
           <p role="alert" className="text-sm text-red">
             {error}
           </p>
         )}
-        {!items && !error && <p role="status" className={muted}>{tr("Loading…")}</p>}
+        {!items && !error && !limited && <p role="status" className={muted}>{tr("Loading…")}</p>}
         {!!budgets.length && (
           <section className="space-y-3" aria-label={tr("Budgets")}>
             <h2 className="text-base font-bold">{tr("Budgets")}</h2>
@@ -117,18 +127,31 @@ export function SystemWork({ projectId }: { projectId: string }) {
             </h2>
             {!requests.length && <p className={muted}>{tr("Nothing waits for you.")}</p>}
             {requests.map((x) => (
-              <OwnerRequest key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
+              <OwnerRequest canOpenWork={!limited && !!items} key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
             ))}
           </section>
         )}
-        {items && (
+        {inbox && news.some(x => !x.work_id || x.action === "send") && (
+          <section className="space-y-3">
+            <h2 className="text-base font-bold">{tr("Team updates")}</h2>
+            {news.filter(x => !x.work_id || x.action === "send").map(x => (
+              <article key={x.id} className="space-y-2 rounded-lg border border-border bg-bg-card p-4 text-sm">
+                <div className="flex items-center justify-between"><strong>{name(x.from)}</strong><time className={muted}>{when(x.created_at)}</time></div>
+                <p className="whitespace-pre-wrap break-words">{x.message}</p>
+                <MessageFiles projectId={limited || !items ? undefined : projectId} files={x.files}/>
+                {!limited && x.sender_id && <a className="text-xs text-accent" href={chatURL(projectId,x.sender_id,x.trace_id)}>{tr("Open chat")}</a>}
+              </article>
+            ))}
+          </section>
+        )}
+        {items && !limited && (
           <section className="space-y-3" aria-label={tr("Work items")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <h2 className="text-base font-bold">{tr("Work items")}</h2>
-                <button className={button} aria-expanded={creating} onClick={() => create(!creating)}>{tr("New work")}</button>
+                <h2 className="text-base font-bold">{inbox ? tr("Results and problems") : tr("Work items")}</h2>
+                {!inbox && !focus && <button className={button} aria-expanded={creating} onClick={() => create(!creating)}>{tr("New work")}</button>}
               </div>
-              <div className="flex gap-1" role="group" aria-label={tr("Show")}>
+              {!inbox && !focus && <div className="flex gap-1" role="group" aria-label={tr("Show")}>
                 {[true, false].map((v) => (
                   <button
                     key={String(v)}
@@ -142,7 +165,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
                     {v ? tr("Open") : tr("All")}
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
             {creating && (
               <NewWork projectId={projectId} agents={runtime?.agents ?? {}} done={() => {
@@ -153,11 +176,11 @@ export function SystemWork({ projectId }: { projectId: string }) {
             )}
             {!items.length && (
               <p className={muted}>
-                {open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
+                {focus ? tr("Work item unavailable.") : inbox ? tr("No results or problems yet.") : open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
               </p>
             )}
             {items.map((x) => (
-              <WorkRow agents={runtime?.agents ?? {}} key={x.id} x={x} name={name} projectId={projectId} done={reload} refresh={refresh} />
+              <WorkRow focused={!!focus} agents={runtime?.agents ?? {}} key={x.id} x={x} name={name} projectId={projectId} done={reload} refresh={refresh} />
             ))}
             <div className="flex gap-2">
               {cursor && (
@@ -177,11 +200,12 @@ export function SystemWork({ projectId }: { projectId: string }) {
           <section aria-label={tr("Recent approvals")} className="space-y-3">
             <h2 className="text-base font-bold">{tr("Recent approvals")}</h2>
             <ol className="divide-y divide-border rounded-lg border border-border bg-bg-card px-4">
-              {approvals.slice(0, 10).map((a) => (
+              {(inbox ? approvals : approvals.slice(0,10)).map((a) => (
                 <li key={a.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
                   <div className="min-w-0 break-words">
+                    {a.work_id && !limited && <a href={workURL(projectId,a.work_id)} className="mr-2 text-accent">{tr("Open work")}</a>}
                     <strong>{name(a.agent)}</strong> · {a.capability} / {a.tool}
-                    <p className={muted}>{name(a.approver)} · {when(a.decided_at || a.created_at)}</p>
+                    <p className={muted}>{name(a.approver)}{a.decided_by ? " #"+a.decided_by : ""} · {when(a.decided_at || a.created_at)}</p>
                     {a.note && <p>{a.note}</p>}
                   </div>
                   <div className="text-right">
@@ -191,6 +215,10 @@ export function SystemWork({ projectId }: { projectId: string }) {
                 </li>
               ))}
             </ol>
+            {inbox && <div className="flex gap-2">
+              {decisionCursor && <button className={button} onClick={()=>pageDecisions("")}>{tr("Latest decisions")}</button>}
+              {nextDecisions && <button className={button} onClick={()=>pageDecisions(nextDecisions)}>{tr("Earlier decisions")}</button>}
+            </div>}
           </section>
         )}
       </div>
@@ -199,19 +227,26 @@ export function SystemWork({ projectId }: { projectId: string }) {
 }
 
 function NewWork({ projectId, agents, done }: { projectId: string; agents: Record<string, string>; done: () => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [due, setDue] = useState("");
+  const key = useRef("");
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [agent, setAgent] = useState("");
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   return (
-    <form className="space-y-3 rounded-lg border border-border bg-bg-card p-4" onSubmit={async (e) => {
+    <form className="space-y-3 rounded-lg border border-border bg-bg-card p-4" onChange={()=>{ key.current=""; }} onSubmit={async (e) => {
       e.preventDefault();
       if (busy || !title.trim()) return;
       lock(true);
       warn("");
       try {
-        await projectSystems.updateWork(projectId, { action: "create", title: title.trim(), message: message.trim() || undefined, agent: agent || undefined });
+        key.current ||= crypto.getRandomValues(new Uint32Array(4)).join("-");
+        await projectSystems.updateWork(projectId, {
+          action: "create", key:key.current, title:title.trim(), message:message.trim() || undefined, agent:agent || undefined,
+          due:due ? new Date(due).toISOString() : undefined, uploads:files.length ? await readUploads(files) : undefined,
+        });
         done();
       } catch (e) {
         warn(e instanceof Error ? e.message : String(e));
@@ -219,11 +254,16 @@ function NewWork({ projectId, agents, done }: { projectId: string; agents: Recor
         lock(false);
       }
     }}>
+      <fieldset disabled={busy} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Title" value={title} onChange={setTitle} />
         <Field label="Assign to" value={agent} options={Object.keys(agents)} labels={agents} placeholder="Unassigned" onChange={setAgent} />
       </div>
       <Field label="Instructions" value={message} multi onChange={setMessage} />
+      <label className={muted}>{tr("Deadline")}<input type="datetime-local" value={due} onChange={e=>setDue(e.target.value)} className="ml-3 rounded-lg border border-border bg-bg-input p-2"/></label>
+      <NativeFiles files={files} busy={busy} change={list=>{key.current="";setFiles(list);}}/>
+      <p className={muted}>{agent ? tr("The agent will receive this work.") : tr("Save without starting a chat. You can assign this later.")}</p>
+      </fieldset>
       <button className={button} disabled={busy || !title.trim()}>{tr("Create work")}</button>
       {error && <p role="alert" className="text-xs text-red">{error}</p>}
     </form>
@@ -262,7 +302,7 @@ function WorkHistory({ projectId, id, refresh, name }: {
         {events.map((event, i) => (
           <li key={i} className="flex flex-wrap justify-between gap-x-4">
             <span className="min-w-0 break-words">
-              {tr(eventLabels[event.action] ?? event.action)} · {name(event.by)}{event.note && " · " + event.note}
+              {tr(eventLabels[event.action] ?? event.action)} · {event.user_id ? tr("User {{n}}", { n: event.user_id }) : name(event.by)}{event.note && " · " + event.note}
             </span>
             <time className={muted} dateTime={event.at}>{when(event.at)}</time>
           </li>
@@ -314,8 +354,8 @@ function Progress({ at, title }: { at: Update; title: string }) {
   );
 }
 
-function WorkRow({ x, name, projectId, done, refresh, agents }: { agents: Record<string, string>; x: WorkItem; name: (key: string) => string; projectId: string; done: () => void; refresh: number }) {
-  const [open, show] = useState(false);
+function WorkRow({ x, name, projectId, done, refresh, agents, focused }: { focused:boolean; agents: Record<string, string>; x: WorkItem; name: (key: string) => string; projectId: string; done: () => void; refresh: number }) {
+  const [open, show] = useState(focused);
   const [reason, write] = useState("");
   const [result, setResult] = useState("");
   const [agent, setAgent] = useState("");
@@ -360,12 +400,17 @@ function WorkRow({ x, name, projectId, done, refresh, agents }: { agents: Record
           {!final && x.problem && <span className="block text-xs text-warn">{x.problem}</span>}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
-          <span className={statusColor(x.status)}>{tr(statusNames[x.status] ?? x.status)}</span>
+          <span className={statusColor(x.status)}>{workStatusName(x.status)}</span>
           {x.overdue && <span className="text-red">{tr("Overdue")}</span>}
         </span>
       </button>
       {open && (
         <div className="space-y-4 border-t border-border p-4 text-sm">
+          <div className="flex flex-wrap gap-3 text-xs text-accent">
+            {!focused && <a href={workURL(projectId,x.id)}>{tr("Open work")}</a>}
+            {x.parent_id && <a href={workURL(projectId,x.parent_id)}>{tr("Parent work")}</a>}
+            {x.owner_id && <a href={chatURL(projectId,x.owner_id,x.trace_id)}>{tr("Open chat")}</a>}
+          </div>
           {x.instructions && x.instructions !== x.title && <p className="whitespace-pre-wrap break-words">{x.instructions}</p>}
           <MessageFiles files={x.files} projectId={projectId} label={tr("Files for the work")} />
           {x.result && (
@@ -462,7 +507,7 @@ function WorkRow({ x, name, projectId, done, refresh, agents }: { agents: Record
               {error}
             </p>
           )}
-          <InteractionTrace projectId={projectId} trace={x.trace_id} refresh={refresh} readOnly />
+          {(x.owner_id || x.source_id) && <InteractionTrace projectId={projectId} trace={x.trace_id} refresh={refresh} readOnly />}
         </div>
       )}
     </article>

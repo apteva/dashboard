@@ -152,6 +152,7 @@ export default function App() {
             <Route path="/pages/:pageId" element={<WorkspacePage />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/system" element={<LegacySystemRedirect />} />
+            <Route path="/inbox" element={<ProjectRequired title="Inbox" description="Choose a project to see your inbox."><WorkPage inbox /></ProjectRequired>} />
             <Route path="/work" element={<ProjectRequired title="Work" description="Choose a project to see its open work and questions."><WorkPage /></ProjectRequired>} />
             <Route path="/testing" element={<ProjectRequired title="Testing" description="Choose a project to create scenarios and evaluate agents."><TestingPage /></ProjectRequired>} />
             <Route path="/changes" element={<LegacyChangesRedirect />} />

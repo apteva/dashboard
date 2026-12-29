@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { projectSystems, type Interaction } from "../api";
+import { useSystemRecovery } from "./useSystemRecovery";
 import { useAppEvents } from "./useAppEvents";
 
 const key = (project: string, agent: number) => "apteva.chat.seen:" + project + ":" + agent;
@@ -26,6 +27,7 @@ export function markSeen(project: string, agent: number, time: string) {
 export function useAgentNews(project?: string) {
   const [state, set] = useState<{ project?: string; news: Interaction[]; requests: Interaction[] }>({ news: [], requests: [] });
   const [refresh, tick] = useState(0);
+  useSystemRecovery(project, () => tick(n=>n+1));
   const timer = useRef(0);
   useAppEvents<Interaction>("apteva-server", project ?? "", e => {
     if (e.topic !== "system.interaction" || timer.current) return;
@@ -48,6 +50,6 @@ export function useAgentNews(project?: string) {
   const unread = own.news.filter(x => x.sender_id && x.created_at > seen(project ?? "", x.sender_id));
   return {
     unread: (agent?: number) => unread.filter(x => agent === undefined || x.sender_id === agent).length,
-    asks: (agent?: number) => own.requests.filter(x => agent === undefined || x.sender_id === agent).length,
+    asks: (agent?: number) => own.requests.filter(x => x.can_answer!==false && (agent === undefined || x.sender_id === agent)).length,
   };
 }

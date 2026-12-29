@@ -252,7 +252,7 @@ test("create, assign, finish and reopen work with its history and recent decisio
     fireEvent.click(screen.getByText("New work"));
     fireEvent.change(screen.getByLabelText("Title"), {target: {value: "Report"}});
     fireEvent.click(screen.getByText("Create work"));
-    await waitFor(() => expect(sent.at(-1)?.body).toEqual({action: "create", title: "Report"}));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({action: "create", title: "Report", key: expect.any(String)}));
     fireEvent.click(screen.getByRole("button", {name: /Tidy the list/}));
     await screen.findByText(/Initial review/);
     fireEvent.change(screen.getByLabelText("Change assignee"), {target: {value: "lead"}});
@@ -292,4 +292,41 @@ test("a work event refreshes items without a message", async () => {
     globalThis.EventSource = prior;
     replies.work = work;
   }
+});
+
+test("Inbox lets a designated viewer answer without editor access", async()=>{
+  const inherited=globalThis.fetch;
+  globalThis.fetch=(async(input,init)=>{
+    const url=String(input);
+    if(/system\/(runtime|work|budgets)/.test(url))return new Response("insufficient role on project",{status:403});
+    if(url.endsWith("/requests") && init?.method!=="POST")return Response.json({requests:[request({id:"mine",to:"@anna",message:"Which gate?",can_answer:true})]});
+    return inherited(input,init);
+  }) as typeof fetch;
+  render(<SystemWork projectId="p" inbox/>);
+  await screen.findByText("Which gate?");
+  expect(screen.queryByText("New work")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Your answer"),{target:{value:"West"}});
+  fireEvent.click(screen.getByText("Send answer"));
+  await waitFor(()=>expect(sent.at(-1)?.body).toEqual({id:"mine",message:"West"}));
+});
+
+test("a retry after a lost receipt reuses its key and reconnect refreshes work",async()=>{
+  const old=replies.work;
+  try {
+    render(<SystemWork projectId="p"/>);
+    fireEvent.click(await screen.findByText("New work"));
+    fireEvent.change(screen.getByLabelText("Title"),{target:{value:"Write memo"}});
+    refuse="Receipt lost";
+    fireEvent.click(screen.getByText("Create work"));
+    await screen.findByText("Receipt lost");
+    refuse="";
+    fireEvent.click(screen.getByText("Create work"));
+    await waitFor(()=>expect(screen.queryByText("Create work")).toBeNull());
+    expect(sent[1]?.body.key).toBeTruthy();
+    expect(sent[1]?.body).toEqual(sent[0]?.body);
+    replies.work={items:[{...(old as any).items[0],title:"Sent elsewhere"}]};
+    window.dispatchEvent(new CustomEvent("apteva:app-events-connected",{detail:{projectId:"p"}}));
+    await screen.findByText("Sent elsewhere");
+  } finally { replies.work=old; }
 });

@@ -59,6 +59,7 @@ export function Personal() {
   const { audience } = useAudience();
   const projectId = currentProject?.id || "";
   const [searchParams, setSearchParams] = useSearchParams();
+  const focusTrace=searchParams.get("trace") || undefined;
   const initialConversationId = searchParams.get("chat") || "";
   const [agents, setAgents] = useState<Agent[]>([]);
   const [appRows, setAppRows] = useState<AppRow[]>([]);
@@ -141,6 +142,7 @@ export function Personal() {
     let cancelled = false;
     setSurface(null);
     if (!selectedAgent || !projectId || createOpen) return;
+    if (focusTrace) {setSurfaceState("native");return;}
     if (!contribution) {
       setSurfaceState(installed ? "missing" : "native");
       return;
@@ -175,7 +177,7 @@ export function Personal() {
     return () => {
       cancelled = true;
     };
-  }, [contribution, installed, createOpen, projectId, selectedAgent?.id, audience, initialConversationId]);
+  }, [focusTrace, contribution, installed, createOpen, projectId, selectedAgent?.id, audience, initialConversationId]);
 
   const openAgent = (agent: Agent) => {
     setError("");
@@ -344,7 +346,7 @@ export function Personal() {
           ) : surfaceState === "error" ? (
             <PersonalState title="Could not open Conversations" detail="Reload the page to try again." />
           ) : surfaceState === "native" && selectedAgent ? (
-            <AgentChat project={projectId} agents={agents} agent={selectedAgent} showList={audience !== "personal"} onSelect={openAgent} onChanged={() => void refresh()} />
+            <AgentChat focusTrace={focusTrace} project={projectId} agents={agents} agent={selectedAgent} showList={audience !== "personal"} onSelect={openAgent} onChanged={() => void refresh()} />
           ) : surface && selectedAgent ? (
             <ContributionMount
               instance={surface}

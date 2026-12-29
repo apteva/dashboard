@@ -6,6 +6,7 @@ import {
   type SystemInput,
   type SystemSnapshot,
 } from "../api";
+import { useSystemRecovery } from "./useSystemRecovery";
 import { useAppEvents } from "./useAppEvents";
 
 type Session = {
@@ -69,6 +70,7 @@ export function useProjectSummary(id?: string): Summary {
   }, [id, generation]);
   const [asked, count] = useState<{ id?: string; requests?: number }>({});
   const [change, touch] = useState(0);
+  useSystemRecovery(id, () => touch(n=>n+1));
   const timer = useRef(0);
   useAppEvents(
     "apteva-server",
@@ -88,7 +90,7 @@ export function useProjectSummary(id?: string): Summary {
     let active = true;
     void projectSystems.requests(id).then(
       (v) => {
-        if (active) count({ id, requests: v?.requests?.length ?? 0 });
+        if (active) count({ id, requests: v?.requests?.filter(x=>x.can_answer!==false).length ?? 0 });
       },
       () => {}, // The page itself reports the problem.
     );

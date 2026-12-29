@@ -272,14 +272,15 @@ export function HelperTab() {
           <p className="mt-1 text-sm text-text-muted">Apteva Helper is enabled by default when global Conversations and an AI provider are available. Deactivating it here keeps it off until you activate it again.</p>
         </div>
         <section className="rounded-lg border border-border bg-bg-card p-5">
-          <h3 className="text-sm font-bold text-text">Activate Apteva Helper</h3>
+          <Link to="/onboarding/setup" className="mb-4 block text-sm font-medium text-accent">Configure an agent with the built-in Helper · No apps needed</Link>
+          <h3 className="text-sm font-bold text-text">Activate the Conversations assistant</h3>
           <p className="mt-2 max-w-2xl text-xs leading-relaxed text-text-muted">
             Activation requires an AI provider and a running global Conversations installation.
           </p>
           {!helperStatus.provider_configured && (
             <p className="mt-3 rounded-md border border-dashed border-border p-3 text-xs text-text-muted">Connect a text provider in Providers before activating Helper.</p>
           )}
-          {!helperStatus.conversations_installed && <p className="mt-3 text-xs text-text-muted">Install or enable Conversations globally in <Link to="/apps" className="text-accent">Apps</Link> to use Helper.</p>}
+          {!helperStatus.conversations_installed && <p className="mt-3 text-xs text-text-muted">Install or enable Conversations globally in <Link to="/apps" className="text-accent">Apps</Link> to use the Conversations assistant.</p>}
           {helperStatus.default_enabled !== false && <button type="button" onClick={() => void deactivateHelper()} disabled={activationBusy} className="mt-3 text-xs text-text-muted underline">Keep Helper disabled</button>}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void activateHelper()} disabled={activationBusy || !helperStatus.provider_configured || !helperStatus.conversations_installed} className="h-9 rounded-md bg-accent px-4 text-xs font-bold text-bg hover:bg-accent-hover disabled:opacity-50">
