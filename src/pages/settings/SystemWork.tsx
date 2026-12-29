@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import {
   projectSystems,
+  type ApprovalRecord,
   type BudgetStatus,
   type Interaction,
   type SystemRuntime,
@@ -33,6 +34,8 @@ export function SystemWork({ projectId }: { projectId: string }) {
   useTranslation(); // Redraws this page when the language changes.
   const [runtime, setRuntime] = useState<SystemRuntime>();
   const [requests, setRequests] = useState<Interaction[]>();
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
+  const [creating, create] = useState(false);
   const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
   const [items, setItems] = useState<WorkItem[]>();
   const [next, setNext] = useState<string>();
@@ -46,7 +49,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
     "apteva-server",
     projectId,
     (e) => {
-      if (e.topic !== "system.interaction" || timer.current) return;
+      if (!["system.interaction", "system.work"].includes(e.topic) || timer.current) return;
       timer.current = window.setTimeout(() => {
         timer.current = 0;
         reload();
@@ -61,13 +64,15 @@ export function SystemWork({ projectId }: { projectId: string }) {
       projectSystems.runtime(projectId),
       projectSystems.requests(projectId),
       projectSystems.budgets(projectId),
+      projectSystems.approvals(projectId),
       projectSystems.work(projectId, { open, before: cursor }),
     ]).then(
-      ([team, asked, limits, work]) => {
+      ([team, asked, limits, decisions, work]) => {
         if (closed) return;
         setRuntime(team);
         setRequests(asked.requests);
         setBudgets(limits.budgets);
+        setApprovals(decisions.approvals ?? []);
         setItems(work.items);
         setNext(work.next);
         setError("");
@@ -81,7 +86,7 @@ export function SystemWork({ projectId }: { projectId: string }) {
     };
   }, [projectId, open, cursor, refresh]);
   const name = (key: string) =>
-    runtime?.agents?.[key] || senderName(key);
+    key ? runtime?.agents?.[key] || senderName(key) : tr("Unassigned");
   return (
     <div className="h-full overflow-y-auto bg-bg text-text">
       <div className="w-full space-y-6 p-4 sm:p-6">
@@ -119,7 +124,10 @@ export function SystemWork({ projectId }: { projectId: string }) {
         {items && (
           <section className="space-y-3" aria-label={tr("Work items")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-bold">{tr("Work items")}</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-base font-bold">{tr("Work items")}</h2>
+                <button className={button} aria-expanded={creating} onClick={() => create(!creating)}>{tr("New work")}</button>
+              </div>
               <div className="flex gap-1" role="group" aria-label={tr("Show")}>
                 {[true, false].map((v) => (
                   <button
@@ -136,13 +144,20 @@ export function SystemWork({ projectId }: { projectId: string }) {
                 ))}
               </div>
             </div>
+            {creating && (
+              <NewWork projectId={projectId} agents={runtime?.agents ?? {}} done={() => {
+                create(false);
+                setCursor("");
+                reload();
+              }} />
+            )}
             {!items.length && (
               <p className={muted}>
                 {open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
               </p>
             )}
             {items.map((x) => (
-              <WorkRow key={x.id} x={x} name={name} projectId={projectId} done={reload} refresh={refresh} />
+              <WorkRow agents={runtime?.agents ?? {}} key={x.id} x={x} name={name} projectId={projectId} done={reload} refresh={refresh} />
             ))}
             <div className="flex gap-2">
               {cursor && (
@@ -158,7 +173,101 @@ export function SystemWork({ projectId }: { projectId: string }) {
             </div>
           </section>
         )}
+        {!!approvals.length && (
+          <section aria-label={tr("Recent approvals")} className="space-y-3">
+            <h2 className="text-base font-bold">{tr("Recent approvals")}</h2>
+            <ol className="divide-y divide-border rounded-lg border border-border bg-bg-card px-4">
+              {approvals.slice(0, 10).map((a) => (
+                <li key={a.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+                  <div className="min-w-0 break-words">
+                    <strong>{name(a.agent)}</strong> · {a.capability} / {a.tool}
+                    <p className={muted}>{name(a.approver)} · {when(a.decided_at || a.created_at)}</p>
+                    {a.note && <p>{a.note}</p>}
+                  </div>
+                  <div className="text-right">
+                    {tr({waiting: "Waiting", approved: "Approved", rejected: "Rejected", cancelled: "Cancelled"}[a.status])}
+                    {a.used_at && <p className={muted}>{tr("Used {{time}}", {time: when(a.used_at)})}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </div>
+    </div>
+  );
+}
+
+function NewWork({ projectId, agents, done }: { projectId: string; agents: Record<string, string>; done: () => void }) {
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [agent, setAgent] = useState("");
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState("");
+  return (
+    <form className="space-y-3 rounded-lg border border-border bg-bg-card p-4" onSubmit={async (e) => {
+      e.preventDefault();
+      if (busy || !title.trim()) return;
+      lock(true);
+      warn("");
+      try {
+        await projectSystems.updateWork(projectId, { action: "create", title: title.trim(), message: message.trim() || undefined, agent: agent || undefined });
+        done();
+      } catch (e) {
+        warn(e instanceof Error ? e.message : String(e));
+      } finally {
+        lock(false);
+      }
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Title" value={title} onChange={setTitle} />
+        <Field label="Assign to" value={agent} options={Object.keys(agents)} labels={agents} placeholder="Unassigned" onChange={setAgent} />
+      </div>
+      <Field label="Instructions" value={message} multi onChange={setMessage} />
+      <button className={button} disabled={busy || !title.trim()}>{tr("Create work")}</button>
+      {error && <p role="alert" className="text-xs text-red">{error}</p>}
+    </form>
+  );
+}
+
+const eventLabels: Record<string, string> = {
+  created: "Created", assigned: "Assigned", started: "Started", waiting: "Waiting", resumed: "Resumed",
+  progress: "Progress", due: "Deadline", reminded: "Reminder sent", problem: "Problem",
+  done: "Done", failed: "Failed", cancelled: "Cancelled", reopened: "Reopened",
+};
+
+function WorkHistory({ projectId, id, refresh, name }: {
+  projectId: string; id: string; refresh: number; name: (key: string) => string;
+}) {
+  const [events, setEvents] = useState<WorkItem["events"]>();
+  const [error, warn] = useState("");
+  useEffect(() => {
+    let closed = false;
+    void projectSystems.workItem(projectId, id).then(
+      ({items}) => {
+        if (closed) return;
+        setEvents(items[0]?.events ?? []);
+        warn("");
+      },
+      (e) => { if (!closed) warn(String(e)); },
+    );
+    return () => { closed = true; };
+  }, [projectId, id, refresh]);
+  if (error) return <p role="alert" className="text-xs text-red">{error}</p>;
+  if (!events?.length) return null;
+  return (
+    <div>
+      <p className={muted}>{tr("Work history")}</p>
+      <ol className="mt-1 space-y-1">
+        {events.map((event, i) => (
+          <li key={i} className="flex flex-wrap justify-between gap-x-4">
+            <span className="min-w-0 break-words">
+              {tr(eventLabels[event.action] ?? event.action)} · {name(event.by)}{event.note && " · " + event.note}
+            </span>
+            <time className={muted} dateTime={event.at}>{when(event.at)}</time>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -205,9 +314,11 @@ function Progress({ at, title }: { at: Update; title: string }) {
   );
 }
 
-function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (key: string) => string; projectId: string; done: () => void; refresh: number }) {
+function WorkRow({ x, name, projectId, done, refresh, agents }: { agents: Record<string, string>; x: WorkItem; name: (key: string) => string; projectId: string; done: () => void; refresh: number }) {
   const [open, show] = useState(false);
   const [reason, write] = useState("");
+  const [result, setResult] = useState("");
+  const [agent, setAgent] = useState("");
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   const final = ["done", "failed", "cancelled"].includes(x.status);
@@ -218,6 +329,8 @@ function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (ke
     try {
       await projectSystems.updateWork(projectId, update);
       write("");
+      setResult("");
+      setAgent("");
       done();
     } catch (e) {
       warn(e instanceof Error ? e.message : String(e));
@@ -285,6 +398,32 @@ function WorkRow({ x, name, projectId, done, refresh }: { x: WorkItem; name: (ke
                   </li>
                 ))}
               </ol>
+            </div>
+          )}
+          <WorkHistory projectId={projectId} id={x.id} refresh={refresh} name={name} />
+          {(!final || !x.install_id) && (
+            <div className="grid items-end gap-3 sm:grid-cols-2">
+              {!x.install_id && (
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field label={final ? "Reopen with" : "Change assignee"} options={Object.keys(agents).filter(k => k !== x.owner)}
+                      labels={agents} value={agent} onChange={setAgent} placeholder={final ? "Keep current assignment" : "Select…"} />
+                  </div>
+                  {!final && (
+                    <button className={button + " min-h-10"} disabled={busy || !agent || agent === x.owner}
+                      onClick={() => void change({ id: x.id, action: "assign", agent })}>{tr("Assign")}</button>
+                  )}
+                </div>
+              )}
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <Field label={final ? "Reason to reopen" : "Result"} value={result} onChange={setResult} />
+                </div>
+                <button className={button + " min-h-10 shrink-0"} disabled={busy || !result.trim()}
+                  onClick={() => void change({ id: x.id, action: final ? "reopen" : "finish", reason: result, agent: final && agent || undefined })}>
+                  {final ? tr("Reopen") : tr("Mark done")}
+                </button>
+              </div>
             </div>
           )}
           {!final && (

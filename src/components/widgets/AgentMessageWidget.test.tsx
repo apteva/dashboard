@@ -143,3 +143,16 @@ test("settling the original turn does not hide a live delegation, resumed execut
     page.unmount();
   }
 });
+
+test("a delivered approval still needs a decision and a settled delegation can still be open", async () => {
+  const approval: Interaction = {
+    ...item, id: "permit", action: "request", status: "delivered", from: "manager", to: "@owner",
+    message: "Approve removal?", approval: {capability: "crm", tool: "remove", status: "waiting"},
+  };
+  api.interactions = mock(async () => ({interactions: [approval, {...job, status: "settled", work_id: job.id}, item]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Delegated to Finance · Work handed over");
+  expect(screen.getByText("Approve")).toBeTruthy();
+  expect(screen.getByText("Reject")).toBeTruthy();
+  expect(screen.getByText("Waiting for your answer")).toBeTruthy();
+});

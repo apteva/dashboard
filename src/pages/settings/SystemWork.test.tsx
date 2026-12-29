@@ -235,3 +235,61 @@ test("a scenario message carries files", () => {
   fireEvent.click(screen.getByText("Remove file"));
   expect(files).toBeUndefined();
 });
+
+test("create, assign, finish and reopen work with its history and recent decisions", async () => {
+  const original = replies.work;
+  const item = (original as any).items[0];
+  const setWork = (status: string) => {
+    replies.work = { items: [{ ...item, status, events: [{action: "created", by: "lead", note: "Initial review", at}] }] };
+  };
+  setWork("open");
+  replies.approvals = { approvals: [{id: "check", status: "approved", capability: "crm", tool: "remove", agent: "desk", approver: "@owner", used_at: at, created_at: at}] };
+  try {
+    render(<SystemWork projectId="p" />);
+    const recent = await screen.findByRole("region", {name: "Recent approvals"});
+    expect(recent.textContent).toContain("Approved");
+    expect(recent.textContent).toContain("Used");
+    fireEvent.click(screen.getByText("New work"));
+    fireEvent.change(screen.getByLabelText("Title"), {target: {value: "Report"}});
+    fireEvent.click(screen.getByText("Create work"));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({action: "create", title: "Report"}));
+    fireEvent.click(screen.getByRole("button", {name: /Tidy the list/}));
+    await screen.findByText(/Initial review/);
+    fireEvent.change(screen.getByLabelText("Change assignee"), {target: {value: "lead"}});
+    fireEvent.click(screen.getByText("Assign"));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({action: "assign", id: "w", agent: "lead"}));
+    setWork("done");
+    fireEvent.change(screen.getByLabelText("Result"), {target: {value: "Checked"}});
+    fireEvent.click(screen.getByText("Mark done"));
+    const reopen = await screen.findByText("Reopen");
+    expect(sent.at(-1)?.body).toEqual({action: "finish", id: "w", reason: "Checked"});
+    expect((reopen as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reason to reopen"), {target: {value: "New rows"}});
+    fireEvent.click(reopen);
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({action: "reopen", id: "w", reason: "New rows"}));
+  } finally {
+    replies.work = original;
+    delete replies.approvals;
+  }
+});
+
+test("a work event refreshes items without a message", async () => {
+  const prior = globalThis.EventSource;
+  const work = replies.work;
+  let send: (data: MessageEvent) => void;
+  globalThis.EventSource = class {
+    set onmessage(handler: (data: MessageEvent) => void) { send = handler; }
+    close() {}
+  } as unknown as typeof EventSource;
+  try {
+    render(<SystemWork projectId="p" />);
+    await screen.findByText("Tidy the list");
+    replies.work = {items: [{...(work as any).items[0], title: "Check the numbers"}]};
+    send!(new MessageEvent("message", { data: JSON.stringify({app: "apteva-server", topic: "system.work", project_id: "p", seq: 1}) }));
+    await screen.findByText("Check the numbers");
+    expect(screen.queryByText("Tidy the list")).toBeNull();
+  } finally {
+    globalThis.EventSource = prior;
+    replies.work = work;
+  }
+});

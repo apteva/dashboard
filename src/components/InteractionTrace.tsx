@@ -9,13 +9,15 @@ const chip = "rounded border border-border px-2 py-1 text-xs text-text-muted";
 /** The recipient is stopped. The server delivers the message once it runs. */
 export const queued = (x: Interaction) => x.status === "delivering" && !!x.problem;
 function Status({ item }: {item: Interaction}) {
-  const status = item.decision ? (item.decision === "approve" ? "Approved" : "Rejected") : item.to === "@owner" && item.status === "pending" ? "Waiting for the owner" : item.status === "unanswered" ? "No answer" : queued(item) ? tr("Waits for the agent") : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
+  const approval = item.approval?.status;
+  const status = approval === "waiting" ? "Waiting for the owner" : approval === "cancelled" ? "cancelled" :
+    approval === "approved" ? "Approved" : approval === "rejected" ? "Rejected" : item.decision ? (item.decision === "approve" ? "Approved" : "Rejected") : item.to === "@owner" && item.status === "pending" ? "Waiting for the owner" : item.status === "unanswered" ? "No answer" : queued(item) ? tr("Waits for the agent") : item.status === "pending" && item.lifecycle === "event.settled" ? "Turn finished" :
     item.outcome === "failed" && ["delivered","settled"].includes(item.status) ? "failed" : item.status;
   const problem = status === "Rejected" || status === "failed" || status === "unknown" || status === "No answer";
   const waiting = status === "pending" || status === "delivering" || queued(item) || status === "Waiting for the owner";
   return <span className={"inline-flex items-center gap-1.5 text-xs capitalize " +
     (problem ? "text-red" : waiting ? "text-accent" : status === "Turn finished" || status === "cancelled" ? "text-text-muted" : "text-green")}>
-    <span className="h-1.5 w-1.5 rounded-full bg-current"/>{status}
+    <span className="h-1.5 w-1.5 rounded-full bg-current"/>{tr(status)}
   </span>;
 }
 

@@ -66,6 +66,9 @@ export function AgentMessageWidget({ project, agents, pinned, embedded }: Props)
 
 const toOwner = (x: Interaction) => x.to === "@owner" && (x.action === "send" || x.action === "request");
 
+const needsAnswer = (x: Interaction) => x.action === "request" &&
+  (x.approval?.status ? x.approval.status === "waiting" : x.status === "pending");
+
 export function exchanges(items: Interaction[]) {
   const ordered = items.slice().reverse();
   return ordered.filter(x => x.action === "receive" && (isUser(x.from) || x.from === "@schedule" || x.from === "@event")).map(input => {
@@ -282,10 +285,11 @@ function merge(newer: Interaction[], older: Interaction[] = []) {
 
 /** What the agent told or asked the owner. An open question is answered here. */
 function OwnerNote({ note, answer, name, project, done }: Note & { name: string; project: string; done: () => void }) {
-  if (note.action === "request" && note.status === "pending" && !answer) {
+  if (needsAnswer(note) && !answer) {
     return <OwnerRequest x={note} from={name} projectId={project} done={done}/>;
   }
-  const decision = answer?.decision ?? note.decision;
+  const decision = answer?.decision ?? note.decision ??
+    (note.approval?.status === "approved" ? "approve" : note.approval?.status === "rejected" ? "reject" : undefined);
   return <div className="space-y-2">
     <div className="flex items-center gap-1 text-xs font-semibold text-accent">{name}<Stamp value={note.created_at}/></div>
     {note.approval && <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>}
@@ -314,12 +318,13 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
   open: boolean; toggle: () => void; refresh: number; done: () => void;
 }) {
   const failed = input.status === "failed" || reply?.outcome === "failed";
-  const asked = notes.some(x => x.note.action === "request" && x.note.status === "pending" && !x.answer);
-  const noReply = !asked && !failed && !reply && !busy && !waiting && finished(input);
+  const asked = notes.some(x => needsAnswer(x.note) && !x.answer);
+  const noReply = !input.work_id && !asked && !failed && !reply && !busy && !waiting && finished(input);
   const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
   const status = failed ? "Failed" : reply ? "Completed" : input.status === "unknown" ? "Delivery unconfirmed"
     : queued(input) ? tr("Waits until {{name}} runs again", { name })
     : waiting && queued(waiting.job) ? tr("Waits until {{name}} runs again", { name: names?.[waiting.job.to] || waiting.job.to })
+    : input.work_id && !busy && !asked ? tr("Work handed over")
     : noReply ? "Finished without a reply"
     : asked ? tr("Waiting for your answer")
     : waiting ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
@@ -333,7 +338,7 @@ function ExchangeRow({ exchange: {input, reply, jobs, notes, waiting, busy, curr
         <ChevronRight className="shrink-0 text-accent transition-transform group-open:rotate-90" size={14} aria-hidden/>
         <span>
         {job.action === "delegate" ? "Delegated to " : "Asked "}{names?.[job.to] || job.to}
-        {answer ? (answer.outcome === "failed" ? " · Failed" : " · Replied") : job.status === "failed" ? " · Failed" : finished(job) ? " · No reply" : ""}
+        {answer ? (answer.outcome === "failed" ? " · Failed" : " · Replied") : job.status === "failed" ? " · Failed" : job.work_id && job.action === "delegate" ? " · " + tr("Work handed over") : finished(job) ? " · No reply" : ""}
         </span>
       </summary>
       <div className="mt-2 space-y-2"><p className="whitespace-pre-wrap">{job.message}</p><MessageFiles files={job.files} projectId={project}/></div>

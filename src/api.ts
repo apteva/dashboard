@@ -5513,7 +5513,8 @@ export interface Interaction {
   due?: string;
   choices?: string[];
   /** One exact tool call that waits for the owner. */
-  approval?: {capability: string; tool: string; arguments?: Record<string, unknown>};
+  approval?: {capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
+  work_id?: string;
   decision?: "approve" | "reject";
   /** The suggested answer that the owner chose. */
   choice?: string;
@@ -5532,8 +5533,15 @@ export interface Interaction {
 export interface MessageFile { ref: string; filename: string; mimeType: string; size: number }
 export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
-/** A delegation or accepted work. Its id is the id of the interaction. */
+type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
+export interface ApprovalRecord {
+  id: string; agent: string; approver: string; capability: string; tool: string;
+  status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;
+}
+/** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {
+  install_id?: number;
+  events?: {action: string; by: string; note?: string; at: string}[];
   id: string; trace_id: string; parent_id?: string; title: string; instructions?: string;
   owner: string; owner_id?: number; requester: string; requester_id?: number;
   status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
@@ -5546,7 +5554,11 @@ export interface WorkItem {
   progress?: {message?: string; done?: number; total?: number; created_at: string}[];
   created_at: string; updated_at: string;
 }
-export interface WorkUpdate { id: string; action: "cancel" | "due"; reason?: string; due?: string }
+export type WorkUpdate =
+  | { action: "create"; title: string; message?: string; agent?: string; due?: string }
+  | { id: string; action: "assign"; agent: string }
+  | { id: string; action: "finish" | "cancel" | "reopen"; reason: string; agent?: string }
+  | { id: string; action: "due"; due?: string }
 /** A time trigger as it runs now. */
 export interface ScheduleStatus {
   trigger: string; agent: string; paused?: boolean; next_at?: string; last_at?: string; skipped_at?: string;
@@ -5684,6 +5696,8 @@ export const projectSystems = {
     const q = new URLSearchParams({...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
     return request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work" + (q.size ? "?" + q : ""));
   },
+  workItem: (id: string, item: string) => request<{items: WorkItem[]}>("GET", systemPath(id) + "/work?id=" + encodeURIComponent(item)),
+  approvals: (id: string) => request<{approvals: ApprovalRecord[]}>("GET", systemPath(id) + "/approvals"),
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
   requests: (id: string) => request<{requests: Interaction[]}>("GET", systemPath(id) + "/requests"),
