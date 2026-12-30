@@ -9,7 +9,7 @@ import { projectSystems, type Agent, type Interaction, type WorkItem, type Syste
 import { ConversationPicker } from "../ConversationPicker";
 import { AgentNewsContext } from "../../hooks/useAgentNews";
 import { useOptionalAuth } from "../../hooks/useAuth";
-import { AttachedFiles, ChatAttachmentMenu } from "../NativeFiles";
+import { ChatUploads, ChatAttachmentMenu } from "../NativeFiles";
 import { useSystemRecovery } from "../../hooks/useSystemRecovery";
 import { workURL } from "../../utils/nativeLinks";
 import { useAppEvents } from "../../hooks/useAppEvents";
@@ -29,7 +29,7 @@ import { WIDGET_SIZES } from "../apps/contributions";
 type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind">;
 type Props = { initialChat?: string; project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
 const action = "inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent";
-const bubble = "ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl bg-bg-hover px-4 py-2.5 text-sm";
+const bubble = "ml-auto w-fit max-w-[88%] space-y-3 rounded-2xl bg-bg-hover px-4 py-2.5 text-sm";
 const replyBody = "text-sm leading-relaxed min-h-[1lh]";
 const replyTools = "flex min-h-8 items-center gap-1 text-text-muted";
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -616,17 +616,23 @@ export function ExchangeList({
     }
     followReply(el);
   }, [history, previews, sending, activities]);
-  useLayoutEffect(() => {
+  function resizeEditor() {
     if (!editor.current) return;
     editor.current.style.height = "auto";
     editor.current.style.height = Math.min(editor.current.scrollHeight || 24, 112) + "px";
-  }, [message, sending]);
+  }
+  useLayoutEffect(resizeEditor, [message, sending]);
 
   // Stay at the newest message when something below takes space.
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
     const watch = new ResizeObserver(() => {
+      if (width !== el.clientWidth) {
+        width = el.clientWidth;
+        resizeEditor();
+      }
       followReply(el);
     });
     watch.observe(el);
@@ -785,7 +791,12 @@ export function ExchangeList({
             />];
           })}
           {sending && <>
-            <article className="py-3"><p className={bubble}>{message}</p></article>
+            <article className="py-3">
+              <div className={bubble}>
+                <ChatUploads files={files} />
+                <p className="whitespace-pre-wrap">{message}</p>
+              </div>
+            </article>
             <div role="status" className="space-y-2 py-3">
               <ReplyProgress status={tr("Sending…")} />
               <div className={replyTools} />
@@ -895,11 +906,7 @@ export function ExchangeList({
             )}
           </div>
         )}
-        {!question && files.length > 0 && (
-          <div className="flex max-h-28 flex-wrap gap-2 overflow-auto px-1 pt-1 text-xs text-text-muted">
-            <AttachedFiles files={files} change={setFiles} busy={sending}/>
-          </div>
-        )}
+        {!question && !sending && <ChatUploads files={files} change={setFiles} />}
         <textarea
           ref={editor}
           rows={1}
@@ -1001,7 +1008,7 @@ function OwnerNote({
             <Stamp value={note.created_at} />
           </div>
           <Markdown text={note.message ?? ""} />
-          <MessageFiles files={note.files} projectId={project} />
+          <MessageFiles chat files={note.files} projectId={project} />
           <button className="rounded-full border border-border px-3 py-1 text-xs text-accent" onClick={reply}>
             {tr("Reply")}
           </button>
@@ -1052,7 +1059,7 @@ function OwnerNote({
           {tr("Chat with {{name}}",{name:created.name})} →
         </a>}
       {showWork && note.work_id && <WorkLink project={project} item={note} />}
-      <MessageFiles files={note.files} projectId={project} />
+      <MessageFiles chat files={note.files} projectId={project} />
       {(note.action === "reply" || note.action === "send") && (
         <div className={replyTools + " motion-safe:transition-opacity pointer-fine:opacity-0 group-hover/reply:opacity-100 focus-within:opacity-100"}>
           {note.message && <CopyReply text={note.message} />}
@@ -1225,14 +1232,16 @@ function ExchangeRow({showWork, exchange: {input, jobs, reply}, project, names, 
           <Stamp value={input.created_at} />
         </div>
       )}
-      <p title={new Date(input.created_at).toLocaleString()} className={bubble}>
-        {context ? input.message?.slice(0, context.index) : input.message}
-      </p>
+      <div className={bubble}>
+        <MessageFiles chat files={input.files} projectId={project} />
+        <p title={new Date(input.created_at).toLocaleString()} className="whitespace-pre-wrap">
+          {context ? input.message?.slice(0, context.index) : input.message}
+        </p>
+      </div>
       {context && <details className="ml-auto w-fit max-w-[88%] break-words text-xs text-text-muted">
         <summary className="cursor-pointer text-right">{tr("Shared page context")}</summary>
         <p>{context[1]}</p>
       </details>}
-      <MessageFiles files={input.files} projectId={project} />
       {showWork && !input.to.startsWith("helper:") && (
         <div className="flex justify-end"><WorkLink item={input} project={project} track done={done} /></div>
       )}

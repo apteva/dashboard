@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FileText, Paperclip, Plus } from "lucide-react";
 import { tr } from "../pages/settings/systemText";
+import { ChatAttachment, previewableImages } from "./MessageFiles";
 import type { OperatorUpload } from "../api";
 
 export async function readUploads(files: File[]): Promise<OperatorUpload[]> {
@@ -94,18 +95,42 @@ export function ChatAttachmentMenu(props: FileProps) {
   );
 }
 
-function FilePreview({ file }: { file: File }) {
+function usePhotoURL(file: File) {
   const [url, show] = useState("");
   useEffect(() => {
-    if (!/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type) || !URL.createObjectURL) return;
+    if (!URL.createObjectURL || (!previewableImages.includes(file.type) && file.type !== "image/avif")) return;
     const source = URL.createObjectURL(file);
     show(source);
     return () => { URL.revokeObjectURL(source); show(""); };
   }, [file]);
+  return url;
+}
+
+function ChatUpload({ file, remove, multiple }: { file: File; remove?: () => void; multiple: boolean }) {
+  const photo = usePhotoURL(file);
+  return <ChatAttachment name={file.name} size={file.size} photo={photo} remove={remove} multiple={multiple} />;
+}
+
+export function ChatUploads({ files, change }: { files: File[]; change?: FileProps["change"] }) {
+  if (!files.length) return null;
+  return (
+    <ul aria-label={tr("Files")} className={change
+      ? "mb-2 flex items-start gap-3.5 overflow-x-auto overscroll-x-contain pl-1.5 pr-2.5 py-2.5 [scrollbar-width:thin]"
+      : "flex flex-wrap items-start gap-2"}>
+      {files.map((file, i) => (
+        <ChatUpload key={i} file={file} multiple={files.length > 1}
+          remove={change && (() => change(files.filter((_, index) => index !== i)))} />
+      ))}
+    </ul>
+  );
+}
+
+function FilePreview({ file }: { file: File }) {
+  const url = usePhotoURL(file);
   return url ? <img src={url} alt="" className="size-10 shrink-0 rounded object-cover" /> : <FileText size={20} className="shrink-0" />;
 }
 
-export function AttachedFiles({ files, change, busy }: FileProps) {
+function AttachedFiles({ files, change, busy }: FileProps) {
   return files.map((file, i) => (
     <button type="button" className="flex min-w-0 max-w-48 items-center gap-2 rounded-lg border border-border bg-bg-card px-2.5 py-1.5 hover:border-accent" key={i} disabled={busy}
       title={file.name} aria-label={tr("Remove {{name}}", {name: file.name})} onClick={() => change(files.filter((_, index) => index !== i))}>

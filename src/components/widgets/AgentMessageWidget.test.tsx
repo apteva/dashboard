@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { projectSystems as api, type Interaction } from "../../api";
 import { AgentMessageWidget, messageWidgetDefinition } from "./AgentMessageWidget";
+import { ChatUploads } from "../NativeFiles";
 import { Drawer } from "./live-team/Drawer";
 import type { Member } from "./live-team/activity";
 
@@ -65,6 +66,52 @@ test("direct native send retries with the same key, Shift+Enter does not send",a
   await waitFor(()=>expect(text.value).toBe(""));
   expect(keys[0]).toBeTruthy();
   expect(keys[0]).toEqual(keys[1]);
+});
+
+test("previewing a local photo keeps it attached and only the remove button discards it", () => {
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = mock(() => "blob:test-photo");
+  URL.revokeObjectURL = mock(() => {});
+  try {
+    const photo = new File(["photo"], "plan.png", { type: "image/png" });
+    const text = new File(["notes"], "notes.txt", { type: "text/plain" });
+    const change = mock(() => {});
+    const { rerender } = render(<ChatUploads files={[photo, text]} change={change} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open plan.png" }));
+    expect(screen.getByRole("dialog", { name: "plan.png" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove plan.png" }));
+    expect(change).toHaveBeenCalledWith([text]);
+    rerender(<ChatUploads files={[text]} change={change} />);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test-photo");
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("notes.txt")).toBeTruthy();
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  }
+});
+
+test("Chat groups photos and documents with the caption and opens a downloadable image preview", async () => {
+  const files = [
+    { ref: "blobref://photo", filename: "plan.png", mimeType: "image/png", size: 1024 },
+    { ref: "blobref://notes", filename: "notes.txt", mimeType: "text/plain", size: 34 },
+    { ref: "blobref://other", filename: "diagram.svg", mimeType: "image/svg+xml", size: 57 },
+  ];
+  api.interactions = mock(async () => ({ interactions: [done, { ...item, status: "completed", files }] }));
+  render(<AgentMessageWidget project="lab" agents={[manager]} />);
+  const caption = await screen.findByText("Review purchase");
+  const list = screen.getByRole("list", { name: "Files" });
+  expect(caption.previousElementSibling).toBe(list);
+  expect(list.querySelectorAll("img")).toHaveLength(1);
+  expect(screen.getByText("notes.txt").getAttribute("href")).toBe("/api/projects/lab/system/files/notes?view=1");
+  expect(screen.getByLabelText("Download diagram.svg").getAttribute("href")).toBe("/api/projects/lab/system/files/other");
+  fireEvent.click(screen.getByRole("button", { name: "Open plan.png" }));
+  const preview = screen.getByRole("dialog", { name: "plan.png" });
+  expect(preview.querySelector("img")?.getAttribute("src")).toBe("/api/projects/lab/system/files/photo?view=1");
+  expect(screen.getByLabelText("Download plan.png").getAttribute("href")).toBe("/api/projects/lab/system/files/photo");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("delegation details and reply are correlated by parent, with Markdown, elapsed time and shared trace", async () => {
