@@ -5493,7 +5493,9 @@ export interface SystemPreview {
 export type SystemInput = { document: string } | { restore: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
 export interface OperatorUpload { filename: string; mimeType: string; data: string }
+export interface ChatSummary {conversation:string; title:string; archived:boolean; unread:number}
 export interface Interaction {
+  user_id?:number;
   can_answer?: boolean;
   tracked_work_id?: string;
   work_status?: WorkItem["status"];
@@ -5541,11 +5543,13 @@ export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
 type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
 export interface ApprovalRecord {
+  conversation?:string; agent_id?:number; trace_id?:string;
   work_id?: string; decided_by?: number; id: string; agent: string; approver: string; capability: string; tool: string;
   status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;
 }
 /** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {
+  conversation?:string;
   install_id?: number;
   source_id?: string;
   events?: {action: string; user_id?: number; by: string; note?: string; at: string}[];
@@ -5707,6 +5711,7 @@ export const projectSystems = {
   approvals: (id: string, before?:string) => request<{approvals: ApprovalRecord[]; next?:string}>("GET", systemPath(id) + "/approvals" + (before ? "?before="+encodeURIComponent(before) : "")),
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
+  answers: (id:string, before="")=>request<{items:{question:Interaction;answer:Interaction}[];next?:string}>("GET",systemPath(id)+"/requests?answered=1&after="+encodeURIComponent(before)),
   requests: async (id: string) => {
     const requests: Interaction[] = [];
     let after: string | undefined;
@@ -5723,10 +5728,13 @@ export const projectSystems = {
   schedules: (id: string) => request<{schedules: ScheduleStatus[]}>("GET", systemPath(id) + "/schedules"),
   runTrigger: (id: string, trigger: string) => request<Interaction>("POST", systemPath(id) + "/schedules", {trigger}),
   budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),
-  interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
+  conversations: (id:string, agent:number, q="") => request<ChatSummary[]>("GET",systemPath(id)+"/conversations?"+new URLSearchParams({agent_id:String(agent),q})),
+  changeConversation: (id:string, agent:number, change:{action:"create"|"rename"|"archive"|"restore"|"read"; conversation?:string; title?:string; message?:string}) =>
+    request<{conversation:string}>("POST",systemPath(id)+"/conversations?agent_id="+agent,change),
+  interactions: (id: string, trace = "", before = "", mineWith?: number, conversation?:string) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,
-      ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1"})})),
-  receive: (id: string, key: string, target: {agent: string; interface?: never} | {interface: string; agent?: never}, message: string, expectedAgent?: number, uploads?: OperatorUpload[]) => request<Interaction>("POST",
+      ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1", conversation:conversation || (trace ? "" : "default")})})),
+  receive: (id: string, key: string, target: ({agent: string; interface?: never} | {interface: string; agent?: never}) & {conversation?:string}, message: string, expectedAgent?: number, uploads?: OperatorUpload[]) => request<Interaction>("POST",
     systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message, uploads}),
   get: (id: string, version?: number) =>
     request<SystemSnapshot>("GET", systemPath(id) + (version ? `/versions/${version}` : "")),

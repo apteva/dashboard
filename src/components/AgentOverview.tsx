@@ -6,6 +6,7 @@ import { tr, workStatusName } from "../pages/settings/systemText";
 import { workURL } from "../utils/nativeLinks";
 import type { Audience } from "../hooks/useAudience";
 import type { RuntimeEventItem } from "./AgentView";
+import { inboxWidgets } from "./widgets/InboxWidgets";
 import { canMessage, messageWidgetDefinition } from "./widgets/AgentMessageWidget";
 import { AppPanels } from "./AppPanels";
 import { AgentActivity, AgentEventDetails } from "./AgentActivity";
@@ -67,7 +68,8 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
   const responses = [...events].reverse().filter((event) => event.kind === "thought" && !!responseText(event)).slice(0, 3);
   const messaging = canMessage(instance) && instance.project_id === projectId;
   const definitions: WidgetDefinition[] = [
-    ...(messaging ? [messageWidgetDefinition({ project: projectId, agents: [instance], pinned: instance.id })] : []),
+    ...(messaging ? [messageWidgetDefinition({ project: projectId, agents: [instance], pinned: instance.id }),
+      ...inboxWidgets({projectId,allProjects:false,projectNames:new Map(),agents:[instance]},instance.id)] : []),
     { key: "native:agent-results", label: "Recent responses", description: "Explicit agent responses from recent activity.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: () =>
       <AgentOverviewCard title="Recent responses" subtitle="Open a response to see its context.">
         {responses.length ? <div className="divide-y divide-border/60">{responses.map((event) => <button type="button" key={event.key} onClick={() => setSelectedResponseKey(event.activityId || event.key)} className="block w-full py-3 text-left hover:bg-bg-hover"><p className="line-clamp-3 break-words text-sm leading-relaxed text-text">{responseText(event)}</p></button>)}</div>
@@ -117,7 +119,7 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
       editing={editing} onEditingChange={setEditing} galleryRequest={galleryRequest} definitionsReady={ready && (eligibility.ready || !projectId)}
       context={{ projectId, scope: "project", agentId: instance.id }} />
     {eligible.length === 0 && ready && eligibility.ready && !eligibility.error && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border p-3">
-      <p className="flex-1 text-xs leading-relaxed text-text-muted">Apps can bring their own widgets here. Attach an app that provides agent widgets to get started.</p><button type="button" onClick={onCapabilities} className={buttonClass}>Explore capabilities</button>
+      <p className="flex-1 text-xs leading-relaxed text-text-muted">{messaging ? "Use Add widget to pin Chat, Inbox, Approvals or Work for this agent." : "Use Add widget to customize this overview."}</p><button type="button" onClick={onCapabilities} className={buttonClass}>Explore capabilities</button>
     </div>}
     <AppPanels slot="instance.status" instanceId={instance.id} projectId={projectId} className="space-y-3" />
   </div>;

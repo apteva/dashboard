@@ -59,6 +59,7 @@ export function Personal() {
   const { audience } = useAudience();
   const projectId = currentProject?.id || "";
   const [searchParams, setSearchParams] = useSearchParams();
+  const conversation=searchParams.get("conversation") || "";
   const focusTrace=searchParams.get("trace") || undefined;
   const initialConversationId = searchParams.get("chat") || "";
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -142,7 +143,7 @@ export function Personal() {
     let cancelled = false;
     setSurface(null);
     if (!selectedAgent || !projectId || createOpen) return;
-    if (focusTrace) {setSurfaceState("native");return;}
+    if (focusTrace || conversation) {setSurfaceState("native");return;}
     if (!contribution) {
       setSurfaceState(installed ? "missing" : "native");
       return;
@@ -177,7 +178,7 @@ export function Personal() {
     return () => {
       cancelled = true;
     };
-  }, [focusTrace, contribution, installed, createOpen, projectId, selectedAgent?.id, audience, initialConversationId]);
+  }, [conversation, focusTrace, contribution, installed, createOpen, projectId, selectedAgent?.id, audience, initialConversationId]);
 
   const openAgent = (agent: Agent) => {
     setError("");
@@ -346,7 +347,7 @@ export function Personal() {
           ) : surfaceState === "error" ? (
             <PersonalState title="Could not open Conversations" detail="Reload the page to try again." />
           ) : surfaceState === "native" && selectedAgent ? (
-            <AgentChat focusTrace={focusTrace} project={projectId} agents={agents} agent={selectedAgent} showList={audience !== "personal"} onSelect={openAgent} onChanged={() => void refresh()} />
+            <AgentChat key={projectId+":"+selectedAgent.id} conversation={conversation} selectConversation={id=>setSearchParams({project:projectId,agent:String(selectedAgent.id),conversation:id})} focusTrace={focusTrace} project={projectId} agents={agents} agent={selectedAgent} showList={audience !== "personal"} onSelect={openAgent} onChanged={() => void refresh()} />
           ) : surface && selectedAgent ? (
             <ContributionMount
               instance={surface}

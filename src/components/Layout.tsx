@@ -1,3 +1,4 @@
+import { chatURL } from "../utils/nativeLinks";
 import { tr } from "../pages/settings/systemText";
 import { ProjectDrafts, ProjectSummary, useProjectSummary, failedChecks } from "../hooks/useProjectWork";
 import { HostUIProvider } from "./apps/hostUI";
@@ -26,7 +27,7 @@ import {
   type PlatformStatus,
 } from "../api";
 import { NewAgentButton } from "./NewAgentButton";
-import { useAgentNews } from "../hooks/useAgentNews";
+import { AgentNewsContext, useAgentNews } from "../hooks/useAgentNews";
 import { AgentMark } from "./AgentMark";
 import { RealtimeVoiceDock } from "../state/RealtimeVoiceContext";
 import { ChatAssistantDock } from "./chat/ChatAssistantDock";
@@ -123,7 +124,9 @@ export function Layout() {
   const [sidebarAppsOpen, setSidebarAppsOpen] = useState(false);
   const location = useLocation();
   const { user, logout } = useAuth();
-  const summary = useProjectSummary(user && !allProjects ? currentProject?.id : undefined);
+  const selectedProject=user && !allProjects ? currentProject?.id : undefined;
+  const chatNews = useAgentNews(selectedProject);
+  const summary = useProjectSummary(selectedProject,chatNews.asks());
   const failures = failedChecks(summary.health);
   const navigate = useNavigate();
   // The sidebar picker is the one place that chooses the project scope.
@@ -380,12 +383,11 @@ export function Layout() {
   // Chat is always in the menu. The Conversations app takes over its page.
   const [chatPage, setChatPage] = useState("/conversations");
   const [nativeChat, setNativeChat] = useState(false);
-  const chatNews = useAgentNews(nativeChat ? currentProject?.id : undefined);
   const primaryNav = [
     { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
     { to: chatPage, label: t("nav.chat"), section: "nav.agents", badge: (nativeChat && chatNews.unread()) || undefined },
-    { to: "/inbox", label: tr("Inbox"), badge: summary.requests || undefined },
+    { to: "/inbox", label: tr("Inbox"), badge: chatNews.asks() || undefined },
     { to: "/work", label: t("nav.work") },
     { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
@@ -636,8 +638,9 @@ export function Layout() {
                 key={agent.id}
                 agent={agent}
                 compact={compact}
+                pending={chatNews.requests.filter(x=>x.sender_id===agent.id&&x.can_answer!==false)}
                 active={
-                  location.pathname === "/" &&
+                  (location.pathname === "/" || location.pathname === "/conversations") &&
                   selectedSidebarAgentID === String(agent.id) &&
                   !creatingPersonalAgent
                 }
@@ -871,12 +874,12 @@ export function Layout() {
           {PRODUCT_TOUR.enabled && !tourDismissed && <button type="button" data-tour="replay" onClick={requestProductTour} title="Explore Apteva" aria-label="Explore Apteva" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-xs font-semibold text-text-muted hover:border-accent hover:text-text">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m16 8-2 6-6 2 2-6z" /></svg><span className="hidden sm:inline">Explore Apteva</span>
           </button>}
-          <NotificationsTray />
+          <NotificationsTray project={!allProjects?currentProject?.id:undefined} feed={chatNews}/>
           </div>
         </div>
         <div data-tour="page" className="flex-1 min-h-0 overflow-hidden">
           <ProjectSummary.Provider value={summary}>
-            <ProjectDrafts key={user ? user.id : "anonymous"}><Suspense fallback={<p className="p-4 text-sm text-text-muted">Loading…</p>}><Outlet /></Suspense></ProjectDrafts>
+            <ProjectDrafts key={user ? user.id : "anonymous"}><Suspense fallback={<p className="p-4 text-sm text-text-muted">Loading…</p>}><AgentNewsContext.Provider value={chatNews}><Outlet /></AgentNewsContext.Provider></Suspense></ProjectDrafts>
           </ProjectSummary.Provider>
         </div>
       </main>
@@ -1100,19 +1103,21 @@ function SidebarPlatformIcon({ name, compact = false }: { name: PlatformNavIcon;
 }
 
 function SidebarAgentLink({
+  pending,
   agent,
   active,
   compact = false,
   onNavigate,
 }: {
   agent: Agent;
+  pending: ReturnType<typeof useAgentNews>["requests"];
   active: boolean;
   compact?: boolean;
   onNavigate?: () => void;
 }) {
   return (
     <Link
-      to={`/?agent=${agent.id}`}
+      to={pending.length===1 && agent.project_id ? chatURL(agent.project_id,agent.id,pending[0].trace_id,pending[0].conversation) : `/?agent=${agent.id}`}
       onClick={onNavigate}
       title={compact ? agent.name : undefined}
       aria-label={compact ? agent.name : undefined}
@@ -1128,10 +1133,10 @@ function SidebarAgentLink({
         <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-text-dim">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              agent.status === "running" ? "bg-green" : "bg-text-dim"
+              pending.length ? "bg-accent" : agent.status === "running" ? "bg-green" : "bg-text-dim"
             }`}
           />
-          {agent.status === "running" ? "Ready" : agent.status}
+          {pending.length ? tr("Needs your answer") : agent.status === "running" ? tr("Ready") : agent.status}
         </span>
       </span>
     </Link>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { NativeFiles, readUploads } from "../../components/NativeFiles";
+import { AgentNewsContext } from "../../hooks/useAgentNews";
 import { useSystemRecovery } from "../../hooks/useSystemRecovery";
 import { workURL, chatURL } from "../../utils/nativeLinks";
 import { Field, button, muted } from "./SystemFields";
@@ -27,10 +28,18 @@ const when = (time: string) => new Date(time).toLocaleString();
 /** What the team is doing, and what needs the owner. It works without any app. */
 export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: string; inbox?: boolean; focus?: string }) {
   useTranslation(); // Redraws this page when the language changes.
-  const [news, setNews] = useState<Interaction[]>([]);
+  const [filter,show]=useState("All");
+  const [previous,older]=useState("");
+  const [answers,setAnswers]=useState<Awaited<ReturnType<typeof projectSystems.answers>>>();
+  const visible=(...sections:string[])=>!inbox||filter==="All"||sections.includes(filter);
+  const shared=useContext(AgentNewsContext);
+  const feed=shared?.scope===projectId?shared:undefined;
+  const [localNews, setNews] = useState<Interaction[]>([]);
   const [limited, setLimited] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntime>();
-  const [requests, setRequests] = useState<Interaction[]>();
+  const [localRequests, setRequests] = useState<Interaction[]>();
+  const requests=feed?.requests??localRequests;
+  const news=feed?.news??localNews;
   const [decisionCursor, pageDecisions] = useState("");
   const [nextDecisions, setNextDecisions] = useState<string>();
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
@@ -44,6 +53,10 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
   const [refresh, tick] = useState(0);
   const reload = () => tick((n) => n + 1);
   useSystemRecovery(projectId, reload);
+  useEffect(()=>{
+    window.addEventListener("apteva:inbox",reload);
+    return ()=>window.removeEventListener("apteva:inbox",reload);
+  },[]);
   const timer = useRef(0);
   useAppEvents(
     "apteva-server",
@@ -72,12 +85,13 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
         } else setError(e instanceof Error ? e.message : String(e));
       });
     }
-    load(projectSystems.requests(projectId), data=>setRequests(data.requests));
+    if(!feed)load(projectSystems.requests(projectId), data=>setRequests(data.requests));
     load(projectSystems.approvals(projectId,decisionCursor), data=>{
       setApprovals(data.approvals ?? []);
       setNextDecisions(data.next);
     });
-    if (inbox) load(projectSystems.news(projectId), data=>setNews(data.interactions ?? []));
+    if (inbox) load(projectSystems.answers(projectId,previous),setAnswers);
+    if (inbox&&!feed) load(projectSystems.news(projectId), data=>setNews(data.interactions ?? []));
     load(projectSystems.runtime(projectId), setRuntime, true);
     if (!inbox) load(projectSystems.budgets(projectId), data=>setBudgets(data.budgets ?? []),true);
     const work = focus ? projectSystems.workItem(projectId,focus) : projectSystems.work(projectId, { open, before:cursor, attention:inbox });
@@ -89,7 +103,9 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
     return () => {
       closed = true;
     };
-  }, [projectId, open, cursor, refresh, focus, inbox, decisionCursor]);
+  }, [projectId, open, cursor, refresh, focus, inbox, decisionCursor,previous]);
+  const past=approvals.filter(a=>a.status!=="waiting");
+  const shown=items?.filter(x=>visible(x.status==="failed"||x.problem||x.overdue?"Problems":"Results"));
   const name = (key: string) =>
     key ? runtime?.agents?.[key] || senderName(key) : tr("Unassigned");
   return (
@@ -100,10 +116,16 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             <h1 className="mr-auto text-xl font-bold">{inbox ? tr("Inbox") : tr("Work")}</h1>
             {inbox || focus ? <a className={button} href={workURL(projectId)}>{tr("All work")}</a> :
               <a className={button} href={"/inbox?"+new URLSearchParams({project:projectId})}>{tr("Inbox")}</a>}
-            <button type="button" className={button} onClick={reload}>{tr("Refresh")}</button>
+            <button type="button" className={button} onClick={()=>{feed?.reload();reload()}}>{tr("Refresh")}</button>
           </div>
           <p className="mt-1 text-sm text-text-muted">{inbox ? tr("Questions, decisions, updates and results from your team.") : tr("What your agents are working on, and what needs your decision.")}</p>
         </div>
+        {inbox&&<nav aria-label={tr("Inbox")} className="flex flex-wrap gap-1">
+          {["All","Needs you","Updates","Results","Problems","History"].map(key=>
+            <button key={key} aria-pressed={key===filter} onClick={()=>{show(key);setCursor("");pageDecisions("");older("")}}
+            className={"rounded-full px-3 py-1.5 text-sm "+(key===filter?"bg-accent text-bg":"hover:bg-bg-hover")}>{tr(key)}</button>)}
+        </nav>}
+        {feed?.error&&<p role="alert" className="text-sm text-red">{feed.error}</p>}
         {error && (
           <p role="alert" className="text-sm text-red">
             {error}
@@ -120,18 +142,18 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             </div>
           </section>
         )}
-        {requests && (
+        {visible("Needs you") && requests && (
           <section className="space-y-3" aria-label={tr("Needs you")}>
             <h2 className="text-base font-bold">
               {tr("Needs you")} {!!requests.length && <span className="ml-1 text-sm text-accent">{requests.length}</span>}
             </h2>
             {!requests.length && <p className={muted}>{tr("Nothing waits for you.")}</p>}
             {requests.map((x) => (
-              <OwnerRequest canOpenWork={!limited && !!items} key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
+              <OwnerRequest showChat canOpenWork={!limited && !!items} key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
             ))}
           </section>
         )}
-        {inbox && news.some(x => !x.work_id || x.action === "send") && (
+        {inbox && visible("Updates") && news.some(x => !x.work_id || x.action === "send") && (
           <section className="space-y-3">
             <h2 className="text-base font-bold">{tr("Team updates")}</h2>
             {news.filter(x => !x.work_id || x.action === "send").map(x => (
@@ -139,12 +161,12 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
                 <div className="flex items-center justify-between"><strong>{name(x.from)}</strong><time className={muted}>{when(x.created_at)}</time></div>
                 <p className="whitespace-pre-wrap break-words">{x.message}</p>
                 <MessageFiles projectId={limited || !items ? undefined : projectId} files={x.files}/>
-                {!limited && x.sender_id && <a className="text-xs text-accent" href={chatURL(projectId,x.sender_id,x.trace_id)}>{tr("Open chat")}</a>}
+                {!limited && x.sender_id && <a className="text-xs text-accent" href={chatURL(projectId,x.sender_id,x.trace_id,x.conversation)}>{tr("Open chat")}</a>}
               </article>
             ))}
           </section>
         )}
-        {items && !limited && (
+        {visible("Results","Problems") && shown && !limited && (
           <section className="space-y-3" aria-label={tr("Work items")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -174,12 +196,12 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
                 reload();
               }} />
             )}
-            {!items.length && (
+            {!shown.length && (
               <p className={muted}>
                 {focus ? tr("Work item unavailable.") : inbox ? tr("No results or problems yet.") : open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
               </p>
             )}
-            {items.map((x) => (
+            {shown.map((x) => (
               <WorkRow focused={!!focus} agents={runtime?.agents ?? {}} key={x.id} x={x} name={name} projectId={projectId} done={reload} refresh={refresh} />
             ))}
             <div className="flex gap-2">
@@ -196,14 +218,28 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             </div>
           </section>
         )}
-        {!!approvals.length && (
+        {inbox&&((filter==="History"&&!answers?.items?.length&&!past.length)||(filter==="Updates"&&!news.length))&&<p className={muted}>{tr("No items here yet.")}</p>}
+        {inbox&&visible("History")&&!!answers?.items?.length&&<section className="space-y-3">
+          <h2 className="font-bold">{tr("Answered questions")}</h2>
+          {answers.items.map(({question:q,answer:a})=><article key={q.id} className="space-y-2 rounded-xl border border-border bg-bg-card p-4 text-sm">
+            <strong>{q.app||name(q.from)}</strong> · {q.message}
+            <p className="whitespace-pre-wrap">{a.message}</p>
+            <span className={muted}>{a.user_id?"#"+a.user_id:""} · {when(a.created_at)}</span>
+            {!limited&&!!q.sender_id&&<a href={chatURL(projectId,q.sender_id,q.trace_id,q.conversation)} className="ml-3 text-xs text-accent">{tr("Open chat")}</a>}
+            {!limited&&q.work_id&&<a href={workURL(projectId,q.work_id)} className="ml-3 text-xs text-accent">{tr("Open work")}</a>}
+          </article>)}
+          {previous&&<button className={button} onClick={()=>older("")}>{tr("Latest answers")}</button>}
+          {answers.next&&<button className={button} onClick={()=>older(answers.next!)}>{tr("Earlier answers")}</button>}
+        </section>}
+        {visible("History")&&(!!past.length||!!nextDecisions||!!decisionCursor) && (
           <section aria-label={tr("Recent approvals")} className="space-y-3">
             <h2 className="text-base font-bold">{tr("Recent approvals")}</h2>
             <ol className="divide-y divide-border rounded-lg border border-border bg-bg-card px-4">
-              {(inbox ? approvals : approvals.slice(0,10)).map((a) => (
+              {(inbox ? past : past.slice(0,10)).map((a) => (
                 <li key={a.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
                   <div className="min-w-0 break-words">
                     {a.work_id && !limited && <a href={workURL(projectId,a.work_id)} className="mr-2 text-accent">{tr("Open work")}</a>}
+                    {!limited&&!!a.agent_id&&<a href={chatURL(projectId,a.agent_id,a.trace_id,a.conversation)} className="mr-3 text-accent">{tr("Open chat")}</a>}
                     <strong>{name(a.agent)}</strong> · {a.capability} / {a.tool}
                     <p className={muted}>{name(a.approver)}{a.decided_by ? " #"+a.decided_by : ""} · {when(a.decided_at || a.created_at)}</p>
                     {a.note && <p>{a.note}</p>}
@@ -410,7 +446,7 @@ function WorkRow({ x, name, projectId, done, refresh, agents, focused }: { focus
           <div className="flex flex-wrap gap-3 text-xs text-accent">
             {!focused && <a href={workURL(projectId,x.id)}>{tr("Open work")}</a>}
             {x.parent_id && <a href={workURL(projectId,x.parent_id)}>{tr("Parent work")}</a>}
-            {x.owner_id && <a href={chatURL(projectId,x.owner_id,x.trace_id)}>{tr("Open chat")}</a>}
+            {x.owner_id && <a href={chatURL(projectId,x.owner_id,x.trace_id,x.conversation)}>{tr("Open chat")}</a>}
           </div>
           {x.instructions && x.instructions !== x.title && <p className="whitespace-pre-wrap break-words">{x.instructions}</p>}
           <MessageFiles files={x.files} projectId={projectId} label={tr("Files for the work")} />
@@ -508,7 +544,7 @@ function WorkRow({ x, name, projectId, done, refresh, agents, focused }: { focus
               {error}
             </p>
           )}
-          {(x.owner_id || x.source_id) && <InteractionTrace projectId={projectId} trace={x.trace_id} refresh={refresh} readOnly />}
+          {(x.owner_id || x.source_id) && <details><summary className="cursor-pointer text-xs text-text-muted">{tr("Details")}</summary><InteractionTrace projectId={projectId} trace={x.trace_id} refresh={refresh} readOnly /></details>}
         </div>
       )}
     </article>

@@ -19,7 +19,7 @@ export function appNotificationItems(items: UserNotification[]): TrayNotificatio
     if(existing) {existing.count++;continue;}
     groups.set(key,{id:`app:${item.id}`,source:"app",sourceLabel:item.app_name||item.app,icon:item.icon,iconStyle:item.icon_style,
       title:item.title,preview:item.body,ts:item.created_at,count:1,unread:!item.read,latestId:item.id,
-      ref:{kind:"app-notification",notificationId:item.id,url:item.url}});
+      ref:{kind:"app-notification",notificationId:item.id,url:item.url,...(item.type==="system.owner_request"?{requestId:item.group,inApp:item.channels.in_app,tab:item.channels.tab}:{})}});
   }
   return [...groups.values()];
 }

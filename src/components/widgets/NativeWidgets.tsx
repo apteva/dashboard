@@ -1,5 +1,6 @@
 import { agentCardCapabilities } from "../AgentCapabilityIcons";
 import { ProjectStatus } from "./ProjectStatus";
+import { inboxWidgets } from "./InboxWidgets";
 import { messageWidgetDefinition } from "./AgentMessageWidget";
 import { LiveTeam } from "./live-team/LiveTeam";
 import { QuickActionsWidget } from "./QuickActionsWidget";
@@ -62,6 +63,7 @@ const rowsSchema = {
 export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDefinition[] {
   const appRows = context.apps;
   const definitions: WidgetDefinition[] = [
+    ...inboxWidgets(context),
     messageWidgetDefinition({project: context.allProjects ? undefined : context.projectId, agents: context.agents ?? []}),
     { key: "native:helper", supportedRows: ROOMY_ROWS, label: "Apteva Helper", description: "Build through the existing Conversations chat widget.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
     { key: "native:testing", supportedRows: ROOMY_ROWS, label: "Testing", description: "Latest project evaluation and reliability.", supportedSizes: ["half", "full"], defaultSize: "half", kind: "builtin", render: () => <ProjectStatus projectId={context.allProjects ? undefined : context.projectId} /> },

@@ -129,3 +129,49 @@ test("the next steps add a weekly task, a budget and a connected teammate", asyn
   await waitFor(() => expect(doc.agents).toMatchObject({ ada: { communication: { request: ["ben"], delegate: ["ben"] } }, ben: { communication: { send: ["ada"], request: ["ada"] } } }));
   expect(instances.create).toHaveBeenCalledTimes(1);
 });
+
+test("the composer answers the pending question, with a separate draft for a new message",async()=>{
+  const question=row("q",{action:"request",from:"ada",to:"@owner",message:"Which day?",status:"pending"});
+  api.interactions=mock(async()=>({interactions:[question]}));
+  api.receive=mock(async()=>question);
+  api.answer=mock(async()=>question);
+  show([helper]);
+  const box=await screen.findByPlaceholderText("Your answer…") as HTMLTextAreaElement;
+  expect(screen.getAllByRole("textbox").length).toBe(1);
+  fireEvent.change(box,{target:{value:"Tuesday"}});
+  fireEvent.click(screen.getByText("New message"));
+  expect(box.value).toBe("");
+  fireEvent.change(box,{target:{value:"Separate topic"}});
+  fireEvent.click(screen.getByText("Reply"));
+  expect(box.value).toBe("Tuesday");
+  fireEvent.keyDown(box,{key:"Enter"});
+  await waitFor(()=>expect(api.answer).toHaveBeenCalledWith("p",{id:"q",message:"Tuesday"}));
+  expect(api.receive).not.toHaveBeenCalled();
+  await waitFor(()=>expect(box.value).toBe("Separate topic"));
+});
+
+test("several open questions require explicit selection and never select an approval",async()=>{
+  const q=row("q",{action:"request",from:"ada",to:"@owner",message:"Which day?",status:"pending"});
+  api.interactions=mock(async()=>({interactions:[q,{...q,id:"time",message:"What time?"},{...q,id:"a",message:"Confirm?",approval:{tool:"post",capability:"crm"}}]}));
+  api.answer=mock(async()=>q);
+  show([helper]);
+  const select=await screen.findByLabelText("Reply to") as HTMLSelectElement;
+  expect([...select.options].map(x=>x.value)).toEqual(["","time","q"]);
+  fireEvent.change(select,{target:{value:"time"}});
+  const box=screen.getByLabelText("Message Ada");
+  fireEvent.change(box,{target:{value:"Noon"}});
+  fireEvent.keyDown(box,{key:"Enter"});
+  await waitFor(()=>expect(api.answer).toHaveBeenCalledWith("p",{id:"time",message:"Noon"}));
+});
+
+test("a late reply stays after the more recent message and quotes its parent",async()=>{
+  const first=row("first",{message:"Original"});
+  api.interactions=mock(async()=>({interactions:[
+    row("reply",{action:"reply",parent_id:first.id,trace_id:first.id,from:"ada",to:"@user",message:"Arrived late",created_at:at(2)}),
+    row("second",{message:"Next question",created_at:at(1)}),first]}));
+  show([helper]);
+  await screen.findByText("Arrived late");
+  const text=screen.getByRole("log").textContent!;
+  expect(text.indexOf("Next question")).toBeLessThan(text.indexOf("Arrived late"));
+  expect(text).toContain("Replying to Original");
+});

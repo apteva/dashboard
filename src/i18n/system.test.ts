@@ -7,7 +7,7 @@ import fr from "./locales/system.fr.json";
 const settings = new URL("../pages/settings/", import.meta.url).pathname;
 const files = [
   ...readdirSync(settings).filter((x) => /\.tsx?$/.test(x) && !x.includes(".test.")).map((x) => settings + x),
-  ...["components/NativeHelper.tsx","components/NativeFiles.tsx","components/ScenarioCapture.tsx", "components/AgentChat.tsx", "components/FirstSteps.tsx", "components/OwnerRequest.tsx", "components/widgets/AgentMessageWidget.tsx", "utils/patchTeam.ts"].map(
+  ...["components/ConversationPicker.tsx","components/widgets/InboxWidgets.tsx","components/NotificationsTray.tsx","components/NativeHelper.tsx","components/NativeFiles.tsx","components/ScenarioCapture.tsx", "components/AgentChat.tsx", "components/FirstSteps.tsx", "components/OwnerRequest.tsx", "components/widgets/AgentMessageWidget.tsx", "utils/patchTeam.ts"].map(
     (x) => new URL("../" + x, import.meta.url).pathname,
   ),
 ];

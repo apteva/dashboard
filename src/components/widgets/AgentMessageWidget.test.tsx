@@ -75,8 +75,9 @@ test("delegation details and reply are correlated by parent, with Markdown, elap
   expect(screen.getByText("Calculate total")).toBeTruthy();
   expect(screen.getByText("$900 per year")).toBeTruthy();
   expect(screen.getByText("Review required").tagName).toBe("STRONG");
-  expect(screen.getByText("Completed · 4.0s")).toBeTruthy();
-  fireEvent.click(screen.getByText("Trace"));
+  expect(screen.queryByText("Replied · 4.0s")).toBeNull();
+  fireEvent.click(screen.getByText("Details"));
+  expect(screen.getByText("Replied · 4.0s")).toBeTruthy();
   await screen.findByText("Trace trace-a");
   expect(api.interactions).toHaveBeenCalledWith("lab","trace-a","");
 });
@@ -119,7 +120,7 @@ test("settled turn without a reply stops polling, keeps its trace and never fabr
   expect(page.container.querySelector('[class*="animate-pulse"]')).toBeNull();
   expect(api.interactions).toHaveBeenCalledTimes(1);
   expect(api.receive).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Trace"));
+  fireEvent.click(screen.getByText("Details"));
   await screen.findByText("Turn finished");
 });
 
@@ -131,7 +132,7 @@ test("settling the original turn does not hide a live delegation, resumed execut
     [[{...job,lifecycle:"event.settled"},root], "Finished without a reply"],
     [[resumed,job,root], "Thinking…"],
     [[{...resumed,status:"settled",lifecycle:"event.settled"},job,root], "Finished without a reply"],
-    [[done,answer,job,root], "Completed · 4.0s"],
+    [[done,answer,job,root], "Review required"],
     [[{...root,status:"failed",lifecycle:"event.error"}], "Failed"],
     [[{...root,status:"delivering",lifecycle:undefined,problem:"The agent is not running."}], "Waits until Manager runs again"],
     [[{...job,status:"delivering",problem:"The agent is not running."},root], "Waits until Finance runs again"],
