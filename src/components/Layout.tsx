@@ -126,8 +126,9 @@ export function Layout() {
   const location = useLocation();
   const inChat = location.pathname === "/" || location.pathname === "/conversations";
   const voiceActive = !!useRealtimeVoice().session;
-  // Native Chat listens to system events. Keep a telemetry slot for live voice.
-  const skipTelemetry = inChat && !voiceActive && limitedConnections();
+  // Chat and Inbox already use the project event stream. On HTTP/1 keep
+  // a connection free for POSTs when the dashboard is open in another tab.
+  const skipTelemetry = (inChat || location.pathname === "/inbox") && !voiceActive && limitedConnections();
   const { user, logout } = useAuth();
   const selectedProject=user && !allProjects ? currentProject?.id : undefined;
   const chatNews = useAgentNews(selectedProject);
@@ -391,11 +392,11 @@ export function Layout() {
     }[]
   >([]);
   const primaryNav = [
+    { to: "/dashboard", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/conversations", label: t("nav.chat"), badge: chatNews.unread() || undefined },
-    { to: "/inbox", label: tr("Inbox"), badge: chatNews.asks() || undefined },
+    { to: "/inbox", label: tr("Inbox"), badge: chatNews.openCount || undefined },
     { to: "/work", label: t("nav.work") },
     { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
-    { to: "/dashboard", label: t("nav.dashboard"), section: "nav.dashboard" },
     { to: "/testing", label: t("nav.testing"), section: "nav.testing", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
   // Fetch epoch — every effect run bumps this and only the latest run
@@ -583,17 +584,15 @@ export function Layout() {
         </div>
       )}
 
-      {!inChat && (
-        <div className="px-3 py-3 border-b border-border">
-          <NewAgentButton
-            label={t("nav.newAgent")}
-            onClick={() => { if (mobile) setMobileNavOpen(false); }}
-            className={compact ? "" : "w-full"}
-            iconOnly={compact}
-            title={t("nav.newAgentTitle")}
-          />
-        </div>
-      )}
+      <div className="px-3 py-3 border-b border-border">
+        <NewAgentButton
+          label={t("nav.newAgent")}
+          onClick={() => { if (mobile) setMobileNavOpen(false); }}
+          className={compact ? "" : "w-full"}
+          iconOnly={compact}
+          title={t("nav.newAgentTitle")}
+        />
+      </div>
 
       <div className="flex-1 py-3 overflow-y-auto">
         {/* Primary group — the platform's daily-use verbs.

@@ -1,5 +1,5 @@
 import { afterEach, test, expect, mock } from "bun:test";
-import { render, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { within, render, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { projectSystems as api, type Interaction } from "../../api";
 import { inboxWidgets } from "./InboxWidgets";
 import type { NativeWidgetContext } from "./NativeWidgets";
@@ -29,7 +29,7 @@ test("a decision clears both Inbox and Approvals and keeps the decision in histo
   let resolved = false;
   api.runtime = mock(async () => ({ revision: 1, enabled: true, relationships: null }));
   api.requests = mock(async () => ({ requests: resolved ? [] : [request] }));
-  api.news = mock(async () => ({ interactions: [] }));
+  api.news = mock(async () => ({ interactions: [], can_open_work:true }));
   api.approvals = mock(async () => ({
     approvals: resolved
       ? [
@@ -57,9 +57,10 @@ test("a decision clears both Inbox and Approvals and keeps the decision in histo
       ))}
     </>,
   );
+  fireEvent.click(await screen.findByText("Review"));
   await waitFor(() => expect(screen.getAllByText("Approve").length).toBe(2));
   expect(screen.getAllByText("Open chat")[0].getAttribute("href")).toContain("conversation=shop%3D1");
-  fireEvent.click(screen.getAllByText("Approve")[0]);
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Approve"));
   await waitFor(() => expect(screen.queryAllByText("Approve").length).toBe(0));
   expect(api.answer).toHaveBeenCalledTimes(1);
   await screen.findByText(/Approved/);

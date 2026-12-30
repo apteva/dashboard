@@ -45,10 +45,12 @@ export function OwnerRequest({
   done,
   canOpenWork = true,
   showChat = false,
+  inline=false,
   compact,
 }: {
   canOpenWork?: boolean;
   showChat?: boolean;
+  inline?: boolean;
   compact?: boolean;
   x: Interaction;
   from: string;
@@ -74,7 +76,8 @@ export function OwnerRequest({
     }
   }
   return (
-    <article className={card}>
+    <article className={inline ? "space-y-2 px-4 pb-4 text-sm" : card}>
+      {!inline && <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {x.to !== "@owner" && <span className={muted}>{x.to}</span>}
         <strong>
@@ -87,6 +90,7 @@ export function OwnerRequest({
         </time>
       </div>
       <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{x.message}</div>
+      </>}
       {spec?.component && x.from==="@app" && !!x.install_id && !x.sender_id && (
         <details onToggle={e=>setPreview(e.currentTarget.open)}>
           <summary className="cursor-pointer text-xs text-accent">{tr("View details")}</summary>
@@ -116,6 +120,12 @@ export function OwnerRequest({
       )}
       {x.can_answer === false ? (
         <p className={muted}>{tr("Waiting for {{person}} or the project owner.", { person: x.to })}</p>
+      ) : inline && !x.approval && !spec && !x.choices?.length ? (
+        <form className="flex items-center gap-2" onSubmit={e=>{e.preventDefault();if(!busy&&text.trim())void answer(text)}}>
+          <input autoFocus aria-label={tr("Your answer")} placeholder={tr("Your answer")} value={text} onChange={e=>write(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-border bg-bg-input px-3 py-2 text-sm" />
+          <button type="submit" className={strong} disabled={busy||!text.trim()}>{tr("Send answer")}</button>
+        </form>
       ) : spec?.type==="proposal" ? (
         <ProposalCard note={x} project={projectId} done={done} compact={compact} embedded/>
       ) : spec ? (

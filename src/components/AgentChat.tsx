@@ -81,7 +81,6 @@ export function AgentChat({
           project={project}
           agent={agent}
           empty={tr("Write your first message to {{name}}.", { name: agent.name })}
-          onLatest={time => news.mark(agent.id, time, conversation)}
         />
         {agent.status !== "running" && (
           <div className="mt-2 flex items-center gap-3">

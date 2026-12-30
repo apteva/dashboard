@@ -6,7 +6,7 @@ import { startAppNotifications, refreshAppNotifications, loadMoreAppNotification
 import { setUnreadTitleCount } from "../state/documentTitle";
 import { userNotifications, type UserNotification } from "../api";
 import { useAuth } from "../hooks/useAuth";
-import { InboxPanel } from "./widgets/InboxWidgets";
+import { InboxList } from "./Inbox";
 import type { useAgentNews } from "../hooks/useAgentNews";
 import { tr } from "../pages/settings/systemText";
 import { AlertRows, combineNotifications, dismissAlert, safeAppURL } from "./AlertRows";
@@ -37,10 +37,10 @@ export function NotificationsTray({ project, feed }: { project?: string; feed?: 
   useEffect(() => {
     if (!open) return;
     const outside = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      if (!(e.target as Element)?.closest?.("[data-inbox-dialog]") && root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && !document.querySelector("[data-inbox-dialog]")) setOpen(false);
     };
     document.addEventListener("mousedown", outside);
     document.addEventListener("keydown", escape);
@@ -131,7 +131,7 @@ export function NotificationsTray({ project, feed }: { project?: string; feed?: 
             </p>
           )}
           <div className="overflow-y-auto flex-1">
-            {project && feed && <InboxPanel key={project} project={project} feed={feed} mode="inbox" hasAlerts={items.length > 0} compact />}
+            {project && feed && <InboxList key={project} project={project} feed={feed} hasAlerts={items.length > 0} bell />}
             {!items.length ? (
               project ? null : (
                 <p className="p-8 text-center text-sm text-text-muted">You’re all caught up.</p>

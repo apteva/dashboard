@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppIcon } from "@apteva/ui-kit";
 import { useNotifications, type Notification } from "../state/notifications";
-import { refreshAppNotifications, loadMoreAppNotifications } from "../state/appNotifications";
+import { refreshAppNotifications } from "../state/appNotifications";
 import { userNotifications, type Interaction } from "../api";
 import type { useAgentNews } from "../hooks/useAgentNews";
 import { tr } from "../pages/settings/systemText";
-import { relativeTime } from "./relativeTime";
+import { InboxRow } from "./InboxRow";
 
 export function safeAppURL(value: string) {
   return (value.startsWith("/apps/") || value.startsWith("/work?") || value.startsWith("/inbox?")) &&
@@ -48,68 +48,28 @@ export function AlertRows({ items, onOpen }: { items: Notification[]; onOpen?: (
         </p>
       )}
       {items.map((n) => (
-        <article
+        <InboxRow
           key={n.id}
-          className={`flex items-start gap-2 px-3 py-3 border-b border-border/40 hover:bg-bg-hover ${n.unread ? "" : "opacity-60"}`}
-        >
-          <button onClick={() => void acknowledge(n)} className="flex gap-3 min-w-0 flex-1 text-left cursor-pointer">
-            <AppIcon src={n.icon || ""} iconStyle={n.iconStyle} name={n.sourceLabel || n.source} size="sm" />
-            <span className="min-w-0 flex-1">
-              <span className="flex justify-between gap-2 text-[11px] text-text-dim">
-                <span className="truncate">{n.sourceLabel || n.source}</span>
-                <time className="shrink-0" dateTime={n.ts}>
-                  {relativeTime(n.ts)}
-                </time>
-              </span>
-              <span className="block text-sm font-medium truncate">
-                {n.title}
-                {n.count > 1 ? ` ×${n.count}` : ""}
-              </span>
-              {n.preview && <span className="block text-xs text-text-muted line-clamp-2 mt-0.5">{n.preview}</span>}
-            </span>
-          </button>
-          <button
-            aria-label={`Dismiss ${n.title}`}
-            onClick={() => void dismissAlert(n, remove).catch((e) => setError(e.message))}
-            className="text-text-dim hover:text-text px-1"
-          >
-            ×
-          </button>
-        </article>
+          icon={<AppIcon src={n.icon || ""} iconStyle={n.iconStyle} name={n.sourceLabel || n.source} size="sm" />}
+          kind={n.sourceLabel || n.source}
+          source={n.count > 1 ? "×" + n.count : ""}
+          title={[n.title, n.preview].filter(Boolean).join(" · ")}
+          time={n.ts}
+          action={tr("Open")}
+          tone={n.unread ? "text-accent" : "text-text-muted"}
+          onOpen={() => void acknowledge(n)}
+          trailing={
+            <button
+              aria-label={tr("Dismiss") + " " + n.title}
+              onClick={() => void dismissAlert(n, remove).catch((e) => setError(e.message))}
+              className="px-2 py-3 text-text-muted hover:text-text"
+            >
+              ×
+            </button>
+          }
+        />
       ))}
     </>
-  );
-}
-
-export function ProjectAlerts({
-  project,
-  requests,
-  empty = null,
-}: {
-  project: string;
-  requests: Interaction[];
-  empty?: React.ReactNode;
-}) {
-  const { items, nextBefore } = useNotifications();
-  const [error, warn] = useState("");
-  const visible = uniqueAlerts(items, requests).items.filter(
-    (n) => n.ref?.kind === "app-notification" && n.ref.project === project,
-  );
-  if (!visible.length && !nextBefore) return <>{empty}</>;
-  return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-semibold">{tr("App alerts")}</h3>
-      {!!visible.length && <AlertRows items={visible} />}
-      {nextBefore > 0 && (
-        <button
-          className="text-xs text-accent"
-          onClick={() => void loadMoreAppNotifications().catch((e) => warn(String(e)))}
-        >
-          {tr("Load more")}
-        </button>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </section>
   );
 }
 
@@ -119,10 +79,10 @@ export function combineNotifications(
   alerts: Notification[],
   bell: number,
   tab: number,
-  feed?: Pick<ReturnType<typeof useAgentNews>, "asks" | "unread" | "requests">,
+  feed?: Pick<ReturnType<typeof useAgentNews>, "unreadActions" | "unreadNews" | "requests" | "scope">,
 ) {
-  const pending = (feed?.asks() ?? 0) + (feed?.unread() ?? 0);
-  const { items, inAppDuplicates, tabDuplicates } = uniqueAlerts(alerts, feed?.requests ?? []);
+  const pending = (feed?.unreadActions() ?? 0) + (feed?.unreadNews() ?? 0);
+  const { items, inAppDuplicates, tabDuplicates } = uniqueAlerts(alerts, feed?.requests ?? [], feed?.scope);
   return {
     items,
     unreadCount: pending + Math.max(0, bell - inAppDuplicates),
@@ -130,13 +90,13 @@ export function combineNotifications(
   };
 }
 
-function uniqueAlerts(alerts: Notification[], requests: Interaction[]) {
+function uniqueAlerts(alerts: Notification[], requests: Interaction[], project?: string) {
   const ids = new Set(requests.map((x) => x.id));
   let inAppDuplicates = 0,
     tabDuplicates = 0;
   const items = alerts.filter((n) => {
     const ref = n.ref;
-    if (ref?.kind !== "app-notification" || !ref.requestId || !ids.has(ref.requestId)) return true;
+    if (ref?.kind !== "app-notification" || (project && ref.project !== project) || !ref.requestId || !ids.has(ref.requestId)) return true;
     if (n.unread && ref.inApp) inAppDuplicates++;
     if (n.unread && ref.tab) tabDuplicates++;
     return false;

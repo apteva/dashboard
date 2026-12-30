@@ -11,14 +11,11 @@ import {
   type WorkUpdate,
 } from "../../api";
 import { AttentionCards } from "../../components/AttentionCards";
-import { ProjectAlerts } from "../../components/AlertRows";
-import { CardSummary } from "../../components/MessageCard";
-import { ProposalCard } from "../../components/ProposalCard";
 import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { NativeFiles, readUploads } from "../../components/NativeFiles";
-import { AgentNewsContext, isDismissed } from "../../hooks/useAgentNews";
+import { AgentNewsContext } from "../../hooks/useAgentNews";
 import { useSystemRecovery } from "../../hooks/useSystemRecovery";
 import { workURL, chatURL } from "../../utils/nativeLinks";
 import { Field, button, muted } from "./SystemFields";
@@ -29,34 +26,22 @@ const statusColor = (status: string) =>
 const when = (time: string) => new Date(time).toLocaleString();
 
 /** What the team is doing, and what needs the owner. It works without any app. */
-export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: string; inbox?: boolean; focus?: string }) {
+export function SystemWork({ projectId, focus="" }: { projectId: string; focus?: string }) {
   useTranslation(); // Redraws this page when the language changes.
-  const [filter,show]=useState("All");
-  const [previous,older]=useState("");
-  const [answers,setAnswers]=useState<Awaited<ReturnType<typeof projectSystems.answers>>>();
-  const visible=(...sections:string[])=>!inbox||filter==="All"||sections.includes(filter);
   const shared=useContext(AgentNewsContext);
   const feed=shared?.scope===projectId?shared:undefined;
-  const [localNews, setNews] = useState<Interaction[]>([]);
   const [limited, setLimited] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntime>();
   const [localRequests, setRequests] = useState<Awaited<ReturnType<typeof projectSystems.requests>>>();
   const source=feed ?? localRequests;
   const requests=source?.requests;
-  const proposals=inbox ? (source?.proposals ?? []) : [];
-  const pendingProposals=proposals.filter(x=>!isDismissed(x));
-  const dismissed=proposals.filter(isDismissed);
-  const alerts=inbox ? (source?.alerts ?? []) : [];
-  const pending=(requests?.length ?? 0)+pendingProposals.length+alerts.length;
-  const news=feed?.news??localNews;
-  const [decisionCursor, pageDecisions] = useState("");
-  const [nextDecisions, setNextDecisions] = useState<string>();
+  const pending=requests?.length ?? 0;
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [creating, create] = useState(false);
   const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
   const [items, setItems] = useState<WorkItem[]>();
   const [next, setNext] = useState<string>();
-  const [open, onlyOpen] = useState(!focus && !inbox);
+  const [open, onlyOpen] = useState(!focus);
   const [cursor, setCursor] = useState("");
   const [error, setError] = useState("");
   const [refresh, tick] = useState(0);
@@ -95,15 +80,12 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
       });
     }
     if(!feed)load(projectSystems.requests(projectId), setRequests);
-    load(projectSystems.approvals(projectId,decisionCursor), data=>{
+    load(projectSystems.approvals(projectId), data=>{
       setApprovals(data.approvals ?? []);
-      setNextDecisions(data.next);
     });
-    if (inbox) load(projectSystems.answers(projectId,previous),setAnswers);
-    if (inbox&&!feed) load(projectSystems.news(projectId), data=>setNews(data.interactions ?? []));
     load(projectSystems.runtime(projectId), setRuntime, true);
-    if (!inbox) load(projectSystems.budgets(projectId), data=>setBudgets(data.budgets ?? []),true);
-    const work = focus ? projectSystems.workItem(projectId,focus) : projectSystems.work(projectId, { open, before:cursor, attention:inbox });
+    load(projectSystems.budgets(projectId), data=>setBudgets(data.budgets ?? []),true);
+    const work = focus ? projectSystems.workItem(projectId,focus) : projectSystems.work(projectId, { open, before:cursor });
     load(work, page=>{
       setLimited(false);
       setItems(page.items ?? []);
@@ -112,9 +94,9 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
     return () => {
       closed = true;
     };
-  }, [projectId, open, cursor, refresh, focus, inbox, decisionCursor,previous]);
+  }, [projectId, open, cursor, refresh, focus]);
   const past=approvals.filter(a=>a.status!=="waiting");
-  const shown=items?.filter(x=>visible(x.status==="failed"||x.problem||x.overdue?"Problems":"Results"));
+  const shown=items;
   const name = (key: string) =>
     key ? runtime?.agents?.[key] || senderName(key) : tr("Unassigned");
   return (
@@ -122,18 +104,13 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
       <div className="w-full space-y-6 p-4 sm:p-6">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="mr-auto text-xl font-bold">{inbox ? tr("Inbox") : tr("Work")}</h1>
-            {inbox || focus ? <a className={button} href={workURL(projectId)}>{tr("All work")}</a> :
+            <h1 className="mr-auto text-xl font-bold">{tr("Work")}</h1>
+            {focus ? <a className={button} href={workURL(projectId)}>{tr("All work")}</a> :
               <a className={button} href={"/inbox?"+new URLSearchParams({project:projectId})}>{tr("Inbox")}</a>}
             <button type="button" className={button} onClick={()=>{feed?.reload();reload()}}>{tr("Refresh")}</button>
           </div>
-          <p className="mt-1 text-sm text-text-muted">{inbox ? tr("Questions, decisions, updates and results from your team.") : tr("What your agents are working on, and what needs your decision.")}</p>
+          <p className="mt-1 text-sm text-text-muted">{tr("What your agents are working on, and what needs your decision.")}</p>
         </div>
-        {inbox&&<nav aria-label={tr("Inbox")} className="flex flex-wrap gap-1">
-          {["All","Needs you","Updates","Results","Problems","History"].map(key=>
-            <button key={key} aria-pressed={key===filter} onClick={()=>{show(key);setCursor("");pageDecisions("");older("")}}
-            className={"rounded-full px-3 py-1.5 text-sm "+(key===filter?"bg-accent text-bg":"hover:bg-bg-hover")}>{tr(key)}</button>)}
-        </nav>}
         {feed?.error&&<p role="alert" className="text-sm text-red">{feed.error}</p>}
         {error && (
           <p role="alert" className="text-sm text-red">
@@ -151,43 +128,24 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             </div>
           </section>
         )}
-        {visible("Needs you") && requests && (
+        {requests && (
           <section className="space-y-3" aria-label={tr("Needs you")}>
             <h2 className="text-base font-bold">
               {tr("Needs you")} {!!pending && <span className="ml-1 text-sm text-accent">{pending}</span>}
             </h2>
             {!pending && <p className={muted}>{tr("Nothing waits for you.")}</p>}
-            <AttentionCards requests={requests} proposals={pendingProposals} alerts={alerts} name={name}
+            <AttentionCards requests={requests} proposals={[]} alerts={[]} name={name}
               project={projectId} done={reload} canOpenWork={!limited && !!items} />
           </section>
         )}
-        {inbox && visible("History") && !!dismissed.length && <section className="space-y-3">
-          <h2 className="font-bold">{tr("Dismissed proposals")}</h2>
-          {dismissed.map(note=><ProposalCard key={note.id} note={note} project={projectId} inbox/>)}
-        </section>}
-        {inbox && visible("Updates") && <ProjectAlerts project={projectId} requests={requests ?? []}/>}
-        {inbox && visible("Updates") && news.some(x => !x.work_id || x.action === "send") && (
-          <section className="space-y-3">
-            <h2 className="text-base font-bold">{tr("Team updates")}</h2>
-            {news.filter(x => !x.work_id || x.action === "send").map(x => (
-              <article key={x.id} className="space-y-2 rounded-lg border border-border bg-bg-card p-4 text-sm">
-                <div className="flex items-center justify-between"><strong>{name(x.from)}</strong><time className={muted}>{when(x.created_at)}</time></div>
-                <p className="whitespace-pre-wrap break-words">{x.message}</p>
-                <CardSummary note={x} />
-                <MessageFiles projectId={limited || !items ? undefined : projectId} files={x.files}/>
-                {!limited && x.sender_id && <a className="text-xs text-accent" href={chatURL(projectId,x.sender_id,x.trace_id,x.conversation)}>{tr("Open chat")}</a>}
-              </article>
-            ))}
-          </section>
-        )}
-        {visible("Results","Problems") && shown && !limited && (
+        {shown && !limited && (
           <section className="space-y-3" aria-label={tr("Work items")}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <h2 className="text-base font-bold">{inbox ? tr("Results and problems") : tr("Work items")}</h2>
-                {!inbox && !focus && <button className={button} aria-expanded={creating} onClick={() => create(!creating)}>{tr("New work")}</button>}
+                <h2 className="text-base font-bold">{tr("Work items")}</h2>
+                {!focus && <button className={button} aria-expanded={creating} onClick={() => create(!creating)}>{tr("New work")}</button>}
               </div>
-              {!inbox && !focus && <div className="flex gap-1" role="group" aria-label={tr("Show")}>
+              {!focus && <div className="flex gap-1" role="group" aria-label={tr("Show")}>
                 {[true, false].map((v) => (
                   <button
                     key={String(v)}
@@ -212,7 +170,7 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             )}
             {!shown.length && (
               <p className={muted}>
-                {focus ? tr("Work item unavailable.") : inbox ? tr("No results or problems yet.") : open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
+                {focus ? tr("Work item unavailable.") : open ? tr("No open work. Work appears here when agents hand it over or accept it.") : tr("No work yet.")}
               </p>
             )}
             {shown.map((x) => (
@@ -232,24 +190,11 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             </div>
           </section>
         )}
-        {inbox&&filter==="History"&&!answers?.items?.length&&!past.length&&!dismissed.length&&<p className={muted}>{tr("No items here yet.")}</p>}
-        {inbox&&visible("History")&&!!answers?.items?.length&&<section className="space-y-3">
-          <h2 className="font-bold">{tr("Answered questions")}</h2>
-          {answers.items.map(({question:q,answer:a})=><article key={q.id} className="space-y-2 rounded-xl border border-border bg-bg-card p-4 text-sm">
-            <strong>{q.app||name(q.from)}</strong> · {q.message}
-            <p className="whitespace-pre-wrap">{a.message}</p>
-            <span className={muted}>{a.user_id?"#"+a.user_id:""} · {when(a.created_at)}</span>
-            {!limited&&!!q.sender_id&&<a href={chatURL(projectId,q.sender_id,q.trace_id,q.conversation)} className="ml-3 text-xs text-accent">{tr("Open chat")}</a>}
-            {!limited&&q.work_id&&<a href={workURL(projectId,q.work_id)} className="ml-3 text-xs text-accent">{tr("Open work")}</a>}
-          </article>)}
-          {previous&&<button className={button} onClick={()=>older("")}>{tr("Latest answers")}</button>}
-          {answers.next&&<button className={button} onClick={()=>older(answers.next!)}>{tr("Earlier answers")}</button>}
-        </section>}
-        {visible("History")&&(!!past.length||!!nextDecisions||!!decisionCursor) && (
+        {!!past.length && (
           <section aria-label={tr("Recent approvals")} className="space-y-3">
             <h2 className="text-base font-bold">{tr("Recent approvals")}</h2>
             <ol className="divide-y divide-border rounded-lg border border-border bg-bg-card px-4">
-              {(inbox ? past : past.slice(0,10)).map((a) => (
+              {past.slice(0,10).map((a) => (
                 <li key={a.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
                   <div className="min-w-0 break-words">
                     {a.work_id && !limited && <a href={workURL(projectId,a.work_id)} className="mr-2 text-accent">{tr("Open work")}</a>}
@@ -265,10 +210,6 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
                 </li>
               ))}
             </ol>
-            {inbox && <div className="flex gap-2">
-              {decisionCursor && <button className={button} onClick={()=>pageDecisions("")}>{tr("Latest decisions")}</button>}
-              {nextDecisions && <button className={button} onClick={()=>pageDecisions(nextDecisions)}>{tr("Earlier decisions")}</button>}
-            </div>}
           </section>
         )}
       </div>

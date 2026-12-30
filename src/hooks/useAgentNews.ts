@@ -1,33 +1,19 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { projectSystems, type InboxRequests, type Interaction } from "../api";
+import { projectSystems, type InboxNews, type InboxRequests, type Interaction } from "../api";
 import { useOptionalAuth } from "./useAuth";
 import { useSystemRecovery } from "./useSystemRecovery";
-import { useAppEvents } from "./useAppEvents";
+import { useSystemInvalidation } from "./useAppEvents";
 
-const key = (project: string, agent: number, conversation = "", uid = 0) =>
-  "apteva.chat.seen:" + JSON.stringify([uid, project, agent, conversation]);
-export function isDismissed(note:Interaction) {
-  return (note.data?.review as {status?:string}|undefined)?.status === "dismissed";
-}
-const changed = "apteva:chat-seen";
+const newsTopics = ["system.interaction", "system.approval", "system.work", "system.conversations"];
 
-function seen(project: string, agent: number, conversation = "", uid = 0) {
-  try {
-    return localStorage.getItem(key(project, agent, conversation, uid)) ?? "";
-  } catch {
-    return "";
-  }
+export function isInboxNotice(x: Interaction) {
+  const type = (x.data?.card as { type?: string } | undefined)?.type;
+  return type === "alert" || type === "report";
 }
 
-/** Remembers on this device up to when the messages of an agent were read. */
-export function markSeen(project: string, agent: number, time: string, conversation = "", uid = 0) {
-  if (time <= seen(project, agent, conversation, uid)) return;
-  try {
-    localStorage.setItem(key(project, agent, conversation, uid), time);
-  } catch {} // Without storage the hint stays. The messages still show.
-  window.dispatchEvent(new Event(changed));
+export function isDismissed(note: Interaction) {
+  return (note.data?.review as { status?: string } | undefined)?.status === "dismissed";
 }
-
 /** What agents wrote or asked by themselves, for the built-in chat. */
 export const AgentNewsContext = createContext<ReturnType<typeof useProjectNews> | null>(null);
 export function useAgentNews(project?: string) {
@@ -40,32 +26,32 @@ function useProjectNews(project?: string) {
   const user = useOptionalAuth()?.user;
   const uid = user ? user.id : 0;
   const [error, warn] = useState("");
-  const [state, set] = useState<InboxRequests & { project?: string; uid?: number; news: Interaction[] }>({
-    news: [],
+  const [state, set] = useState<InboxRequests & { project?: string; uid?: number; page?: InboxNews }>({
     requests: [],
   });
   const [refresh, tick] = useState(0);
   useSystemRecovery(project, () => tick((n) => n + 1));
   const timer = useRef(0);
-  useAppEvents<Interaction>(
-    "apteva-server",
-    project ?? "",
-    (e) => {
-      if (!["system.interaction", "system.approval", "system.work", "system.conversations"].includes(e.topic) || timer.current) return;
-      timer.current = window.setTimeout(() => {
-        timer.current = 0;
-        tick((n) => n + 1);
-      }, 1000);
-    },
-    { enabled: !!project && typeof EventSource !== "undefined" },
-  );
+  useSystemInvalidation(project, newsTopics, () => {
+    if (timer.current) return;
+    timer.current = window.setTimeout(() => {
+      timer.current = 0;
+      tick(n => n + 1);
+    }, 1000);
+  });
   useEffect(() => {
     if (!project) return;
-    const events = [changed, "apteva:inbox", "apteva:agents-changed", "apteva:apps-changed", "apteva:connections-changed"];
+    const events = [
+      "apteva:conversation",
+      "apteva:inbox",
+      "apteva:agents-changed",
+      "apteva:apps-changed",
+      "apteva:connections-changed",
+    ];
     const read = () => {
       window.clearTimeout(timer.current);
       timer.current = 0;
-      tick(n => n + 1);
+      tick((n) => n + 1);
     };
     for (const event of events) window.addEventListener(event, read);
     return () => {
@@ -80,7 +66,7 @@ function useProjectNews(project?: string) {
     warn("");
     void Promise.all([projectSystems.news(project), projectSystems.requests(project)]).then(
       ([news, asked]) => {
-        if (!closed) set({ ...asked, project, uid, news: news?.interactions ?? [], requests: asked?.requests ?? [] });
+        if (!closed) set({ ...asked, project, uid, page: news, requests: asked?.requests ?? [] });
       },
       (e) => {
         if (!closed) warn(String(e));
@@ -90,22 +76,44 @@ function useProjectNews(project?: string) {
       closed = true;
     };
   }, [project, refresh, uid]);
-  const own = state.project === project && state.uid === uid ? state : { news: [], requests: [] };
+  const own = state.project === project && state.uid === uid ? state : { requests: [] };
+  const page = own.page;
   const proposals = own.proposals ?? [];
   const alerts = own.alerts ?? [];
-  const pendingProposals = proposals.filter(note => !isDismissed(note));
-  const unread = own.news.filter((x) => x.sender_id && x.created_at > seen(project ?? "", x.sender_id, x.conversation, uid));
+  const requests = own.requests.filter((x) => x.can_answer !== false);
+  // A proposal can arrive as either a request or a reply. The ID is the same
+  // on every surface, including the notification sent by a connected app.
+  const pending = new Map(requests.map((x) => [x.id, x]));
+  for (const x of proposals) if (!isDismissed(x) && x.can_answer !== false) pending.set(x.id, x);
+  const pendingProposals = proposals.filter((x) => pending.has(x.id));
+  const actions = [...pending.values()];
+  const linked = new Set(actions.map((x) => x.work_id).filter(Boolean));
+  const problems = (page?.problems ?? []).filter((x) => !linked.has(x.id));
+  const news = (page?.interactions ?? []).filter((x) => !pending.has(x.id));
+  const notices = news.filter((x) => !page?.dismissed?.[x.id]);
+  const counts = page?.unread ?? {};
   return {
-    ...own, proposals, alerts, pendingProposals,
+    ...own,
+    proposals,
+    alerts,
+    pendingProposals,
+    actions,
+    problems,
+    news,
+    notices,
+    openCount: actions.length + alerts.length + problems.length + notices.filter(isInboxNotice).length,
+    page,
     scope: project,
     error,
     refresh,
+    ready: own === state,
     reload: () => tick((n) => n + 1),
-    mark: (agent: number, time: string, conversation?: string) => markSeen(project ?? "", agent, time, conversation, uid),
-    unread: (agent?: number) => unread.filter((x) => agent === undefined || x.sender_id === agent).length,
+    unread: (agent?: number) =>
+      agent === undefined ? Object.values(counts).reduce((a, b) => a + b, 0) : (counts[agent] ?? 0),
+    unreadActions: () => actions.filter((x) => !page?.read?.[x.id]).length + alerts.length + problems.length,
+    unreadNews: () => notices.filter((x) => !page?.read?.[x.id]).length,
     asks: (agent?: number) =>
-      own.requests.filter((x) => x.can_answer !== false && (agent === undefined || x.sender_id === agent)).length
-      + pendingProposals.filter(x => agent === undefined || x.sender_id === agent).length
-      + (agent === undefined ? alerts.length : 0),
+      actions.filter((x) => agent === undefined || x.sender_id === agent).length +
+      (agent === undefined ? problems.length + alerts.length : 0),
   };
 }

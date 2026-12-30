@@ -19,6 +19,7 @@
 // responsibility to backfill (it owns the durable list anyway).
 
 import { useEffect, useRef } from "react";
+import { sharedUpdates } from "../state/sharedUpdates";
 
 export interface AppEventEnvelope<T = unknown> {
   topic: string;          // app-relative, e.g. "file.added"
@@ -289,6 +290,31 @@ export function useAppEvents<T = unknown>(
       maybeCloseChannel(projectId);
     };
   }, [app, projectId, enabled]);
+}
+
+// Shell badges need a fresh snapshot, never the event payload. On HTTP/1
+// elect one tab to listen, leaving connections free for reviews and replies.
+// Each tab still fetches its own authorized snapshot.
+export function useSystemInvalidation(project: string | undefined, topics: readonly string[], refresh: () => void) {
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  useEffect(() => {
+    if (!project || typeof EventSource === "undefined") return;
+    const reload = () => latest.current();
+    return sharedUpdates("system:" + project + ":" + topics.join(","), broadcast => {
+      const ch = ensureChannel(project);
+      const listener: Listener = event => {
+        if (!topics.includes(event.topic)) return;
+        reload();
+        broadcast();
+      };
+      addListener(ch, "apteva-server", listener);
+      return () => {
+        removeListener(ch, "apteva-server", listener);
+        maybeCloseChannel(project);
+      };
+    }, reload);
+  }, [project, topics]);
 }
 
 // ─── Test helpers ────────────────────────────────────────────────────

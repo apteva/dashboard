@@ -6,7 +6,7 @@ import {
   type SystemInput,
   type SystemSnapshot,
 } from "../api";
-import { useAppEvents } from "./useAppEvents";
+import { useSystemInvalidation } from "./useAppEvents";
 
 type Session = {
   draft?: { base: SystemSnapshot; text: string; evaluation?: string; scenario?: string };
@@ -38,20 +38,15 @@ export function useProjectSession(id: string) {
   return session;
 }
 
+const summaryTopics = ["system.evaluation", "system.proposal", "system.applied"];
+
 type Summary = { id?: string; health?: ProjectHealth; /** Open questions for the owner. */ requests?: number; error?: string; refresh: () => void };
 export const ProjectSummary = createContext<Summary>({ refresh: () => {} });
 export function useProjectSummary(id?: string, requests?:number): Summary {
   const [generation, tick] = useState(0);
   const [snapshot, set] = useState<Omit<Summary, "refresh">>({});
   const refresh = () => tick((x) => x + 1);
-  useAppEvents(
-    "apteva-server",
-    id ?? "",
-    (e) => {
-      if (["system.evaluation", "system.proposal", "system.applied"].includes(e.topic)) refresh();
-    },
-    { enabled: !!id && typeof EventSource !== "undefined" },
-  );
+  useSystemInvalidation(id, summaryTopics, refresh);
   useEffect(() => {
     if (!id) return;
     let active = true;

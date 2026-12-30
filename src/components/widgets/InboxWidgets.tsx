@@ -4,15 +4,15 @@ import { useAgentNews } from "../../hooks/useAgentNews";
 import { tr, workStatusName, senderName } from "../../pages/settings/systemText";
 import { chatURL, workURL } from "../../utils/nativeLinks";
 import { AttentionCards } from "../AttentionCards";
-import { ProjectAlerts } from "../AlertRows";
-import { CardSummary } from "../MessageCard";
+import { InboxList } from "../Inbox";
+
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import type { NativeWidgetContext } from "./NativeWidgets";
 
 type Mode = "inbox" | "approvals" | "work";
 const labels = { inbox: "Inbox", approvals: "Approvals", work: "Work" };
 const statuses = {
-  inbox: ["all", "pending", "updates", "results", "problems"],
+  inbox: ["all", "pending", "problems"],
   approvals: ["all", "pending", "approved", "rejected", "cancelled"],
   work: ["all", "open", "working", "waiting", "done", "failed", "cancelled"],
 };
@@ -28,7 +28,7 @@ export function inboxWidgets(
     kind: "builtin",
     description: tr(
       {
-        inbox: "Questions, decisions, updates and results from your team.",
+        inbox: "Questions, decisions, alerts and reports.",
         approvals: "Pending approvals and recent decisions.",
         work: "Work items and progress.",
       }[mode],
@@ -83,25 +83,29 @@ function Widget(props: Options) {
         <strong>{tr(labels[props.mode])}</strong>
         <a
           className="text-xs text-accent"
-          href={props.mode === "work" ? workURL(props.project) : "/inbox?" + new URLSearchParams({ project: props.project })}
+          href={
+            props.mode === "work" ? workURL(props.project) : "/inbox?" + new URLSearchParams({ project: props.project })
+          }
         >
           {tr("View all")}
         </a>
       </div>
-      <InboxPanel {...props} feed={feed} />
+      {props.mode === "inbox" ? (
+        <InboxList project={props.project} agent={props.agent} status={props.status} feed={feed} />
+      ) : (
+        <WorkPanel {...props} feed={feed} />
+      )}
     </section>
   );
 }
 
-export function InboxPanel({
+function WorkPanel({
   project,
   mode,
   feed,
   agent,
   status = "all",
-  compact,
-  hasAlerts,
-}: Options & { feed: ReturnType<typeof useAgentNews>; compact?: boolean; hasAlerts?: boolean }) {
+}: Options & { feed: ReturnType<typeof useAgentNews> }) {
   const [work, setWork] = useState<WorkItem[]>([]);
   const [decisions, setDecisions] = useState<ApprovalRecord[]>([]);
   const [error, warn] = useState("");
@@ -124,7 +128,7 @@ export function InboxPanel({
             restrict(!allowed);
           }
         } else {
-          const page = await projectSystems.work(project, { attention: mode === "inbox" });
+          const page = await projectSystems.work(project);
           if (!closed) setWork(page.items ?? []);
         }
         if (!closed) {
@@ -148,27 +152,14 @@ export function InboxPanel({
   }, [project, mode, feed.refresh]);
   const show = (value: string) => status === "all" || status === value;
   const match = (id?: number) => !agent || agent === id;
-  const asks =
-    mode === "work" || !show("pending")
-      ? []
-      : feed.requests.filter((x) => match(x.sender_id) && (mode === "inbox" || x.approval));
-  const proposals = mode==="inbox" && show("pending") ? feed.pendingProposals.filter(x=>match(x.sender_id)) : [];
-  const alerts = mode==="inbox" && !agent && show("pending") ? feed.alerts : [];
-  const pending = asks.length + proposals.length + alerts.length;
-  const updates =
-    mode === "inbox" && show("updates")
-      ? feed.news.filter((x) => match(x.sender_id) && (!x.work_id || x.action === "send"))
-      : [];
-  const items = work.filter(
-    (x) =>
-      match(x.owner_id) &&
-      show(mode === "work" ? x.status : x.status === "failed" || x.problem || x.overdue ? "problems" : "results"),
-  );
+  const asks = mode === "work" || !show("pending") ? [] : feed.requests.filter((x) => match(x.sender_id) && x.approval);
+  const pending = asks.length;
+  const items = work.filter((x) => match(x.owner_id) && show(x.status));
   const past = decisions.filter((x) => match(x.agent_id) && x.status !== "waiting" && show(x.status));
-  const showAlerts = mode==="inbox" && !compact && !agent && show("updates");
-  const empty = !hasAlerts && loaded && !(limited && mode === "work") && !error && !feed.error &&
-    !pending && !updates.length && !items.length && !past.length
-    ? <p className="text-xs text-text-muted">{tr("Nothing waits for you.")}</p> : null;
+  const empty =
+    loaded && !(limited && mode === "work") && !error && !feed.error && !pending && !items.length && !past.length ? (
+      <p className="text-xs text-text-muted">{tr("Nothing waits for you.")}</p>
+    ) : null;
   return (
     <div className="space-y-3 break-words p-3 text-sm">
       {(error || feed.error) && (
@@ -181,27 +172,21 @@ export function InboxPanel({
           {tr("Needs you")} · {pending}
         </h3>
       )}
-      <AttentionCards requests={asks} proposals={proposals} alerts={alerts} name={senderName} project={project}
-        done={feed.reload} canOpenWork={loaded && !limited} compact={compact} />
-      {showAlerts && <ProjectAlerts project={project} requests={feed.requests} empty={empty}/>}
-      {!!updates.length && <h3 className="text-xs font-semibold text-text-muted">{tr("Team updates")}</h3>}
-      {updates.slice(0, compact ? 4 : 20).map((x) => (
-        <article key={x.id}>
-          <strong>{senderName(x.from)}</strong>
-          <p className="line-clamp-3">{x.message}</p>
-          <CardSummary note={x} />
-          {loaded && !limited && !!x.sender_id && (
-            <a className="text-xs text-accent" href={chatURL(project, x.sender_id, x.trace_id, x.conversation)}>
-              {tr("Open chat")}
-            </a>
-          )}
-        </article>
-      ))}
-      {!!items.length && mode === "inbox" && (
-        <h3 className="text-xs font-semibold text-text-muted">{tr("Results and problems")}</h3>
-      )}
-      {items.slice(0, compact ? 4 : 50).map((x) => (
-        <a key={x.id} href={workURL(project, x.id)} className="block rounded-lg border border-border p-3 hover:bg-bg-hover">
+      <AttentionCards
+        requests={asks}
+        proposals={[]}
+        alerts={[]}
+        name={senderName}
+        project={project}
+        done={feed.reload}
+        canOpenWork={loaded && !limited}
+      />
+      {items.slice(0, 50).map((x) => (
+        <a
+          key={x.id}
+          href={workURL(project, x.id)}
+          className="block rounded-lg border border-border p-3 hover:bg-bg-hover"
+        >
           <span className="block text-xs text-accent">
             {workStatusName(x.status)} · {senderName(x.owner)}
           </span>
@@ -233,7 +218,7 @@ export function InboxPanel({
         </article>
       ))}
       {limited && mode === "work" && <p className="text-xs text-text-muted">{tr("Work item unavailable.")}</p>}
-      {!showAlerts && empty}
+      {empty}
     </div>
   );
 }

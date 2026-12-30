@@ -1,3 +1,4 @@
+import { Inbox } from "../components/Inbox";
 import { useSearchParams } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useProjects } from "../hooks/useProjects";
@@ -39,7 +40,8 @@ export function WorkPage({inbox=false}: {inbox?:boolean}) {
   const focus = inbox ? "" : params.get("item") ?? "";
   usePageTitle(inbox ? "Inbox" : "Work");
   const { currentProject } = useProjects();
-  return currentProject ? <SystemWork key={JSON.stringify([currentProject.id,inbox,focus])} inbox={inbox} focus={focus} projectId={currentProject.id} /> : null;
+  if (inbox) return currentProject ? <Inbox key={currentProject.id} project={currentProject.id}/> : null;
+  return currentProject ? <SystemWork key={JSON.stringify([currentProject.id,inbox,focus])} focus={focus} projectId={currentProject.id} /> : null;
 }
 export function TestingPage() {
   usePageTitle("Testing");

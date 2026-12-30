@@ -17,11 +17,12 @@ test("the bell keeps app alerts but counts an app question only once", () => {
     { ...base, id: 1 },
     { ...base, id: 2, type: "update", group: "other" },
   ]);
-  const feed = { requests: [{ id: "question" } as Interaction], asks: () => 1, unread: () => 1 };
+  const feed = { scope: "p", requests: [{ id: "question" } as Interaction], unreadActions: () => 1, unreadNews: () => 1 };
   const merged = combineNotifications(alerts, 2, 0, feed);
   expect(merged.items.map((x) => x.id)).toEqual(["app:2"]);
   expect(merged.unreadCount).toBe(3);
   expect(merged.tabCount).toBe(2);
+  expect(combineNotifications(alerts, 2, 0, { ...feed, scope: "other" }).items).toHaveLength(2);
   // A read app alert never marks a pending decision as answered.
   const read = appNotificationItems([{ ...base, id: 1, read: true }]);
   expect(combineNotifications(read, 0, 0, feed).unreadCount).toBe(2);
@@ -45,6 +46,6 @@ test("app alerts group only within their installation, project and type", () => 
     { ...base, id: 1, install_id: 2 },
   ]);
   expect(items.map((x) => x.count)).toEqual([2, 1, 1, 1]);
-  const feed = { requests: [{ id: "same" } as Interaction], asks: () => 1, unread: () => 0 };
+  const feed = { scope: "p", requests: [{ id: "same" } as Interaction], unreadActions: () => 1, unreadNews: () => 0 };
   expect(combineNotifications(items, 5, 0, feed).items.map((x) => x.id)).toEqual(["app:5", "app:3", "app:1"]);
 });

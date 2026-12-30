@@ -5488,6 +5488,17 @@ const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
 export interface OperatorUpload { filename: string; mimeType: string; data: string }
 export interface ChatSummary {last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}
 export type AttentionAlert = {kind: "agent" | "connection" | "app"; id:number; name:string};
+export type InboxNews = {
+  interactions: Interaction[];
+  read?: Record<string,boolean>;
+  dismissed?: Record<string,boolean>;
+  names?: Record<number,string>;
+  icons?: Record<number,string>;
+  titles?: Record<number,Record<string,string>>;
+  unread?: Record<number,number>;
+  problems?: WorkItem[];
+  can_open_work?: boolean;
+};
 export type InboxRequests = {requests:Interaction[]; proposals?:Interaction[]; alerts?:AttentionAlert[]};
 export interface Interaction {
   install_id?: number;
@@ -5708,7 +5719,7 @@ export const projectSystems = {
   approvals: (id: string, before?:string) => request<{approvals: ApprovalRecord[]; next?:string}>("GET", systemPath(id) + "/approvals" + (before ? "?before="+encodeURIComponent(before) : "")),
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
-  answers: (id:string, before="")=>request<{items:{question:Interaction;answer:Interaction}[];next?:string}>("GET",systemPath(id)+"/requests?answered=1&after="+encodeURIComponent(before)),
+  answers: (id:string, before="")=>request<{items:{question:Interaction;answer:Interaction}[];next?:string}>("GET",systemPath(id)+"/requests?answered=1&closed=1&after="+encodeURIComponent(before)),
   requests: async (id: string): Promise<InboxRequests> => {
     const out: InboxRequests = {requests:[]};
     let after: string | undefined;
@@ -5725,7 +5736,8 @@ export const projectSystems = {
   dismissQuestion: (id:string, message:string) => request<Interaction>("POST", systemPath(id) + "/requests", {id:message,dismiss:true}),
   answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
   /** What agents told the owner while nobody waited for it. */
-  news: (id: string) => request<{interactions: Interaction[]}>("GET", systemPath(id) + "/news"),
+  news: (id: string) => request<InboxNews>("GET", systemPath(id) + "/news?inbox=1"),
+  acknowledge: (id:string,message:string,options:{dismiss?:boolean;request?:boolean}={}) => request("POST",systemPath(id)+"/news",{id:message,...options}),
   schedules: (id: string) => request<{schedules: ScheduleStatus[]}>("GET", systemPath(id) + "/schedules"),
   runTrigger: (id: string, trigger: string) => request<Interaction>("POST", systemPath(id) + "/schedules", {trigger}),
   budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),

@@ -30,7 +30,7 @@ const senderNames: Record<string, string> = {
   "@system": "Apteva",
 };
 /** Who sent or got a message, if it is no agent: a fixed name, or a person such as @anna. */
-export const senderName = (key: string) => (senderNames[key] ? tr(senderNames[key]) : key);
+export const senderName = (key: string) => /^helper:\d+$/.test(key) ? tr("Apteva Helper") : (senderNames[key] ? tr(senderNames[key]) : key);
 export const isUser = (key: string) => senderNames[key] === "User";
 
 const modeNames: Record<string, string> = {

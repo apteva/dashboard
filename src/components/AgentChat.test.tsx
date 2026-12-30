@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { instances, projectSystems as api, type Agent, type Interaction } from "../api";
 import { FirstSteps } from "./FirstSteps";
@@ -40,7 +40,8 @@ const show = (agents = [helper, other], agent = agents[0], onSelect = mock(() =>
 test("sidebar scopes collaborators, unread counts and pending actions to the right conversation", async () => {
   const select = mock(() => {});
   api.conversations = mock(async () => [
-    {conversation:"one", title:"Planning", archived:false, unread:0, last_message_at:at(2), collaborators:["Ben"]},
+    {conversation:"one", title:"Planning", archived:false, unread:2, last_message_at:at(2), collaborators:["Ben"]},
+    {conversation:"many", title:"Design", archived:false, unread:120, last_message_at:at(1)},
     {conversation:"two", title:"Writing", archived:false, unread:3},
   ]);
   const feed = {
@@ -60,7 +61,13 @@ test("sidebar scopes collaborators, unread counts and pending actions to the rig
   expect(first.querySelector("time")?.dateTime).toBe(at(2));
   const second=screen.getByRole("button",{name:"Writing"});
   expect(second.querySelector("time")).toBeNull();
-  expect(second.textContent).toContain("3");
+  expect(within(second).getByText("3")).toBeTruthy();
+  expect(within(first).queryByText("2")).toBeNull();
+  const many = screen.getByRole("button", {name:"Design"});
+  fireEvent.mouseOver(many);
+  expect(within(many).getByText("99+")).toBeTruthy();
+  expect(within(many).getByText("Unread messages: 120")).toBeTruthy();
+  expect(many.querySelector("time")?.dateTime).toBe(at(1));
   expect(screen.queryByText("Needs your answer")).toBeNull();
   fireEvent.click(screen.getByText("Approval needed"));
   expect(select).toHaveBeenCalledWith("one","decision");
@@ -150,11 +157,11 @@ test("earlier messages stay when new ones arrive", async () => {
 });
 
 test("the list shows who wrote or asks, and selects an agent", async () => {
-  api.news = mock(async () => ({ interactions: [row("n", { action: "send", sender_id: 2, from: "ben", to: "@owner" })] }));
+  api.news = mock(async () => ({ unread:{2:1}, interactions: [row("n", { action: "send", sender_id: 2, from: "ben", to: "@owner" })] }));
   const select = show();
   await screen.findByText("Ben · New message");
   api.requests = mock(async () => ({ requests: [row("q", { sender_id: 2 })] }));
-  window.dispatchEvent(new Event("apteva:chat-seen"));
+  window.dispatchEvent(new Event("apteva:conversation"));
   await screen.findByText("Ben · Needs your answer");
   fireEvent.change(screen.getByLabelText("Current agent"), {target: {value:"2"}});
   expect(select).toHaveBeenCalledWith(other);

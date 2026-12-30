@@ -263,6 +263,7 @@ export function ConversationPicker({
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
         {rows.map((c,index) => {
           const active = c.conversation === value;
+          const unread = !active && c.unread > 0;
           const requests = pending.filter(x => (x.conversation ?? "") === c.conversation);
           const first = requests.find(x => x.approval) ?? requests[0];
           const draft = (first?.data?.card as {type?:string} | undefined)?.type==="proposal";
@@ -279,14 +280,21 @@ export function ConversationPicker({
               onClick={() => choose(c.conversation)} className="flex w-full min-w-0 items-start gap-2.5 px-2.5 py-2.5 text-left">
               <span className="mt-0.5 shrink-0"><AgentMark icon={currentAgent.icon} color={currentAgent.icon_color} size="sm" /></span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 pr-8 font-medium text-text">
-                  <span className="truncate">{label(c)}</span>
-                  {c.archived && <Archive size={13} aria-label={tr("Archived")} className="shrink-0" />}
-                  {c.active && !first && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
-                  {c.unread>0 && !active && <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[11px] leading-4 text-bg">{c.unread}</span>}
+                <span className="flex items-center font-medium text-text">
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5 pr-8">
+                    <span className="truncate">{label(c)}</span>
+                    {c.archived && <Archive size={13} aria-label={tr("Archived")} className="shrink-0" />}
+                    {c.active && !first && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
+                  </span>
+                  {unread && <span className="flex w-8 shrink-0 justify-end">
+                    <span className="min-w-5 rounded-full bg-accent px-1 text-center text-[11px] font-semibold leading-5 tabular-nums text-bg">
+                      {c.unread > 99 ? "99+" : c.unread}
+                    </span>
+                  </span>}
                 </span>
                 <span id={meta} className="mt-1 flex items-center justify-between gap-2 text-xs text-text-muted">
                   <span className="min-w-0 truncate" title={names}>{names}</span>
+                  {unread && <span className="sr-only">{tr("Unread messages: {{number}}", {number:c.unread})}</span>}
                   <LastMessage at={c.last_message_at}/>
                 </span>
               </span>
@@ -300,7 +308,8 @@ export function ConversationPicker({
             </div>}
             <button type="button" data-chat-actions aria-label={tr("Options for {{name}}", {name: label(c)})} aria-expanded={expanded}
               aria-controls={expanded ? idPrefix+"-actions" : undefined}
-              className={"absolute right-1 top-1 grid size-8 place-items-center rounded-lg text-text-muted hover:bg-bg-card hover:text-text focus-visible:outline-offset-[-2px]" + (active || expanded ? "" : " pointer-fine:opacity-0 group-hover:opacity-100 focus:opacity-100")}
+              className={"absolute top-1 grid size-8 place-items-center rounded-lg text-text-muted hover:bg-bg-card hover:text-text focus-visible:outline-offset-[-2px] " +
+                (unread ? "right-11" : "right-1") + (active || expanded ? "" : " pointer-fine:opacity-0 group-hover:opacity-100 focus:opacity-100")}
               onClick={e => {trigger.current=e.currentTarget;setMenu(expanded ? undefined : c.conversation)}}><Ellipsis size={16}/></button>
             {expanded && <div ref={popup} popover="manual" id={idPrefix+"-actions"} data-chat-actions
               className="fixed inset-auto z-50 m-0 w-44 max-h-[90dvh] max-w-[90vw] overflow-y-auto rounded-xl border border-border bg-bg-card p-1 text-text shadow-xl">

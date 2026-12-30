@@ -1,3 +1,5 @@
+import { FilePenLine } from "lucide-react";
+import { InboxRow } from "./InboxRow";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { projectSystems, type Interaction } from "../api";
@@ -12,10 +14,11 @@ type Review = {
 };
 
 // A button sends an answer. Only the recipient can act on it.
-export function ProposalCard({note, project, inbox, compact, embedded, done}: {
+export function ProposalCard({note, project, inbox, history, compact, embedded, done}: {
   note: Interaction;
   project: string;
   inbox?: boolean;
+  history?: boolean;
   compact?: boolean;
   embedded?: boolean;
   done?: () => void;
@@ -65,6 +68,10 @@ export function ProposalCard({note, project, inbox, compact, embedded, done}: {
     </Link>
   );
   if (status!=="pending" && status!=="dismissed") return null;
+  if(history) return status==="dismissed" ? <InboxRow title={title} kind={tr("Dismissed")} source={note.app||tr("Proposal")} time={note.updated_at}
+    icon={<FilePenLine size={18}/>} action={tr("Reopen")} onOpen={()=>void submit("reopen")}>
+    {error && <p role="alert" className="text-red">{error}</p>}
+  </InboxRow> : null;
   return <section className={embedded ? "space-y-3" : "space-y-3 rounded-xl border border-border bg-bg-card p-4 text-sm"}>
     {inbox && <div className="flex flex-wrap items-center justify-between gap-2">
       <strong>{note.app ? note.app+" · "+title : title}</strong>{link}

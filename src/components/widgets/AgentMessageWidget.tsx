@@ -268,7 +268,6 @@ export function ExchangeList({
   project,
   agent,
   empty,
-  onLatest,
   focusTrace,
   showWork = true,
   conversation = "", draftRequest, onDismissDraft, pageContext,
@@ -283,7 +282,6 @@ export function ExchangeList({
   empty?: string;
   focusTrace?: string;
   /** Called with the time of the newest message that is on screen. */
-  onLatest?: (time: string, count: number) => void;
 }) {
   const [runtime, setRuntime] = useState<SystemRuntime>();
   const [history, setHistory] = useState<Interaction[]>();
@@ -460,21 +458,11 @@ export function ExchangeList({
       update(n => n + 1);
     }
   }
-  const latest = useMemo(() => {
-    const visible = entries.flatMap((row) =>
-      row.own
-        ? [row.own.note, row.own.answer]
-        : [row.exchange.input, row.exchange.reply, ...row.exchange.notes.flatMap((n) => [n.note, n.answer])],
-    );
-    return visible.reduce((at, x) => (x && x.created_at > at ? x.created_at : at), "");
-  }, [entries]);
-  const count = entries.length;
   const latestID = history?.[0]?.id;
   const read = useRef("");
   function seen() {
     if (!latestID || !user || read.current === latestID || !follow.current || document.hidden) return;
     read.current = latestID;
-    if (!onLatest && inbox?.scope === project && latest) inbox.mark(agent.id, latest, conversation);
     void projectSystems.changeConversation(project, agent.id, { action: "read", conversation, message: latestID }).then(
       () => window.dispatchEvent(new Event("apteva:conversation")),
       () => {
@@ -490,12 +478,11 @@ export function ExchangeList({
   useEffect(() => {
     function mark() {
       seen();
-      if (latest && !document.hidden && follow.current) onLatest?.(latest, count);
     }
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [latest, latestID, count, focusTrace]);
+  }, [latestID, focusTrace]);
   const pending = running?.current ?? running?.waiting?.job;
   const trace = pending?.trace_id;
   useSystemRecovery(project, () => {
@@ -721,7 +708,6 @@ export function ExchangeList({
             showJump(!follow.current);
             save(":scroll", follow.current ? "" : String(el.scrollTop));
             seen();
-            if (follow.current && latest && !document.hidden) onLatest?.(latest, count);
           }}
           className="chat-log absolute inset-0 overflow-y-auto overscroll-contain [overflow-anchor:none] [overflow-wrap:anywhere]"
         >

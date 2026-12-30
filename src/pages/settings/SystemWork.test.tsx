@@ -1,3 +1,4 @@
+import { Inbox } from "../../components/Inbox";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
@@ -302,8 +303,8 @@ test("Inbox lets a designated viewer answer without editor access", async()=>{
     if(url.endsWith("/requests?attention=1") && init?.method!=="POST")return Response.json({requests:[request({id:"mine",to:"@anna",message:"Which gate?",can_answer:true})]});
     return inherited(input,init);
   }) as typeof fetch;
-  render(<SystemWork projectId="p" inbox/>);
-  await screen.findByText("Which gate?");
+  render(<Inbox project="p"/>);
+  fireEvent.click(await screen.findByText("Which gate?"));
   expect(screen.queryByText("New work")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.change(screen.getByLabelText("Your answer"),{target:{value:"West"}});
