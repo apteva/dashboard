@@ -1355,7 +1355,7 @@ function ExchangeStatus({
           <summary className="cursor-pointer hover:text-text">{tr("Actions")} · {activity.length}</summary>
           <ol className="my-1 space-y-1 border-l border-border pl-3">{activity.map((name,i) => <li key={i}>{name}</li>)}</ol>
         </details>}
-        {!answered && (
+        {!live && !answered && (
           <button type="button" className={action + " ml-auto pointer-fine:opacity-0 group-hover/input:opacity-100 focus-visible:opacity-100"}
             aria-haspopup="dialog" onClick={() => showDetails(input.id)}>
             {tr("Details")}

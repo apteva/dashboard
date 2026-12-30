@@ -187,7 +187,11 @@ test("settling the original turn does not hide a live delegation, resumed execut
   for (const [interactions,label] of scenarios) {
     api.interactions = mock(async () => ({interactions}));
     const page = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
-    await screen.findByText(label);
+    const status = await screen.findByText(label);
+    if (label === "Thinking…") {
+      fireEvent.mouseOver(status);
+      expect(screen.queryByRole("button", {name:"Details"})).toBeNull();
+    }
     page.unmount();
   }
 });
@@ -230,6 +234,7 @@ test("a private preview grows, stays inert and yields to one durable reply", asy
   expect(screen.queryByText("hidden")).toBeNull();
   expect(view.container.querySelector("[data-streaming] a[href]")).toBeNull();
   expect(screen.queryByLabelText("Copy reply")).toBeNull();
+  expect(screen.queryByRole("button", {name:"Details"})).toBeNull();
   expect(screen.getByLabelText("Stop response")).toBeTruthy();
   api.chatPreview = mock(async () => ({input:"First and second"}));
   window.dispatchEvent(new CustomEvent("apteva:chat-preview", {detail:{projectId:"lab"}}));
@@ -247,6 +252,7 @@ test("a private preview grows, stays inert and yields to one durable reply", asy
   await screen.findByText("Review required");
   expect(view.container.querySelector("[data-streaming]")).toBeNull();
   expect(screen.getAllByLabelText("Copy reply")).toHaveLength(1);
+  expect(screen.getAllByRole("button", {name:"Details"})).toHaveLength(1);
   expect(screen.queryByLabelText("Stop response")).toBeNull();
 });
 
