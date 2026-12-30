@@ -87,7 +87,7 @@ describe("audience never unmounts a route", () => {
     expect(layout).toContain('section: "nav.skills"');
     expect(layout).toContain('shows("nav.appPages")');
     // Chat is a default entry, with or without the Conversations app.
-    expect(layout).toContain('{ to: chatPage, label: t("nav.chat"), section: "nav.agents"');
+    expect(layout).toContain('{ to: "/conversations", label: t("nav.chat")');
   });
 
   test("interface level does not alter vocabulary or authorization", () => {
@@ -98,11 +98,17 @@ describe("audience never unmounts a route", () => {
     expect(i18n).not.toContain("audienceVocabulary");
   });
 
-  test("personal home uses the shared Layout shell without gating routes", () => {
+  test("native Chat home uses the shared Layout shell without gating routes", () => {
     const app = source("./App.tsx");
     const layout = source("./components/Layout.tsx");
     const personal = source("./pages/Personal.tsx");
-    expect(app).toContain('audience === "personal" && (!hasHome || conversationRequested)');
+    expect(app).toContain('pathname: "/conversations"');
+    expect(app).toContain('<Route path="/dashboard" element={<Dashboard />}');
+    expect(layout).not.toContain("setChatPage");
+    for (const audience of AUDIENCES) {
+      expect(audienceShows(audience, "nav.dashboard")).toBe(true);
+      expect(audienceShows(audience, "nav.agents")).toBe(true);
+    }
     expect(app).toContain("<ProjectRequired {...PROJECT_REQUIRED.conversations}><Personal /></ProjectRequired>");
     expect(layout).toContain("<SidebarAgentLink");
     expect(layout).toContain("{renderSidebar(false)}");

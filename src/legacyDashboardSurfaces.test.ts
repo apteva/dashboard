@@ -58,7 +58,7 @@ describe("legacy dashboard surfaces stay hidden", () => {
 
   expect(layout).toContain("platformHelper");
   expect(layout).toContain(".status()");
-    expect(layout).toContain("setHelperActivated(status.activated)");
+    expect(layout).toContain("setHelperAgent(status.activated");
     expect(layout).toContain('window.addEventListener("apteva:helper-changed"');
   });
 });

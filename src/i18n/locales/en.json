@@ -1,5 +1,8 @@
 {
   "nav": {
+    "switchProject": "Switch project",
+    "expandSidebar": "Expand sidebar",
+    "account": "Account",
     "dashboard": "Dashboard",
     "pages": "Pages",
     "work": "Work",

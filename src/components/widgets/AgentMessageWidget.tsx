@@ -1,19 +1,27 @@
+import { HelperWelcome } from "../NativeHelper";
+import { ProposalCard } from "../ProposalCard";
+import type { HelperDraftRequest } from "../chat/conversationComposer";
+import type { AssistantPageContext } from "../chat/pageContext";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, Copy, Info, X, Square, ArrowDown, ArrowUp, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { projectSystems, type Agent, type Interaction, type WorkItem, type SystemRuntime } from "../../api";
 import { ConversationPicker } from "../ConversationPicker";
 import { AgentNewsContext } from "../../hooks/useAgentNews";
 import { useOptionalAuth } from "../../hooks/useAuth";
-import { NativeFiles } from "../NativeFiles";
+import { AttachedFiles, ChatAttachmentMenu } from "../NativeFiles";
 import { useSystemRecovery } from "../../hooks/useSystemRecovery";
 import { workURL } from "../../utils/nativeLinks";
 import { useAppEvents } from "../../hooks/useAppEvents";
-import { useNativeMessage } from "../../hooks/useNativeMessage";
+import { chatDraftKey, useNativeMessage } from "../../hooks/useNativeMessage";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
-import { renderSafeMarkdown } from "../../utils/safeMarkdown";
+import { chatMarkdown } from "../../utils/chatMarkdown";
+import { useChatPreview } from "../../hooks/useChatPreview";
 import { InteractionTrace, queued } from "../InteractionTrace";
+import { Modal } from "../Modal";
 import { MessageFiles } from "../MessageFiles";
-import { OwnerRequest } from "../OwnerRequest";
+import { CardSummary, messageCard } from "../MessageCard";
+import { DismissQuestion, OwnerRequest } from "../OwnerRequest";
 import { isUser, tr, workStatusName } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import { WIDGET_SIZES } from "../apps/contributions";
@@ -21,6 +29,9 @@ import { WIDGET_SIZES } from "../apps/contributions";
 type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind">;
 type Props = { initialChat?: string; project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
 const action = "inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent";
+const bubble = "ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl bg-bg-hover px-4 py-2.5 text-sm";
+const replyBody = "text-sm leading-relaxed min-h-[1lh]";
+const replyTools = "flex min-h-8 items-center gap-1 text-text-muted";
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 export function canMessage(agent: Recipient) {
@@ -170,12 +181,12 @@ export function exchanges(items: Interaction[]) {
       // answer starts another execution on the original agent in this trace.
       const waiting = jobs.find(({ job, answer }) => !answer && active(job));
       const resumed = rows.findLast(
-        (x) => x.action === "reply" && x.to === input.to && (active(x) || (x.status === "delivered" && !finished(x))),
+        (x) => (x.action === "reply" || x.action === "remind") && x.to === input.to && (active(x) || (x.status === "delivered" && !finished(x))),
       );
       const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
       const busy =
         !reply &&
-        !["failed", "unknown", "completed"].includes(input.status) &&
+        !["failed", "unknown", "completed", "cancelled"].includes(input.status) &&
         !queued(input) &&
         !!((waiting && !queued(waiting.job)) || (current && !finished(current)));
       return { input, reply, jobs, notes, waiting, busy, current };
@@ -209,6 +220,16 @@ export function timeline(items: Interaction[]): Entry[] {
 }
 type Exchange = ReturnType<typeof exchanges>[number];
 
+function directReply({ note, parent }: Note) {
+  return note.action === "reply" && parent?.action === "receive" && isUser(parent.from);
+}
+
+// A quote helps when another conversation turn came in before this reply.
+function needsQuote(previous: Entry | undefined, note: Note) {
+  const prior = previous?.exchange?.input ?? previous?.own?.note;
+  return !!note.parent && prior?.trace_id !== note.parent.trace_id;
+}
+
 function finished(x: Interaction) {
   return x.lifecycle === "event.settled" || x.status === "settled" || x.lifecycle === "event.error";
 }
@@ -229,9 +250,8 @@ export function ConversationChat({
   return (
     <>
       <ConversationPicker
-        headerLinks={!!props.onLatest}
         project={props.project}
-        agent={props.agent.id}
+        agent={props.agent}
         value={id}
         select={onSelect ?? pick}
       />
@@ -250,8 +270,13 @@ export function ExchangeList({
   empty,
   onLatest,
   focusTrace,
-  conversation = "",
+  showWork = true,
+  conversation = "", draftRequest, onDismissDraft, pageContext,
 }: {
+  showWork?: boolean;
+  draftRequest?: HelperDraftRequest;
+  onDismissDraft?: () => void;
+  pageContext?: AssistantPageContext;
   conversation?: string;
   project: string;
   agent: Recipient;
@@ -268,14 +293,16 @@ export function ExchangeList({
   const [error, setError] = useState("");
   const [refresh, update] = useState(0);
   const [reload, retry] = useState(0);
-  const [open, expand] = useState("");
-  const [tool, setTool] = useState<{ trace: string; name: string }>();
+  const [detailsId, setDetailsId] = useState("");
+  const [activities, setActivities] = useState<Record<string, {names:string[], current?:string}>>({});
+  const [jump, showJump] = useState(false);
+  const [stopping, setStopping] = useState("");
   const timer = useRef(0);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const user = useOptionalAuth()?.user;
-  const scope = user ? "apteva.chat:" + JSON.stringify([user.id, project, agent.id, conversation]) : undefined;
+  const scope = user ? chatDraftKey(user.id, project, agent.id, conversation) : undefined;
   const [target, choose] = useState<string | undefined>(() => saved(":target") || undefined);
   const [answering, lock] = useState(false);
   const [answerError, warn] = useState("");
@@ -290,15 +317,18 @@ export function ExchangeList({
     send,
   } = useNativeMessage(
     project,
-    () => {
+    (receipt) => {
+      if (receipt.id && receipt.action === "receive") setHistory(old => old?.some(x => x.id === receipt.id) ? old : [receipt, ...(old ?? [])]);
       choose(undefined);
       save(":target", "");
       window.dispatchEvent(new Event("apteva:conversation"));
+      lastBottom.current = 0;
       follow.current = true;
       update((n) => n + 1);
       editor.current?.focus();
     },
     scope,
+    pageContext?.project_id === project ? pageContext : undefined,
   );
   function saved(suffix: string) {
     try {
@@ -314,14 +344,55 @@ export function ExchangeList({
         else sessionStorage.removeItem(scope + suffix);
       } catch {}
   }
-  const key = Object.keys(runtime?.agent_ids ?? {}).find((k) => runtime?.agent_ids?.[k] === agent.id);
-  const entries = useMemo(() => timeline(history ?? []), [history]);
+  const helper = agent.kind === "platform_helper";
+  const key = helper ? "helper:" + agent.id : Object.keys(runtime?.agent_ids ?? {}).find((k) => runtime?.agent_ids?.[k] === agent.id);
+  // Moving on is local to this conversation. Keep skipped questions in
+  // Inbox, where opening their trace can bring them back into view.
+  const { entries, skipped, movedOn } = useMemo(() => {
+    const rows = timeline(history ?? []);
+    const skipped = new Set<string>();
+    const latest = rows.findLastIndex(({exchange}) => exchange && isUser(exchange.input.from) &&
+      (!user || !exchange.input.user_id || exchange.input.user_id === user.id));
+    const latestMessage = rows[latest]?.exchange?.input.created_at;
+    const movedOn = (x:Interaction, older = !!latestMessage && x.created_at < latestMessage) =>
+      older && needsAnswer(x) && !x.approval && !x.work_id && (x.parent_id || helper) &&
+      x.trace_id !== focusTrace && x.id !== target;
+    const entries = rows.filter(({own},index) => {
+      if (!own || own.note.action !== "request" || own.note.approval || own.answer) return true;
+      const x = own.note;
+      if (!movedOn(x, index < latest) && x.status !== "cancelled") return true;
+      skipped.add(x.id);
+      return false;
+    });
+    return { entries, skipped, movedOn };
+  }, [history, user, helper, focusTrace, target]);
+  const details = detailsId ? entries.find(row => row.exchange?.input.id === detailsId)?.exchange : undefined;
+  // A resumed reply belongs below the latest question/answer in its trace.
+  // Keep simultaneous replies next to their own messages.
+  const statusAfter = useMemo(() => {
+    const latest = new Map<string, Entry>();
+    for (const entry of entries) {
+      const row = entry.exchange?.input ?? entry.own!.note;
+      latest.set(row.trace_id, entry);
+    }
+    const result = new Map<Entry, Exchange>();
+    for (const entry of entries) {
+      const x = entry.exchange;
+      if (!x || (x.reply && x.reply.outcome !== "failed" && isUser(x.input.from))) continue;
+      // An omitted question should not leave a waiting or "no reply" label behind.
+      if (!x.reply && !x.waiting && !x.input.work_id && x.input.status !== "failed" &&
+          x.notes.some(({note}) => skipped.has(note.id)) &&
+          !x.notes.some(({note,answer}) => !answer && needsAnswer(note) && !skipped.has(note.id))) continue;
+      result.set(x.busy && !awaitingOwner(x) ? latest.get(x.input.trace_id)! : entry, x);
+    }
+    return result;
+  }, [entries, skipped]);
   const inbox = useContext(AgentNewsContext);
   const loaded = entries.flatMap(({ own }) =>
     own &&
     !own.answer &&
     needsAnswer(own.note) &&
-    !own.note.approval &&
+    !own.note.approval && !messageCard(own.note) &&
     !own.note.choices?.length &&
     own.note.can_answer !== false
       ? [own.note]
@@ -334,9 +405,10 @@ export function ExchangeList({
           (x) =>
             x.sender_id === agent.id &&
             (x.conversation ?? "") === conversation &&
-            !x.approval &&
+            !x.approval && !messageCard(x) &&
             !x.choices?.length &&
             x.can_answer !== false &&
+            !movedOn(x) &&
             !history?.some((h) => h.id === x.id || (h.parent_id === x.id && h.action === "reply")),
         )
       : [];
@@ -365,6 +437,29 @@ export function ExchangeList({
     save(":" + question.id, text);
   }
   const running = entries.findLast((x) => x.exchange?.busy)?.exchange;
+  const previews = useChatPreview(project, agent.id, conversation,
+    entries.flatMap(({exchange: x}) => x?.busy && !awaitingOwner(x) ? [x.input.id] : []));
+  // Only offer Stop for a single active response. Keep Send available for
+  // follow-ups while the model writes, even after the first line scrolls away.
+  const generating = entries.flatMap(({exchange: x}) => {
+    if (!x?.busy || x.waiting || awaitingOwner(x)) return [];
+    const {input} = x;
+    if (!isUser(input.from) || !input.execution_id || input.work_id || finished(input)) return [];
+    return previews[input.id] || input.lifecycle === "event.active" ? [input] : [];
+  });
+  const stoppable = generating.length === 1 ? generating[0] : undefined;
+  async function stop(input: Interaction) {
+    setStopping(input.id);
+    warn("");
+    try {
+      await projectSystems.changeConversation(project, agent.id, {action:"stop", message:input.id, conversation});
+    } catch {
+      warn(tr("This response can no longer be stopped safely."));
+    } finally {
+      setStopping("");
+      update(n => n + 1);
+    }
+  }
   const latest = useMemo(() => {
     const visible = entries.flatMap((row) =>
       row.own
@@ -466,15 +561,18 @@ export function ExchangeList({
   useEffect(() => {
     if (!trace) return;
     let closed = false;
-    void projectSystems.interactions(project, trace).then(
+    void projectSystems.interactions(project, trace, "", agent.id, conversation).then(
       (page) => {
         if (closed) return;
-        const steps = page.interactions.find((x) => x.id === pending?.id)?.steps;
-        const last = steps?.filter((x) => x.type.startsWith("tool.")).at(-1);
-        setTool(last?.type === "tool.call" && last.name ? { trace, name: last.name } : undefined);
+        const steps = page.interactions.slice().reverse().flatMap(x => x.recipient_id === agent.id ? x.steps ?? [] : [])
+          .filter(step => step.type.startsWith("tool.") && step.name && !/^(?:pace|done|apteva-system_system_reply)$/.test(step.name));
+        const names = steps.filter(step => step.type === "tool.call")
+          .map(step => step.name!.replace(/^apteva-system_system_/, "").replaceAll("_", " "));
+        const current = steps.at(-1)?.type === "tool.call" ? names.at(-1) : undefined;
+        setActivities(previous => ({...previous, [trace]:{names,current}}));
       },
       () => {
-        if (!closed) setTool(undefined);
+        // The saved message remains available without the optional trace.
       },
     );
     return () => {
@@ -482,9 +580,21 @@ export function ExchangeList({
     };
   }, [project, trace, pending?.id, refresh]);
   const positioned = useRef(false);
+  const lastBottom = useRef(0);
+  function followReply(el: HTMLDivElement) {
+    // A delta can render between a user's scroll and the browser's scroll
+    // event. Respect the changed position before writing scrollTop again.
+    const bottom = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (el.scrollTop < Math.min(lastBottom.current, bottom) - 2) follow.current = false;
+    if (follow.current) {
+      el.scrollTop = bottom;
+      lastBottom.current = el.scrollTop;
+    }
+    showJump(!follow.current && bottom - el.scrollTop >= 48);
+  }
   useLayoutEffect(() => {
     const el = list.current;
-    if (!el || !history || open) return;
+    if (!el || !history) return;
     if (!positioned.current) {
       if (focusTrace) {
         const hit = Array.from(el.querySelectorAll<HTMLElement>("[data-trace]")).findLast(
@@ -504,20 +614,20 @@ export function ExchangeList({
       }
       positioned.current = true;
     }
-    if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [history, open]);
-  useEffect(() => {
+    followReply(el);
+  }, [history, previews, sending, activities]);
+  useLayoutEffect(() => {
     if (!editor.current) return;
     editor.current.style.height = "auto";
     editor.current.style.height = Math.min(editor.current.scrollHeight || 24, 112) + "px";
-  }, [message]);
+  }, [message, sending]);
 
   // Stay at the newest message when something below takes space.
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      if (follow.current) el.scrollTop = el.scrollHeight;
+      followReply(el);
     });
     watch.observe(el);
     return () => watch.disconnect();
@@ -546,6 +656,27 @@ export function ExchangeList({
     }
   }
 
+  const inserted = useRef("");
+  function insert(text: string) {
+    choose("");
+    save(":target", "");
+    setDraft(draft.trim() ? draft + "\n" + text : text);
+    editor.current?.focus();
+  }
+  useEffect(() => {
+    if (!draftRequest || draftRequest.id === inserted.current || draftRequest.agentId !== agent.id || draftRequest.projectId !== project) return;
+    inserted.current = draftRequest.id;
+    insert(draftRequest.text);
+    onDismissDraft?.();
+  }, [draftRequest, agent.id, project]);
+  const [dragging, setDragging] = useState(false);
+  const canAttach = !question && !sending && !answering;
+  function attach(list: FileList) {
+    if (!canAttach || !list.length) return;
+    const added = Array.from(list);
+    setFiles(previous => [...previous, ...added]);
+    editor.current?.focus();
+  }
   const stopped = agent.status !== "running";
   const disabled = (!question && (stopped || !key)) || sending || answering || !message.trim();
   async function submit() {
@@ -560,6 +691,7 @@ export function ExchangeList({
       await projectSystems.answer(project, { id: question.id, message: message.trim() });
       setMessage("");
       choose("");
+      lastBottom.current = 0;
       follow.current = true;
       window.dispatchEvent(new Event("apteva:inbox"));
     } catch (e) {
@@ -571,7 +703,7 @@ export function ExchangeList({
   }
   return (
     <>
-      <div className="relative min-h-0 flex-1">
+      <div className="chat-history relative min-h-0 flex-1">
         <div
           ref={list}
           role="log"
@@ -579,33 +711,42 @@ export function ExchangeList({
           onScroll={(e) => {
             const el = e.currentTarget;
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            if (follow.current) lastBottom.current = el.scrollTop;
+            showJump(!follow.current);
             save(":scroll", follow.current ? "" : String(el.scrollTop));
             seen();
             if (follow.current && latest && !document.hidden) onLatest?.(latest, count);
           }}
-          className="absolute inset-0 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+          className="chat-log absolute inset-0 overflow-y-auto overscroll-contain [overflow-anchor:none] [overflow-wrap:anywhere]"
         >
           {earlier && (
             <button className={action + " mx-auto my-2 flex"} onClick={() => void loadEarlier()}>
               {tr("Earlier messages")}
             </button>
           )}
-          {!entries.length && !error && (
+          {!entries.length && !error && !sending && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-xs text-text-muted">
+              {helper && history ? <HelperWelcome /> : <>
               <MessageSquare size={22} strokeWidth={1.5} />
               {history ? (empty ?? "Send a live request to " + agent.name + ".") : "Loading messages…"}
               {history && !empty && <span>Uses the agent’s real tools.</span>}
+              </>}
             </div>
           )}
-          {entries.map(({ exchange: x, own }) =>
-            own ? (
+          {entries.flatMap((entry, index) => {
+            const { exchange: x, own } = entry;
+            const row = own ? (
               <article
+                aria-label={directReply(own) ? agent.name : undefined}
                 data-trace={own.note.trace_id}
                 key={own.note.id}
-                className={"py-3 " + (focusTrace === own.note.trace_id ? "border-l-2 border-accent pl-3" : "")}
+                className={"group/reply py-3 " + (focusTrace === own.note.trace_id ? "border-l-2 border-accent pl-3" : "")}
               >
                 <OwnerNote
+                  showWork={showWork}
                   {...own}
+                  quote={needsQuote(entries[index - 1], own)}
+                  showDetails={setDetailsId}
                   reply={() => {
                     choose(own.note.id);
                     save(":target", own.note.id);
@@ -616,23 +757,48 @@ export function ExchangeList({
                   project={project}
                   done={() => update((n) => n + 1)}
                 />
+                {own.note.action === "reply" && own.note.sender_id === agent.id && <ProposalCard note={own.note} project={project} />}
               </article>
             ) : (
               <ExchangeRow
+                showWork={showWork}
                 key={x!.input.id}
                 exchange={x!}
                 project={project}
-                name={agent.name}
                 done={() => update((n) => n + 1)}
                 names={runtime?.agents}
-                tool={tool?.trace === x!.input.trace_id ? tool.name : undefined}
-                open={open === x!.input.trace_id}
-                toggle={() => expand(open === x!.input.trace_id ? "" : x!.input.trace_id)}
-                refresh={refresh}
               />
-            ),
-          )}
+            );
+            const pending = statusAfter.get(entry);
+            if (!pending) return [row];
+            const trace = pending.input.trace_id;
+            return [row, <ExchangeStatus
+              key={"status:" + pending.input.id}
+              exchange={pending}
+              project={project}
+              name={agent.name}
+              names={runtime?.agents}
+              preview={previews[pending.input.id]}
+              activity={activities[trace]?.names}
+              tool={activities[trace]?.current}
+              showDetails={setDetailsId}
+            />];
+          })}
+          {sending && <>
+            <article className="py-3"><p className={bubble}>{message}</p></article>
+            <div role="status" className="space-y-2 py-3">
+              <ReplyProgress status={tr("Sending…")} />
+              <div className={replyTools} />
+            </div>
+          </>}
         </div>
+        {jump && <button aria-label={tr("Jump to latest")} type="button" className="absolute bottom-3 left-1/2 grid size-9 -translate-x-1/2 place-items-center rounded-full border border-border bg-bg-card shadow hover:text-accent" onClick={() => {
+          if (list.current) list.current.scrollTop = list.current.scrollHeight;
+          lastBottom.current = 0;
+          follow.current = true;
+          showJump(false);
+          seen();
+        }}><ArrowDown size={16}/></button>}
       </div>
       {(error || (runtime && !key)) && (
         <div role="alert" className="flex items-center gap-2 py-2 text-xs text-red">
@@ -652,6 +818,7 @@ export function ExchangeList({
       {sendError && (
         <p role="alert" className="py-2 text-xs text-red">
           {sendError}
+          {!question && !disabled && <button className="ml-2 underline" onClick={submit}>{tr("Retry")}</button>}
         </p>
       )}
       {answerError && (
@@ -659,60 +826,86 @@ export function ExchangeList({
           {answerError}
         </p>
       )}
-      <div className="mt-2 flex min-w-0 items-center justify-between gap-2 text-xs">
-        {question ? (
-          <>
-            <span className="truncate text-accent">
-              {tr("Replying to {{question}}", { question: question.message ?? "" })}
-            </span>
-            <button
-              className={action + " shrink-0"}
-              onClick={() => {
-                choose("");
-                save(":target", "");
-                warn("");
-              }}
-            >
-              {tr("New message")}
-            </button>
-          </>
-        ) : (
-          <NativeFiles files={files} change={setFiles} busy={sending} />
-        )}
-        {questions.length > 0 && (!question || questions.length > 1) && (
-          <select
-            className="max-w-[45%] rounded border border-border bg-bg-input p-1"
-            aria-label={tr("Reply to")}
-            value={question?.id ?? ""}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="">{tr("New message")}</option>
-            {questions.map((q) => (
-              <option key={q.id} value={q.id}>
-                {q.message}
-              </option>
-            ))}
-          </select>
-        )}
-        {!question && (
-          <button type="button" className={action} aria-label={tr("Refresh")} onClick={() => update((n) => n + 1)}>
-            <RefreshCw size={13} />
-          </button>
-        )}
-      </div>
       <form
-        className="mt-1 flex items-end gap-2 rounded-2xl border border-border bg-bg-input p-2.5 focus-within:border-accent"
-        onSubmit={(e) => {
+        className="relative mt-3 shrink-0 rounded-3xl border border-border bg-bg-input px-3 py-2 has-[textarea:focus]:border-text-muted/60"
+        onDragOver={e => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = canAttach ? "copy" : "none";
+          setDragging(canAttach);
+        }}
+        onDragLeave={e => {
+          if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setDragging(false);
+        }}
+        onDrop={e => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          setDragging(false);
+          attach(e.dataTransfer.files);
+        }}
+        onPaste={e => {
+          if (!canAttach || !e.clipboardData.files.length) return;
+          e.preventDefault();
+          attach(e.clipboardData.files);
+        }}
+        onSubmit={e => {
           e.preventDefault();
           submit();
         }}
       >
+        {dragging && canAttach && (
+          <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-3xl border border-dashed border-accent bg-bg-card text-sm text-accent">
+            {tr("Drop files here")}
+          </div>
+        )}
+        {questions.length > 0 && (
+          <div className="mb-1 flex min-w-0 items-center justify-between gap-2 border-b border-border px-1 pb-2 text-xs">
+            {question && (
+              <>
+                <span className="truncate text-accent">
+                  {tr("Replying to {{question}}", { question: question.message ?? "" })}
+                </span>
+                <button
+                  type="button"
+                  className={action + " shrink-0"}
+                  onClick={() => {
+                    choose("");
+                    save(":target", "");
+                    warn("");
+                  }}
+                >
+                  {tr("New message")}
+                </button>
+              </>
+            )}
+            {questions.length > 0 && (!question || questions.length > 1) && (
+              <select
+                className="max-w-[45%] rounded border border-border bg-bg-input p-1"
+                aria-label={tr("Reply to")}
+                value={question?.id ?? ""}
+                onChange={(e) => choose(e.target.value)}
+              >
+                <option value="">{tr("New message")}</option>
+                {questions.map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {q.message}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+        {!question && files.length > 0 && (
+          <div className="flex max-h-28 flex-wrap gap-2 overflow-auto px-1 pt-1 text-xs text-text-muted">
+            <AttachedFiles files={files} change={setFiles} busy={sending}/>
+          </div>
+        )}
         <textarea
           ref={editor}
           rows={1}
           aria-label={"Message " + agent.name}
           placeholder={question ? tr("Your answer") + "…" : "Message " + agent.name + "…"}
-          value={message}
+          value={sending ? "" : message}
           readOnly={sending || answering}
           disabled={!question && (stopped || !key)}
           onChange={(e) => setMessage(e.target.value)}
@@ -722,17 +915,50 @@ export function ExchangeList({
               submit();
             }
           }}
-          className="my-1 min-w-0 flex-1 resize-none bg-transparent px-1 text-sm leading-6 text-text outline-none focus:outline-none"
+          className="my-1 block w-full min-w-0 resize-none bg-transparent px-1.5 text-sm leading-6 text-text outline-none focus:outline-none"
         />
-        <button
-          type="submit"
-          className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-bg disabled:bg-border disabled:text-text-muted"
-          disabled={disabled}
-          aria-label={question ? tr("Send answer") : "Send message"}
-        >
-          <ArrowUp size={17} />
-        </button>
+        <div className="mt-1 flex items-center justify-between gap-2">
+          {!question && <ChatAttachmentMenu files={files} change={setFiles} busy={sending} />}
+          {stoppable && !question && (
+            <button type="button" className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-full bg-bg-hover px-3 text-xs hover:text-accent"
+              disabled={!!stopping} onClick={() => void stop(stoppable)} aria-label={tr("Stop response")}>
+              <Square size={12} fill="currentColor"/>{tr("Stop")}
+            </button>
+          )}
+          <button
+            type="submit"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-bg disabled:bg-border disabled:text-text-muted"
+            disabled={disabled}
+            aria-label={question ? tr("Send answer") : "Send message"}
+          >
+            <ArrowUp size={17} />
+          </button>
+        </div>
       </form>
+      {details && createPortal(
+        <Modal open onClose={() => setDetailsId("")} ariaLabel={tr("Message details")} width="max-w-xl">
+          <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-text">{tr("Message details")}</h2>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
+                <span className="truncate">{agent.name}</span>
+                {details.reply && (
+                  <span>{tr("Replied")} · {(Math.max(0, Date.parse(details.reply.created_at) - Date.parse(details.input.created_at)) / 1000).toFixed(1)}s</span>
+                )}
+                <Stamp value={(details.reply ?? details.input).created_at} />
+              </div>
+            </div>
+            <button type="button" aria-label={tr("Close")} onClick={() => setDetailsId("")}
+              className="rounded-lg p-2 text-text-muted hover:bg-bg-hover hover:text-text">
+              <X size={18} />
+            </button>
+          </header>
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-4 text-text [overflow-wrap:anywhere]">
+            <InteractionTrace projectId={project} trace={details.input.trace_id} refresh={refresh} />
+          </div>
+        </Modal>,
+        document.body,
+      )}
     </>
   );
 }
@@ -745,6 +971,7 @@ function merge(newer: Interaction[], older: Interaction[] = []) {
 
 /** What the agent told or asked the owner. An open question is answered here. */
 function OwnerNote({
+  showWork,
   note,
   answer,
   parent,
@@ -752,10 +979,21 @@ function OwnerNote({
   project,
   done,
   reply,
-}: Note & { reply: () => void; name: string; project: string; done: () => void }) {
+  quote,
+  showDetails,
+}: Note & {
+  showWork: boolean;
+  reply: () => void;
+  name: string;
+  project: string;
+  done: () => void;
+  quote: boolean;
+  showDetails: (id: string) => void;
+}) {
+  const direct = directReply({ note, parent });
   const user = useOptionalAuth()?.user;
   if (needsAnswer(note) && !answer) {
-    if (!note.approval && !note.choices?.length && note.can_answer !== false)
+    if (!note.approval && !messageCard(note) && !note.choices?.length && note.can_answer !== false)
       return (
         <div className="space-y-2">
           <div className="flex items-center text-xs font-semibold text-accent">
@@ -767,43 +1005,65 @@ function OwnerNote({
           <button className="rounded-full border border-border px-3 py-1 text-xs text-accent" onClick={reply}>
             {tr("Reply")}
           </button>
-          {note.work_id && <WorkLink item={note} project={project} />}
+          <DismissQuestion x={note} project={project} done={done} />
+          {showWork && note.work_id && <WorkLink item={note} project={project} />}
         </div>
       );
     return <OwnerRequest x={note} from={name} projectId={project} done={done} />;
   }
   if (note.action === "reply" && ((parent && toOwner(parent)) || note.from === "@owner")) {
     return (
-      <div className="ml-auto w-fit max-w-[88%] space-y-1 rounded-2xl bg-bg-hover px-4 py-2 text-sm">
-        <div className="flex gap-3 text-xs text-text-muted">
-          {user && user.id === note.user_id ? tr("You") : note.user_id ? "#" + note.user_id : note.from}
-          <Stamp value={note.created_at} />
-        </div>
+      <div className="ml-auto w-fit max-w-[88%] space-y-1 rounded-2xl bg-bg-hover px-4 py-2 text-sm"
+        title={new Date(note.created_at).toLocaleString()}>
+        {!!note.user_id && (!user || note.user_id !== user.id) && (
+          <span className="text-xs text-text-muted">#{note.user_id}</span>
+        )}
         <p className="whitespace-pre-wrap">{note.message}</p>
       </div>
     );
   }
+  const created = note.from === "helper:" + note.sender_id && note.action === "reply"
+    ? note.data?.created_agent as {id:number; name:string} | undefined : undefined;
   const decision =
     answer?.decision ??
     note.decision ??
     (note.approval?.status === "approved" ? "approve" : note.approval?.status === "rejected" ? "reject" : undefined);
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-1 text-xs font-semibold text-accent">
-        {name}
-        <Stamp value={note.created_at} />
-      </div>
+      {!direct && (
+        <div className="flex items-center gap-1 text-xs font-semibold text-accent">
+          {name}
+          <Stamp value={note.created_at} />
+        </div>
+      )}
       {note.approval && (
         <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>
       )}
-      {parent?.message && (
+      {quote && parent?.message && (
         <p className="truncate border-l-2 border-border pl-2 text-xs text-text-muted">
           {tr("Replying to {{question}}", { question: parent.message })}
         </p>
       )}
       <Markdown text={note.message ?? ""} />
-      {note.work_id && <WorkLink project={project} item={note} />}
+      <CardSummary note={note} />
+      {created && Number.isSafeInteger(created.id) &&
+        <a className="inline-block rounded-xl bg-accent px-4 py-2 font-semibold text-bg"
+           href={"/conversations?"+new URLSearchParams({project,agent:String(created.id)})}>
+          {tr("Chat with {{name}}",{name:created.name})} →
+        </a>}
+      {showWork && note.work_id && <WorkLink project={project} item={note} />}
       <MessageFiles files={note.files} projectId={project} />
+      {(note.action === "reply" || note.action === "send") && (
+        <div className={replyTools + " motion-safe:transition-opacity pointer-fine:opacity-0 group-hover/reply:opacity-100 focus-within:opacity-100"}>
+          {note.message && <CopyReply text={note.message} />}
+          {direct && parent && (
+            <button type="button" className={action + " rounded-lg p-2 hover:bg-bg-hover"}
+              title={tr("Details")} aria-label={tr("Details")} aria-haspopup="dialog" onClick={() => showDetails(parent.id)}>
+              <Info size={15} />
+            </button>
+          )}
+        </div>
+      )}
       {decision ? (
         <p className={"text-xs " + (decision === "approve" ? "text-green" : "text-red")}>
           {decision === "approve" ? tr("Approved") : tr("Rejected")}
@@ -825,9 +1085,31 @@ function Stamp({ value }: { value: string }) {
   );
 }
 
-function Markdown({ text }: { text: string }) {
-  const html = useMemo(() => renderSafeMarkdown(text), [text]);
-  return <div className="chat-md text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />;
+function Markdown({ text, preview = false }: { text: string; preview?: boolean }) {
+  const html = useMemo(() => chatMarkdown(text, preview), [text, preview]);
+  return <div data-streaming={preview || undefined} className={"chat-md " + replyBody} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function CopyReply({text}: {text:string}) {
+  const [state, set] = useState("");
+  useEffect(() => {
+    if (!state) return;
+    const timer = window.setTimeout(() => set(""), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return <button type="button" className={action + " rounded-lg p-2 hover:bg-bg-hover"} aria-label={tr("Copy reply")} title={tr("Copy reply")} onClick={async () => {
+    try { await navigator.clipboard.writeText(text); set(tr("Copied")); }
+    catch { set(tr("Copy failed")); }
+  }}>{state === tr("Copied") ? <Check size={14}/> : <Copy size={14}/>} {state}</button>;
+}
+
+function Elapsed({start}: {start:string}) {
+  const [now, set] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => set(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span className="shrink-0 tabular-nums opacity-75">{Math.max(0, Math.floor((now-Date.parse(start))/1000))}s</span>;
 }
 
 function WorkLink({
@@ -924,32 +1206,111 @@ function LinkedWork({ project, id, status }: { project: string; id: string; stat
   );
 }
 
-function ExchangeRow({
-  exchange: { input, reply, jobs, notes, waiting, busy, current },
-  project,
-  name,
-  names,
-  tool,
-  open,
-  toggle,
-  refresh,
-  done,
+function ExchangeRow({showWork, exchange: {input, jobs, reply}, project, names, done}: {
+  showWork: boolean;
+  exchange: Exchange;
+  project: string;
+  names?: Record<string, string>;
+  done: () => void;
+}) {
+  const context = isUser(input.from) && input.message?.match(/\n\n\[Page context\] (\{.*\})$/);
+  const answered = !!reply && isUser(input.from);
+  return (
+    <article data-trace={input.trace_id} aria-label={isUser(input.from) ? tr("You") : undefined}
+      className="space-y-2 py-3">
+      {!isUser(input.from) && (
+        <div className="flex items-center text-xs font-medium text-text-muted">
+          {[tr(input.from === "@event" ? "Event" : "Scheduled message"), input.title, input.conversation]
+            .filter(Boolean).join(" · ")}
+          <Stamp value={input.created_at} />
+        </div>
+      )}
+      <p title={new Date(input.created_at).toLocaleString()} className={bubble}>
+        {context ? input.message?.slice(0, context.index) : input.message}
+      </p>
+      {context && <details className="ml-auto w-fit max-w-[88%] break-words text-xs text-text-muted">
+        <summary className="cursor-pointer text-right">{tr("Shared page context")}</summary>
+        <p>{context[1]}</p>
+      </details>}
+      <MessageFiles files={input.files} projectId={project} />
+      {showWork && !input.to.startsWith("helper:") && (
+        <div className="flex justify-end"><WorkLink item={input} project={project} track done={done} /></div>
+      )}
+      {(!answered || showWork) && jobs.map(({ job, answer }) => (
+        <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="shrink-0 text-accent transition-transform group-open:rotate-90" size={14} aria-hidden />
+            <span>
+              {job.action === "delegate" ? "Delegated to " : "Asked "}
+              {names?.[job.to] || job.to}
+              {answer
+                ? answer.outcome === "failed"
+                  ? " · Failed"
+                  : " · Replied"
+                : job.status === "failed"
+                  ? " · Failed"
+                  : job.work_id && job.action === "delegate"
+                    ? " · " + tr("Work handed over")
+                    : finished(job)
+                      ? " · No reply"
+                      : ""}
+            </span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            <p className="whitespace-pre-wrap">{job.message}</p>
+            {showWork && <WorkLink item={job} project={project} />}
+            <MessageFiles files={job.files} projectId={project} />
+          </div>
+          {answer && (
+            <div className="mt-2 space-y-2 border-l-2 border-accent pl-2">
+              <p className="whitespace-pre-wrap">{answer.message}</p>
+              <MessageFiles files={answer.files} projectId={project} />
+            </div>
+          )}
+        </details>
+      ))}
+      {input.problem && !queued(input) && <p className="text-xs text-red">{input.problem}</p>}
+    </article>
+  );
+}
+
+function awaitingOwner(x: Exchange) {
+  return x.notes.some(({ note, answer }) => needsAnswer(note) && !answer);
+}
+
+// Match the first line and the action bar of a saved reply, even before
+// the first token. Extra status rows would push the chat up on each swap.
+function ReplyProgress({status, start}: {status: string; start?: string}) {
+  return (
+    <div className={replyBody + " flex items-center gap-2 text-text-muted"}>
+      <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />
+      <span>{status}</span>
+      {start && <Elapsed start={start} />}
+    </div>
+  );
+}
+
+function ExchangeStatus({
+  exchange, project, name, names, preview, activity, tool, showDetails,
 }: {
   exchange: Exchange;
   project: string;
   name: string;
   names?: Record<string, string>;
+  preview?: string;
+  activity?: string[];
   tool?: string;
-  open: boolean;
-  toggle: () => void;
-  refresh: number;
-  done: () => void;
+  showDetails: (id: string) => void;
 }) {
+  const {input, reply, waiting, busy, current} = exchange;
+  const asked = awaitingOwner(exchange);
+  const live = busy && !asked;
   const failed = input.status === "failed" || reply?.outcome === "failed";
-  const asked = notes.some((x) => needsAnswer(x.note) && !x.answer);
   const noReply = !input.work_id && !asked && !failed && !reply && !busy && !waiting && finished(input);
-  const duration = reply && Math.max(0, Date.parse(reply.created_at) - Date.parse(input.created_at));
-  const status = failed
+  const answered = !!reply && isUser(input.from);
+  const stopped = input.status === "cancelled";
+  const writing = live && preview?.trim() ? preview : undefined;
+  const status = stopped ? tr("Response stopped") : failed
     ? "Failed"
     : reply
       ? tr("Replied")
@@ -975,71 +1336,24 @@ function ExchangeRow({
                           ? "Sending…"
                           : "Waiting for reply…";
   return (
-    <article data-trace={input.trace_id} className="space-y-2 py-3">
-      <div className="flex items-center text-xs font-medium text-text-muted">
-        {isUser(input.from)
-          ? tr("You")
-          : [tr(input.from === "@event" ? "Event" : "Scheduled message"), input.title, input.conversation]
-              .filter(Boolean)
-              .join(" · ")}
-        <Stamp value={input.created_at} />
+    <div className={"group/input space-y-2 " + (live ? "py-3" : "pb-3")}>
+      {writing ? (
+        <div aria-label={name}><Markdown preview text={writing} /></div>
+      ) : live && <ReplyProgress status={status} start={input.created_at} />}
+      <div className={(live ? replyTools : "flex items-center") + " gap-2 text-xs text-text-muted"}>
+        {!live && <span className={failed ? "text-red" : noReply ? "text-yellow" : ""}>{status}</span>}
+        {!answered && !!activity?.length && <details>
+          <summary className="cursor-pointer hover:text-text">{tr("Actions")} · {activity.length}</summary>
+          <ol className="my-1 space-y-1 border-l border-border pl-3">{activity.map((name,i) => <li key={i}>{name}</li>)}</ol>
+        </details>}
+        {!answered && (
+          <button type="button" className={action + " ml-auto pointer-fine:opacity-0 group-hover/input:opacity-100 focus-visible:opacity-100"}
+            aria-haspopup="dialog" onClick={() => showDetails(input.id)}>
+            {tr("Details")}
+            <Info size={14} />
+          </button>
+        )}
       </div>
-      <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap rounded-2xl bg-bg-hover px-4 py-2.5 text-sm">
-        {input.message}
-      </p>
-      <MessageFiles files={input.files} projectId={project} />
-      <div className="flex justify-end">
-        <WorkLink item={input} project={project} track done={done} />
-      </div>
-      {jobs.map(({ job, answer }) => (
-        <details key={job.id} className="group rounded-md border border-border px-2 py-1.5 text-xs">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
-            <ChevronRight className="shrink-0 text-accent transition-transform group-open:rotate-90" size={14} aria-hidden />
-            <span>
-              {job.action === "delegate" ? "Delegated to " : "Asked "}
-              {names?.[job.to] || job.to}
-              {answer
-                ? answer.outcome === "failed"
-                  ? " · Failed"
-                  : " · Replied"
-                : job.status === "failed"
-                  ? " · Failed"
-                  : job.work_id && job.action === "delegate"
-                    ? " · " + tr("Work handed over")
-                    : finished(job)
-                      ? " · No reply"
-                      : ""}
-            </span>
-          </summary>
-          <div className="mt-2 space-y-2">
-            <p className="whitespace-pre-wrap">{job.message}</p>
-            <WorkLink item={job} project={project} />
-            <MessageFiles files={job.files} projectId={project} />
-          </div>
-          {answer && (
-            <div className="mt-2 space-y-2 border-l-2 border-accent pl-2">
-              <p className="whitespace-pre-wrap">{answer.message}</p>
-              <MessageFiles files={answer.files} projectId={project} />
-            </div>
-          )}
-        </details>
-      ))}
-      {input.problem && !queued(input) && <p className="text-xs text-red">{input.problem}</p>}
-      <div className="flex items-center gap-2 text-xs text-text-muted">
-        {busy && <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />}
-        {(!reply || failed) && <span className={failed ? "text-red" : noReply ? "text-yellow" : ""}>{status}</span>}
-        <button className={action + " ml-auto"} aria-expanded={open} onClick={toggle}>
-          {tr("Details")}
-          <ChevronRight size={14} className={open ? "rotate-90" : ""} />
-        </button>
-      </div>
-      {open && reply && (
-        <p className="text-xs text-text-muted">
-          {tr("Replied")}
-          {duration != null && " · " + (duration / 1000).toFixed(1) + "s"}
-        </p>
-      )}
-      {open && <InteractionTrace projectId={project} trace={input.trace_id} refresh={refresh} />}
-    </article>
+    </div>
   );
 }

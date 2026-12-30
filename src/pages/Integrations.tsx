@@ -158,6 +158,15 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
   const [setupLink] = useState(() => new URLSearchParams(window.location.search));
   const [connectionProject, setConnectionProject] = useState<string | undefined>();
   const setupLinkOpened = useRef(false);
+  const reviewConnection = useRef(Number(setupLink.get("connection")));
+  useEffect(() => {
+    if (!reviewConnection.current || setupLink.get("project") !== currentProject?.id) return;
+    const target = connections.find(c => c.id === reviewConnection.current && c.project_id === currentProject.id);
+    if (!target) return;
+    reviewConnection.current = 0;
+    if ((target.source || "local") === "local" && isConnectionReauthable(target.auth_type)) setReauthFor(target);
+    else setDetailsFor(target);
+  }, [connections, currentProject?.id, setupLink]);
 
   const [credentials, setCredentials] = useState<Record<string, string>>({});
   const [connName, setConnName] = useState("");
@@ -1643,6 +1652,7 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
         onComplete={() => {
           setReauthFor(null);
           loadConnections();
+          window.dispatchEvent(new Event("apteva:inbox"));
         }}
       />
     </div>

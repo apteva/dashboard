@@ -27,3 +27,24 @@ test("the bell keeps app alerts but counts an app question only once", () => {
   expect(combineNotifications(read, 0, 0, feed).unreadCount).toBe(2);
   expect(combineNotifications(alerts, 2, 0).items).toHaveLength(2);
 });
+
+test("app alerts group only within their installation, project and type", () => {
+  const base = {
+    install_id: 5,
+    project_id: "p",
+    type: "update",
+    group: "same",
+    read: false,
+    channels: { in_app: true },
+  } as UserNotification;
+  const items = appNotificationItems([
+    { ...base, id: 5 },
+    { ...base, id: 4 },
+    { ...base, id: 3, project_id: "other" },
+    { ...base, id: 2, type: "system.owner_request" },
+    { ...base, id: 1, install_id: 2 },
+  ]);
+  expect(items.map((x) => x.count)).toEqual([2, 1, 1, 1]);
+  const feed = { requests: [{ id: "same" } as Interaction], asks: () => 1, unread: () => 0 };
+  expect(combineNotifications(items, 5, 0, feed).items.map((x) => x.id)).toEqual(["app:5", "app:3", "app:1"]);
+});

@@ -18,7 +18,7 @@ const originals = {
   projects: { ...await import("../../hooks/useProjects") },
   assistant: { ...await import("../../hooks/useChatAssistant") },
   voice: { ...await import("../../state/RealtimeVoiceContext") },
-  contributions: { ...await import("../apps/contributions") },
+  contributions: { ...await import("./AssistantConversation") },
   show: HTMLDialogElement.prototype.show,
   close: HTMLDialogElement.prototype.close,
 };
@@ -29,15 +29,17 @@ mock.module("../../hooks/useChatAssistant", () => ({
   useAssistantDirectory: () => ({ directory, loading: false, error: "", refresh: () => {} }),
 }));
 mock.module("../../state/RealtimeVoiceContext", () => ({ useRealtimeVoice: () => ({ session: voiceSession }) }));
-mock.module("../apps/contributions", () => ({ ContributionMount: (props: any) => {
+mock.module("./AssistantConversation", () => ({ AssistantConversation: (props: any) => {
   mounts(props);
   const [draft, setDraft] = useState("");
   useEffect(() => () => unmounts(), []);
   useEffect(() => {
-    props.composerRef?.({ insertText: insertDraft });
-    return () => props.composerRef?.(null);
-  }, [props.composerRef]);
-  return <div>Conversations app: {props.projectId}/{props.agentId}<input aria-label="Assistant draft fixture" value={draft} onChange={event => setDraft(event.target.value)} /></div>;
+    if(props.draftRequest) {
+      insertDraft(props.draftRequest.text, props.draftRequest);
+      props.onDismissDraft();
+    }
+  }, [props.draftRequest]);
+  return <div>Native chat: {props.projectId}/{props.agent.id}<input aria-label="Assistant draft fixture" value={draft} onChange={event => setDraft(event.target.value)} /></div>;
 } }));
 const { ChatAssistantDock } = await import("./ChatAssistantDock");
 const { ChatAssistantSettings } = await import("./ChatAssistantSettings");
@@ -48,7 +50,7 @@ beforeEach(() => {
   projectId = "project-one";
   voiceSession = null;
   preferences = { ...defaultAssistantPreferences, enabled: true, targets: [{ kind: "helper" }, { kind: "agent", id: 2 }] };
-  directory = { rows: [], contribution: { key: "conversations:agent-conversations" }, choices: [
+  directory = { choices: [
     { target: { kind: "helper" }, agent: { id: 1, name: "Apteva Helper" } },
     { target: { kind: "agent", id: 2 }, agent: { id: 2, name: "Research" } },
   ] };
@@ -59,7 +61,7 @@ afterAll(() => {
   mock.module("../../hooks/useProjects", () => originals.projects);
   mock.module("../../hooks/useChatAssistant", () => originals.assistant);
   mock.module("../../state/RealtimeVoiceContext", () => originals.voice);
-  mock.module("../apps/contributions", () => originals.contributions);
+  mock.module("./AssistantConversation", () => originals.contributions);
   HTMLDialogElement.prototype.show = originals.show;
   HTMLDialogElement.prototype.close = originals.close;
 });
@@ -71,7 +73,7 @@ function Suppress({ host, policy = "hidden" }: { host: AppHost; policy?: "auto" 
 function Scene({ hidden = false, policy = "hidden" }: { hidden?: boolean; policy?: "auto" | "hidden" }) {
   return <HostUIProvider scope="route"><Dock />{hidden && <AppHostSurface projectId={projectId} installId={42} surface="panel" foreground>{host => <Suppress host={host} policy={policy} />}</AppHostSurface>}</HostUIProvider>;
 }
-describe("Conversations-powered chat assistant", () => {
+describe("Native chat assistant", () => {
   test("suppression preserves the open conversation, unsent draft and voice session", () => {
     const session = { agentId: 1, id: "ongoing-voice" };
     voiceSession = session;
@@ -93,7 +95,7 @@ describe("Conversations-powered chat assistant", () => {
     render(<><Scene hidden /><MemoryRouter><ChatAssistantSettings /></MemoryRouter></>);
     expect(screen.queryByRole("button",{name:"Open chat assistant"})).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open assistant" }));
-    expect(screen.getByText("Conversations app: project-one/1")).toBeTruthy();
+    expect(screen.getByText("Native chat: project-one/1")).toBeTruthy();
     expect(insertDraft).not.toHaveBeenCalled();
   });
   test("auto never overrides a disabled user preference", () => {
@@ -112,7 +114,7 @@ describe("Conversations-powered chat assistant", () => {
     await waitFor(() => expect(insertDraft).toHaveBeenCalledTimes(1));
     expect(detail.handled).toBe(true);
     expect(insertDraft.mock.calls[0]?.[1]).toMatchObject({ projectId, agentId: 1 });
-    expect(await screen.findByText("Added to your draft. Review it before sending.")).toBeTruthy();
+    expect(insertDraft.mock.calls[0]?.[0]).toBe(detail.prompt);
     fireEvent.click(screen.getByRole("button", { name: "Close chat assistant" }));
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     expect(insertDraft).toHaveBeenCalledTimes(1);
@@ -131,12 +133,11 @@ describe("Conversations-powered chat assistant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     expect(mounts.mock.calls.at(-1)?.[0].pageContext).toMatchObject({ page: "dashboard", project_id: "project-one" });
     // Context is sent without the visible "Discussing" chip.
-    expect(mounts.mock.calls.at(-1)?.[0].instance.settings.show_page_context).toBe(false);
     preferences = { ...preferences, sharePageContext: false };
     view.rerender(<Dock />);
     expect(mounts.mock.calls.at(-1)?.[0].pageContext).toBeUndefined();
   });
-  test("does not mount any conversation until opened and hides without the dependency", () => {
+  test("does not mount any conversation until opened and hides without a directory", () => {
     const view = render(<Dock />);
     expect(screen.getByRole("button", { name: "Open chat assistant" })).toBeTruthy();
     expect(mounts).not.toHaveBeenCalled();
@@ -144,24 +145,24 @@ describe("Conversations-powered chat assistant", () => {
     view.rerender(<Dock />);
     expect(screen.queryByRole("button", { name: "Open chat assistant" })).toBeNull();
   });
-  test("opens Helper through the app component; switching preserves exact agent/project scope", async () => {
+  test("opens Helper in native Chat; switching preserves exact agent/project scope", async () => {
     preferences.rememberTarget = true;
     render(<Dock />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
-    expect(await screen.findByText("Conversations app: project-one/1")).toBeTruthy();
-    expect(mounts.mock.calls.at(-1)?.[0]).toMatchObject({ slot: "dashboard.build", agentId: 1, instance: { component: "conversations:agent-conversations", settings: { display_mode: "single", composer_layout: "compact", show_new_conversation: true, show_page_context: false } } });
+    expect(await screen.findByText("Native chat: project-one/1")).toBeTruthy();
+    expect(mounts.mock.calls.at(-1)?.[0]).toMatchObject({projectId,agent:{id:1}});
     fireEvent.click(screen.getByRole("button", { name: "Chat agent" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Research" }));
-    expect(await screen.findByText("Conversations app: project-one/2")).toBeTruthy();
+    expect(await screen.findByText("Native chat: project-one/2")).toBeTruthy();
     expect(save.mock.calls.at(-1)?.[0].lastTarget).toEqual({ kind: "agent", id: 2 });
     fireEvent.click(screen.getByRole("button", { name: "Close chat assistant" }));
-    expect(screen.queryByText("Conversations app: project-one/2")).toBeNull();
+    expect(screen.queryByText("Native chat: project-one/2")).toBeNull();
   });
   test("turning off switching ignores a remembered agent and uses the default", () => {
     preferences = { ...preferences, allowSwitching: false, rememberTarget: true, lastTarget: { kind: "agent", id: 2 } };
     render(<Dock />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
-    expect(screen.getByText("Conversations app: project-one/1")).toBeTruthy();
+    expect(screen.getByText("Native chat: project-one/1")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Chat agent" })).toBeNull();
   });
   test("a single available agent is a plain heading, not a dropdown", () => {
@@ -189,14 +190,14 @@ describe("Conversations-powered chat assistant", () => {
     fireEvent.keyDown(research, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
-    expect(screen.getByText("Conversations app: project-one/1")).toBeTruthy();
+    expect(screen.getByText("Native chat: project-one/1")).toBeTruthy();
   });
   test("outside interaction and tabbing away dismiss the picker", () => {
     render(<Dock />);
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     const trigger = screen.getByRole("button", { name: "Chat agent" });
     fireEvent.click(trigger);
-    fireEvent.pointerDown(screen.getByText("Conversations app: project-one/1"));
+    fireEvent.pointerDown(screen.getByText("Native chat: project-one/1"));
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(trigger);
     fireEvent.blur(screen.getByRole("menuitemradio", { name: "Apteva Helper" }), {
@@ -209,9 +210,9 @@ describe("Conversations-powered chat assistant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     projectId = "project-two";
     view.rerender(<Dock />);
-    expect(screen.queryByText("Conversations app: project-one/1")).toBeNull();
+    expect(screen.queryByText("Native chat: project-one/1")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
-    expect(screen.getByText("Conversations app: project-two/1")).toBeTruthy();
+    expect(screen.getByText("Native chat: project-two/1")).toBeTruthy();
     preferences = { ...preferences, enabled: false };
     view.rerender(<Dock />);
     expect(screen.queryByRole("button", { name: "Open chat assistant" })).toBeNull();
@@ -221,12 +222,12 @@ describe("Conversations-powered chat assistant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     directory = { ...directory, choices: [directory.choices[1]] };
     view.rerender(<Dock />);
-    expect(screen.queryByText("Conversations app: project-one/1")).toBeNull();
-    expect(screen.queryByText("Conversations app: project-one/2")).toBeNull();
+    expect(screen.queryByText("Native chat: project-one/1")).toBeNull();
+    expect(screen.queryByText("Native chat: project-one/2")).toBeNull();
     expect(screen.getByText(/This agent is unavailable/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Chat agent" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Research" }));
-    expect(screen.getByText("Conversations app: project-one/2")).toBeTruthy();
+    expect(screen.getByText("Native chat: project-one/2")).toBeTruthy();
   });
   test("Escape closes the panel and active voice reserves dock space", async () => {
     voiceSession = { agentId: 1 };
@@ -234,7 +235,7 @@ describe("Conversations-powered chat assistant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open chat assistant" }));
     expect(screen.getByRole("dialog", { name: "Chat assistant" }).className).toContain("bottom-40");
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByText("Conversations app: project-one/1")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Native chat: project-one/1")).toBeNull());
   });
   test("settings saves a generic agent default and configurable picker", () => {
     render(<MemoryRouter><ChatAssistantSettings /></MemoryRouter>);

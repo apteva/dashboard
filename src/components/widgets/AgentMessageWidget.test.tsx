@@ -76,7 +76,7 @@ test("delegation details and reply are correlated by parent, with Markdown, elap
   expect(screen.getByText("$900 per year")).toBeTruthy();
   expect(screen.getByText("Review required").tagName).toBe("STRONG");
   expect(screen.queryByText("Replied · 4.0s")).toBeNull();
-  fireEvent.click(screen.getByText("Details"));
+  fireEvent.click(screen.getByRole("button", {name:"Details"}));
   expect(screen.getByText("Replied · 4.0s")).toBeTruthy();
   await screen.findByText("Trace trace-a");
   expect(api.interactions).toHaveBeenCalledWith("lab","trace-a","");
@@ -120,7 +120,7 @@ test("settled turn without a reply stops polling, keeps its trace and never fabr
   expect(page.container.querySelector('[class*="animate-pulse"]')).toBeNull();
   expect(api.interactions).toHaveBeenCalledTimes(1);
   expect(api.receive).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Details"));
+  fireEvent.click(screen.getByRole("button", {name:"Details"}));
   await screen.findByText("Turn finished");
 });
 
@@ -171,5 +171,50 @@ test("track the source message once without delivering another chat",async()=>{
   fireEvent.click(await screen.findByText("Track as work"));
   await screen.findByText("Open work");
   expect(api.updateWork).toHaveBeenCalledWith("lab",expect.objectContaining({source_id:"input",action:"create",key:"track-input"}));
+  expect(api.receive).not.toHaveBeenCalled();
+});
+
+test("a private preview grows, stays inert and yields to one durable reply", async () => {
+  const request = {...item, lifecycle:"event.active", execution_id:"run"};
+  api.interactions = mock(async () => ({interactions:[request]}));
+  api.chatPreview = mock(async () => ({input:"**First** [article](https://example.test/)", foreign:"hidden"}));
+  const view = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("First");
+  expect(screen.queryByText("hidden")).toBeNull();
+  expect(view.container.querySelector("[data-streaming] a[href]")).toBeNull();
+  expect(screen.queryByLabelText("Copy reply")).toBeNull();
+  expect(screen.getByLabelText("Stop response")).toBeTruthy();
+  api.chatPreview = mock(async () => ({input:"First and second"}));
+  window.dispatchEvent(new CustomEvent("apteva:chat-preview", {detail:{projectId:"lab"}}));
+  await screen.findByText("First and second");
+  // A completion signal can race the inbox/history refresh.
+  for (const load of [async () => ({}), async () => { throw new TypeError("disconnected"); }]) {
+    api.chatPreview = mock(load);
+    window.dispatchEvent(new CustomEvent("apteva:chat-preview", {detail:{projectId:"lab"}}));
+    await waitFor(() => expect(api.chatPreview).toHaveBeenCalled());
+    expect(view.container.querySelector("[data-streaming]")?.textContent).toContain("First and second");
+    expect(screen.queryByText("Thinking…")).toBeNull();
+  }
+  api.interactions = mock(async () => ({interactions:[done,{...item,status:"completed"}]}));
+  window.dispatchEvent(new Event("apteva:inbox"));
+  await screen.findByText("Review required");
+  expect(view.container.querySelector("[data-streaming]")).toBeNull();
+  expect(screen.getAllByLabelText("Copy reply")).toHaveLength(1);
+  expect(screen.queryByLabelText("Stop response")).toBeNull();
+});
+
+test("stopping one pending message never cancels a neighbor", async () => {
+  const request = {...item, lifecycle:"event.active", execution_id:"run"};
+  api.interactions = mock(async () => ({interactions:[request]}));
+  api.chatPreview = mock(async () => ({}));
+  api.changeConversation = mock(async () => {
+    api.interactions = mock(async () => ({interactions:[{...request,status:"cancelled"}]}));
+    return {conversation:""};
+  });
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  fireEvent.click(await screen.findByLabelText("Stop response"));
+  expect(api.changeConversation).toHaveBeenCalledWith("lab",42,{action:"stop", message:item.id, conversation:""});
+  await screen.findByText("Response stopped");
+  expect(screen.queryByLabelText("Stop response")).toBeNull();
   expect(api.receive).not.toHaveBeenCalled();
 });

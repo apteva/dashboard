@@ -115,15 +115,25 @@ function openConnection(projectId: string, ch: Channel): void {
   const es = new EventSource(url, { withCredentials: true });
   ch.es = es;
   es.onopen = () => {
+    if (ch.es !== es) return;
     ch.reconnectAttempts = 0; // successful connect resets the budget
     ch.open = true;
     dbg("EventSource open", { projectId });
     window.dispatchEvent(new CustomEvent("apteva:app-events-connected", {detail:{projectId}}));
   };
+  // The server replays only records newer than "since". A fresh server
+  // process can start its in-memory sequence at 1 again, so deduplicate
+  // inside this connection and retain the cursor only for the next URL.
+  let seen = 0;
+  es.addEventListener?.("chat", () => {
+    if (ch.es === es) window.dispatchEvent(new CustomEvent("apteva:chat-preview", { detail: { projectId } }));
+  });
   es.onmessage = (e) => {
+    if (ch.es !== es) return;
     try {
       const ev = JSON.parse(e.data) as AppEventEnvelope;
-      if (ev.seq <= ch.lastSeq) return; // dedup across reconnects
+      if (!Number.isSafeInteger(ev.seq) || ev.seq <= seen) return;
+      seen = ev.seq;
       ch.lastSeq = ev.seq;
       const listeners = ch.listeners.get(ev.app);
       dbg("event", { app: ev.app, projectId, topic: ev.topic, seq: ev.seq, listeners: listeners?.size ?? 0 });
@@ -181,6 +191,15 @@ function maybeCloseChannel(projectId: string): void {
 export function appEventsStreamOpen(projectId: string | undefined | null): boolean {
   if (!projectId) return false;
   return channels.get(channelKey(projectId))?.open === true;
+}
+
+// A visible native page already checks its durable state during an outage.
+// Let that same check revive a stalled stream after its fast retries run out.
+// Keep the retry budget exhausted until a successful connection resets it.
+export function resumeSystemStream(projectId: string): void {
+  const ch = channels.get(channelKey(projectId));
+  if (!ch || ch.es || ch.reconnectTimer != null || ch.closing || !ch.listeners.has("apteva-server")) return;
+  openConnection(projectId, ch);
 }
 
 // ─── Cross-bundle multiplexer ────────────────────────────────────────

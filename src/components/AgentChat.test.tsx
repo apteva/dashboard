@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { instances, projectSystems as api, type Agent, type Interaction } from "../api";
+import { FirstSteps } from "./FirstSteps";
 import { AgentChat } from "./AgentChat";
+import { AgentNewsContext } from "../hooks/useAgentNews";
+import { ConversationPicker } from "./ConversationPicker";
 
 const saved = { ...api }, agentsApi = { ...instances };
 const helper = { id: 1, name: "Ada", project_id: "p", status: "running", mode: "learn" } as Agent;
@@ -30,9 +33,40 @@ beforeEach(() => {
 afterEach(() => { cleanup(); Object.assign(api, saved); Object.assign(instances, agentsApi); });
 
 const show = (agents = [helper, other], agent = agents[0], onSelect = mock(() => {})) => {
-  render(<MemoryRouter><AgentChat project="p" agents={agents} agent={agent} showList onSelect={onSelect} onChanged={() => {}}/></MemoryRouter>);
+  render(<MemoryRouter><AgentChat project="p" agents={agents} agent={agent} onSelect={onSelect} onChanged={() => {}}/></MemoryRouter>);
   return onSelect;
 };
+
+test("sidebar scopes collaborators, unread counts and pending actions to the right conversation", async () => {
+  const select = mock(() => {});
+  api.conversations = mock(async () => [
+    {conversation:"one", title:"Planning", archived:false, unread:0, last_message_at:at(2), collaborators:["Ben"]},
+    {conversation:"two", title:"Writing", archived:false, unread:3},
+  ]);
+  const feed = {
+    scope:"p",
+    requests:[
+      row("other", {sender_id:2, conversation:"two"}),
+      row("viewer", {sender_id:1, conversation:"two", can_answer:false}),
+      row("decision", {sender_id:1, conversation:"one", approval:{tool:"post",capability:"crm"}}),
+    ],
+    pendingProposals:[row("draft", {sender_id:1, conversation:"two",data:{card:{type:"proposal"}}})],
+  } as unknown as React.ContextType<typeof AgentNewsContext>;
+  render(<AgentNewsContext.Provider value={feed}>
+    <ConversationPicker project="p" agent={helper} value="one" select={select}><div/></ConversationPicker>
+  </AgentNewsContext.Provider>);
+  const first = await screen.findByRole("button",{name:"Planning"});
+  expect(first.textContent).toContain("Ada, Ben");
+  expect(first.querySelector("time")?.dateTime).toBe(at(2));
+  const second=screen.getByRole("button",{name:"Writing"});
+  expect(second.querySelector("time")).toBeNull();
+  expect(second.textContent).toContain("3");
+  expect(screen.queryByText("Needs your answer")).toBeNull();
+  fireEvent.click(screen.getByText("Approval needed"));
+  expect(select).toHaveBeenCalledWith("one","decision");
+  fireEvent.click(screen.getByText("Review draft"));
+  expect(select).toHaveBeenCalledWith("two","draft");
+});
 
 test("the agent writes first, its question is answered in place and a scheduled message is labelled", async () => {
   const question = row("q", { action: "request", from: "ada", to: "@owner", sender_id: 1, recipient_id: 0, status: "pending", message: "Which color?", choices: ["Red", "Blue"], created_at: at(3) });
@@ -68,6 +102,42 @@ test("a question inside an exchange keeps the exchange open", async () => {
   expect(screen.queryByText("Finished without a reply")).toBeNull();
 });
 
+test("moving on clears old chat prompts without answering, hiding work or skipping approvals", async () => {
+  const followup = row("prompt", {action:"request",from:"ada",to:"@owner",parent_id:"first",trace_id:"first",
+    sender_id:1,recipient_id:0,status:"pending",message:"Did you see it?",choices:["Yes","Try again"],created_at:at(1)});
+  api.interactions=mock(async()=>({interactions:[
+    row("next",{message:"New subject",created_at:at(3)}),
+    {...followup,id:"approval",trace_id:"approval",message:"Can I send?",approval:{capability:"mail",tool:"send"}},
+    {...followup,id:"work",trace_id:"work",message:"Which file?",work_id:"item"},
+    followup,
+    row("first",{message:"Draft",status:"pending",lifecycle:"event.settled"}),
+  ]}));
+  api.answer=mock(async()=>followup);
+  api.dismissQuestion=mock(async()=>followup);
+  show();
+  await screen.findByText("New subject");
+  expect(screen.queryByText("Did you see it?")).toBeNull();
+  expect(screen.queryByText("Waiting for your answer")).toBeNull();
+  expect(screen.getByText("Which file?")).toBeTruthy();
+  expect(screen.getByText("Approve")).toBeTruthy();
+  expect(api.answer).not.toHaveBeenCalled();
+  expect(api.dismissQuestion).not.toHaveBeenCalled();
+});
+
+test("dismissing a free text question clears its reply target and leaves no status row",async()=>{
+  const question=row("pending",{action:"request",from:"ada",to:"@owner",status:"pending",message:"Which day?"});
+  api.interactions=mock(async()=>({interactions:[question]}));
+  api.dismissQuestion=mock(async()=>{question.status="cancelled";return question;});
+  api.answer=mock(async()=>question);
+  show();
+  fireEvent.click(await screen.findByText("Dismiss"));
+  await waitFor(()=>expect(screen.queryByText("Which day?")).toBeNull());
+  expect(screen.queryByText("This question is closed.")).toBeNull();
+  expect(screen.queryByText("New message")).toBeNull();
+  expect(api.dismissQuestion).toHaveBeenCalledWith("p","pending");
+  expect(api.answer).not.toHaveBeenCalled();
+});
+
 test("earlier messages stay when new ones arrive", async () => {
   api.interactions = mock(async (_p: string, _t?: string, before?: string) =>
     before ? { interactions: [row("old", { message: "First message" })] } : { interactions: [row("new", { message: "Latest message", created_at: at(5) })], next: "7" });
@@ -82,11 +152,11 @@ test("earlier messages stay when new ones arrive", async () => {
 test("the list shows who wrote or asks, and selects an agent", async () => {
   api.news = mock(async () => ({ interactions: [row("n", { action: "send", sender_id: 2, from: "ben", to: "@owner" })] }));
   const select = show();
-  await screen.findByText("New message");
+  await screen.findByText("Ben · New message");
   api.requests = mock(async () => ({ requests: [row("q", { sender_id: 2 })] }));
   window.dispatchEvent(new Event("apteva:chat-seen"));
-  await screen.findByText("Needs your answer");
-  fireEvent.click(screen.getByText("Ben"));
+  await screen.findByText("Ben · Needs your answer");
+  fireEvent.change(screen.getByLabelText("Current agent"), {target: {value:"2"}});
   expect(select).toHaveBeenCalledWith(other);
 });
 
@@ -97,13 +167,22 @@ test("a stopped agent can be started from the chat", async () => {
   await waitFor(() => expect(instances.start).toHaveBeenCalledWith(1));
 });
 
-test("the next steps add a weekly task, a budget and a connected teammate", async () => {
+test("chat stays focused on messages after the first exchange", async () => {
+  api.interactions = mock(async () => ({ interactions: [row("i", { message: "Hello" })] }));
+  show();
+  await screen.findByText("Hello");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText(/Track as work|Agent setup|Add a teammate|Set a weekly task/)).toBeNull();
+  expect(screen.getByRole("button", {name: "New conversation"})).toBeTruthy();
+});
+
+test("the standalone first steps add a weekly task, a budget and a connected teammate", async () => {
   api.interactions = mock(async () => ({ interactions: [row("i", { message: "Hello" })] }));
   instances.create = mock(async () => {
     doc = { ...doc, agents: { ...(doc.agents as object), ben: { instructions: "Research" } } };
     return other;
   });
-  show([helper]);
+  render(<MemoryRouter><FirstSteps project="p" agent={helper} onChanged={()=>{}} /></MemoryRouter>);
   const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(await screen.findByText("Set a weekly task"));
   type("Task name", "Weekly report");
@@ -174,4 +253,33 @@ test("a late reply stays after the more recent message and quotes its parent",as
   const text=screen.getByRole("log").textContent!;
   expect(text.indexOf("Next question")).toBeLessThan(text.indexOf("Arrived late"));
   expect(text).toContain("Replying to Original");
+});
+
+test("ordinary completed turns show just the question and reply until details are requested", async () => {
+  const input = row("hi", {message:"Hi"});
+  const result = row("hello", {action:"reply", parent_id:input.id, trace_id:input.id,
+    from:"ada", to:"@user", message:"How can I help?", created_at:at(4)});
+  api.interactions = mock(async () => ({interactions:[result, input]}));
+  show([helper]);
+  const log = await screen.findByRole("log");
+  await screen.findByText("How can I help?");
+  expect(log.textContent?.trim()).toBe("HiHow can I help?");
+  expect(log.querySelector("time")).toBeNull();
+  const details = screen.getByRole("button", {name:"Details"});
+  expect(details.getAttribute("aria-haspopup")).toBe("dialog");
+  details.focus();
+  fireEvent.click(details);
+  const dialog = await screen.findByRole("dialog", {name:"Message details"});
+  expect(dialog.getAttribute("aria-modal")).toBe("true");
+  expect(dialog.textContent).toContain("Replied · 4.0s");
+  expect(dialog.querySelector("time")).toBeTruthy();
+  await screen.findByText("Trace hi");
+  expect(log.textContent?.trim()).toBe("HiHow can I help?");
+  fireEvent.keyDown(window, {key:"Escape"});
+  expect(screen.queryByRole("dialog", {name:"Message details"})).toBeNull();
+  expect(document.activeElement).toBe(details);
+  fireEvent.click(details);
+  fireEvent.click(screen.getByRole("button", {name:"Close"}));
+  expect(screen.queryByRole("dialog", {name:"Message details"})).toBeNull();
+  expect(log.textContent?.trim()).toBe("HiHow can I help?");
 });

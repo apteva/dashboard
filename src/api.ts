@@ -1068,9 +1068,7 @@ export interface WorkspaceSetupProposal {
   result?: WorkspaceSetupProposalResult;
 }
 
-export interface SetupAdvice {name:string; instructions:string; answer:string}
 export const workspaceSetup = {
-  advise: (projectId:string,goal:string,draft?:SetupAdvice)=>request<SetupAdvice>("POST",`/projects/${encodeURIComponent(projectId)}/setup/helper`,{goal,draft}),
   get: (projectId: string) => request<WorkspaceSetupDraft>("GET", `/projects/${encodeURIComponent(projectId)}/setup/session`),
   save: (projectId: string, draft: WorkspaceSetupDraft) => request<WorkspaceSetupDraft>("PUT", `/projects/${encodeURIComponent(projectId)}/setup/session`, draft),
   proposal: (projectId: string) => request<WorkspaceSetupProposal>("GET", `/projects/${encodeURIComponent(projectId)}/setup/proposal`),
@@ -1639,8 +1637,6 @@ export interface PlatformHelperStatus {
   activated: boolean;
   state: "inactive" | "stopped" | "running";
   provider_configured: boolean;
-  conversations_installed: boolean;
-  conversations_install_id?: number;
   agent?: Agent;
   built_in_integrations?: BuiltInIntegration[];
 }
@@ -1649,10 +1645,7 @@ export const platformHelper = {
   get: () => request<Agent>("GET", "/platform/helper"),
   status: () => request<PlatformHelperStatus>("GET", "/platform/helper/status"),
   ensureDefault: () => request<PlatformHelperStatus>("POST", "/platform/helper/ensure-default", {}),
-  activate: (installConversations = false) =>
-    request<PlatformHelperStatus>("POST", "/platform/helper/activate", {
-      install_conversations: installConversations,
-    }),
+  activate: () => request<PlatformHelperStatus>("POST", "/platform/helper/activate", {}),
   deactivate: () =>
     request<PlatformHelperStatus>("POST", "/platform/helper/deactivate", {}),
   capabilities: () =>
@@ -5493,8 +5486,12 @@ export interface SystemPreview {
 export type SystemInput = { document: string } | { restore: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
 export interface OperatorUpload { filename: string; mimeType: string; data: string }
-export interface ChatSummary {conversation:string; title:string; archived:boolean; unread:number}
+export interface ChatSummary {last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}
+export type AttentionAlert = {kind: "agent" | "connection" | "app"; id:number; name:string};
+export type InboxRequests = {requests:Interaction[]; proposals?:Interaction[]; alerts?:AttentionAlert[]};
 export interface Interaction {
+  install_id?: number;
+  data?: Record<string, unknown>;
   user_id?:number;
   can_answer?: boolean;
   tracked_work_id?: string;
@@ -5712,24 +5709,31 @@ export const projectSystems = {
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
   answers: (id:string, before="")=>request<{items:{question:Interaction;answer:Interaction}[];next?:string}>("GET",systemPath(id)+"/requests?answered=1&after="+encodeURIComponent(before)),
-  requests: async (id: string) => {
-    const requests: Interaction[] = [];
+  requests: async (id: string): Promise<InboxRequests> => {
+    const out: InboxRequests = {requests:[]};
     let after: string | undefined;
     do {
-      const page: { requests: Interaction[]; next?: string } = await request("GET", systemPath(id) + "/requests" + (after ? "?after=" + encodeURIComponent(after) : ""));
-      requests.push(...(page.requests ?? []));
+      const page: InboxRequests & {next?:string} = await request("GET", systemPath(id) + "/requests" + (after ? "?after=" + encodeURIComponent(after) : "?attention=1"));
+      if (!after) { out.proposals=page.proposals; out.alerts=page.alerts; }
+      out.requests.push(...(page.requests ?? []));
       after = page.next;
     } while (after);
-    return { requests };
+    return out;
   },
+  reviewProposal: (id:string, message:string, review:{action:"dismiss"|"reopen"; version:number; values?:Record<string,string>}) =>
+    request<Interaction>("POST", systemPath(id) + "/requests", {id:message,review}),
+  dismissQuestion: (id:string, message:string) => request<Interaction>("POST", systemPath(id) + "/requests", {id:message,dismiss:true}),
   answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
   /** What agents told the owner while nobody waited for it. */
   news: (id: string) => request<{interactions: Interaction[]}>("GET", systemPath(id) + "/news"),
   schedules: (id: string) => request<{schedules: ScheduleStatus[]}>("GET", systemPath(id) + "/schedules"),
   runTrigger: (id: string, trigger: string) => request<Interaction>("POST", systemPath(id) + "/schedules", {trigger}),
   budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),
+  chatPreview: (id: string, agent: number, conversation: string) =>
+    request<Record<string, string>>("GET", systemPath(id) + "/conversations?" +
+      new URLSearchParams({ agent_id: String(agent), preview: "1", conversation })),
   conversations: (id:string, agent:number, q="") => request<ChatSummary[]>("GET",systemPath(id)+"/conversations?"+new URLSearchParams({agent_id:String(agent),q})),
-  changeConversation: (id:string, agent:number, change:{action:"create"|"rename"|"archive"|"restore"|"read"; conversation?:string; title?:string; message?:string}) =>
+  changeConversation: (id:string, agent:number, change:{action:"create"|"rename"|"archive"|"restore"|"read"|"stop"|"clear"|"delete"; confirm?:boolean; conversation?:string; title?:string; message?:string}) =>
     request<{conversation:string}>("POST",systemPath(id)+"/conversations?agent_id="+agent,change),
   interactions: (id: string, trace = "", before = "", mineWith?: number, conversation?:string) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,

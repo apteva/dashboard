@@ -10,12 +10,15 @@ import {
   type WorkItem,
   type WorkUpdate,
 } from "../../api";
-import { OwnerRequest } from "../../components/OwnerRequest";
+import { AttentionCards } from "../../components/AttentionCards";
+import { ProjectAlerts } from "../../components/AlertRows";
+import { CardSummary } from "../../components/MessageCard";
+import { ProposalCard } from "../../components/ProposalCard";
 import { MessageFiles } from "../../components/MessageFiles";
 import { InteractionTrace } from "../../components/InteractionTrace";
 import { useAppEvents } from "../../hooks/useAppEvents";
 import { NativeFiles, readUploads } from "../../components/NativeFiles";
-import { AgentNewsContext } from "../../hooks/useAgentNews";
+import { AgentNewsContext, isDismissed } from "../../hooks/useAgentNews";
 import { useSystemRecovery } from "../../hooks/useSystemRecovery";
 import { workURL, chatURL } from "../../utils/nativeLinks";
 import { Field, button, muted } from "./SystemFields";
@@ -37,8 +40,14 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
   const [localNews, setNews] = useState<Interaction[]>([]);
   const [limited, setLimited] = useState(false);
   const [runtime, setRuntime] = useState<SystemRuntime>();
-  const [localRequests, setRequests] = useState<Interaction[]>();
-  const requests=feed?.requests??localRequests;
+  const [localRequests, setRequests] = useState<Awaited<ReturnType<typeof projectSystems.requests>>>();
+  const source=feed ?? localRequests;
+  const requests=source?.requests;
+  const proposals=inbox ? (source?.proposals ?? []) : [];
+  const pendingProposals=proposals.filter(x=>!isDismissed(x));
+  const dismissed=proposals.filter(isDismissed);
+  const alerts=inbox ? (source?.alerts ?? []) : [];
+  const pending=(requests?.length ?? 0)+pendingProposals.length+alerts.length;
   const news=feed?.news??localNews;
   const [decisionCursor, pageDecisions] = useState("");
   const [nextDecisions, setNextDecisions] = useState<string>();
@@ -85,7 +94,7 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
         } else setError(e instanceof Error ? e.message : String(e));
       });
     }
-    if(!feed)load(projectSystems.requests(projectId), data=>setRequests(data.requests));
+    if(!feed)load(projectSystems.requests(projectId), setRequests);
     load(projectSystems.approvals(projectId,decisionCursor), data=>{
       setApprovals(data.approvals ?? []);
       setNextDecisions(data.next);
@@ -145,14 +154,18 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
         {visible("Needs you") && requests && (
           <section className="space-y-3" aria-label={tr("Needs you")}>
             <h2 className="text-base font-bold">
-              {tr("Needs you")} {!!requests.length && <span className="ml-1 text-sm text-accent">{requests.length}</span>}
+              {tr("Needs you")} {!!pending && <span className="ml-1 text-sm text-accent">{pending}</span>}
             </h2>
-            {!requests.length && <p className={muted}>{tr("Nothing waits for you.")}</p>}
-            {requests.map((x) => (
-              <OwnerRequest showChat canOpenWork={!limited && !!items} key={x.id} x={x} from={x.app || name(x.from)} projectId={projectId} done={reload} />
-            ))}
+            {!pending && <p className={muted}>{tr("Nothing waits for you.")}</p>}
+            <AttentionCards requests={requests} proposals={pendingProposals} alerts={alerts} name={name}
+              project={projectId} done={reload} canOpenWork={!limited && !!items} />
           </section>
         )}
+        {inbox && visible("History") && !!dismissed.length && <section className="space-y-3">
+          <h2 className="font-bold">{tr("Dismissed proposals")}</h2>
+          {dismissed.map(note=><ProposalCard key={note.id} note={note} project={projectId} inbox/>)}
+        </section>}
+        {inbox && visible("Updates") && <ProjectAlerts project={projectId} requests={requests ?? []}/>}
         {inbox && visible("Updates") && news.some(x => !x.work_id || x.action === "send") && (
           <section className="space-y-3">
             <h2 className="text-base font-bold">{tr("Team updates")}</h2>
@@ -160,6 +173,7 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
               <article key={x.id} className="space-y-2 rounded-lg border border-border bg-bg-card p-4 text-sm">
                 <div className="flex items-center justify-between"><strong>{name(x.from)}</strong><time className={muted}>{when(x.created_at)}</time></div>
                 <p className="whitespace-pre-wrap break-words">{x.message}</p>
+                <CardSummary note={x} />
                 <MessageFiles projectId={limited || !items ? undefined : projectId} files={x.files}/>
                 {!limited && x.sender_id && <a className="text-xs text-accent" href={chatURL(projectId,x.sender_id,x.trace_id,x.conversation)}>{tr("Open chat")}</a>}
               </article>
@@ -218,7 +232,7 @@ export function SystemWork({ projectId, inbox=false, focus="" }: { projectId: st
             </div>
           </section>
         )}
-        {inbox&&((filter==="History"&&!answers?.items?.length&&!past.length)||(filter==="Updates"&&!news.length))&&<p className={muted}>{tr("No items here yet.")}</p>}
+        {inbox&&filter==="History"&&!answers?.items?.length&&!past.length&&!dismissed.length&&<p className={muted}>{tr("No items here yet.")}</p>}
         {inbox&&visible("History")&&!!answers?.items?.length&&<section className="space-y-3">
           <h2 className="font-bold">{tr("Answered questions")}</h2>
           {answers.items.map(({question:q,answer:a})=><article key={q.id} className="space-y-2 rounded-xl border border-border bg-bg-card p-4 text-sm">

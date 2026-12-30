@@ -26,10 +26,12 @@ import {
   type Agent,
   type PlatformStatus,
 } from "../api";
+import { DesktopSidebar } from "./DesktopSidebar";
 import { NewAgentButton } from "./NewAgentButton";
 import { AgentNewsContext, useAgentNews } from "../hooks/useAgentNews";
 import { AgentMark } from "./AgentMark";
-import { RealtimeVoiceDock } from "../state/RealtimeVoiceContext";
+import { limitedConnections } from "../state/sharedUpdates";
+import { RealtimeVoiceDock, useRealtimeVoice } from "../state/RealtimeVoiceContext";
 import { ChatAssistantDock } from "./chat/ChatAssistantDock";
 import {
   preferredSidebarAppNames,
@@ -48,10 +50,9 @@ const SIDEBAR_APPS_VISIBLE = 5;
 type PlatformNavIcon = "dashboard" | "pages" | "agents" | "chat" | "inbox" | "work" | "testing" | "changes" | "integrations" | "apps" | "skills" | "usage" | "settings";
 
 const platformNavIcons: Record<string, PlatformNavIcon> = {
-  "/": "dashboard",
+  "/dashboard": "dashboard",
   "/agents": "agents",
   "/conversations": "chat",
-  "/apps/conversations/page": "chat",
   "/work": "work",
   "/inbox": "inbox",
   "/testing": "testing",
@@ -75,7 +76,7 @@ export function Layout() {
   const [platformStatus, setPlatformStatus] = useState<PlatformStatus | null>(
     null,
   );
-  const [helperActivated, setHelperActivated] = useState(false);
+  const [helperAgent, setHelperAgent] = useState<Agent>();
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   // Sidebar APPS overflow toggle. Default collapsed so a long
   // install list (~22 apps in the boot we saw) doesn't push the
@@ -123,6 +124,10 @@ export function Layout() {
     .map((page) => ({ to: `/pages/${encodeURIComponent(page.id)}?${page.scope === "global" || !currentProject ? "scope=global" : `project=${encodeURIComponent(currentProject.id)}`}`, label: page.title }));
   const [sidebarAppsOpen, setSidebarAppsOpen] = useState(false);
   const location = useLocation();
+  const inChat = location.pathname === "/" || location.pathname === "/conversations";
+  const voiceActive = !!useRealtimeVoice().session;
+  // Native Chat listens to system events. Keep a telemetry slot for live voice.
+  const skipTelemetry = inChat && !voiceActive && limitedConnections();
   const { user, logout } = useAuth();
   const selectedProject=user && !allProjects ? currentProject?.id : undefined;
   const chatNews = useAgentNews(selectedProject);
@@ -135,6 +140,10 @@ export function Layout() {
   const chooseSidebarScope = (value: string) => {
     if (value === ALL_PROJECTS_VALUE) selectAllProjects();
     else setCurrentProject(projects.find((p) => p.id === value) || null);
+    // Agent, thread and creation links belong to the previous project.
+    if (location.pathname === "/conversations" && location.search) {
+      navigate("/conversations", { replace: true });
+    }
     const params = new URLSearchParams(location.search);
     if (location.pathname === "/changes" || location.pathname === "/testing") {
       const tab = params.get("tab");
@@ -180,6 +189,7 @@ export function Layout() {
   }, []);
   const [sidebarAgents, setSidebarAgents] = useState<Agent[]>([]);
 
+  const recipients = helperAgent && currentProject ? [{...helperAgent,project_id:currentProject.id}, ...sidebarAgents] : sidebarAgents;
   const sidebarScope = useRef(currentProject?.id);
   sidebarScope.current = currentProject?.id;
   const sidebarPending = useRef(new Set<string>());
@@ -252,13 +262,13 @@ export function Layout() {
     if (!user) return;
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(location.search);
-    const workspace = location.pathname === "/" || location.pathname.startsWith("/pages/") || (location.pathname === "/settings" && params.get("tab") === "pages");
+    const workspace = location.pathname === "/dashboard" || location.pathname.startsWith("/pages/") || (location.pathname === "/settings" && params.get("tab") === "pages");
     const requested = params.get("project");
     const requestedKnown = workspace && projects.some(project => project.id === requested);
     const selected = requestedKnown ? requested : currentProject?.id;
     const global = (workspace && params.get("scope") === "global") || (allProjects && !requestedKnown);
-    window.__aptevaTelemetryBus?.setProjectId(global ? "*" : selected ?? null);
-  }, [user, currentProject?.id, allProjects, projects, location.pathname, location.search]);
+    window.__aptevaTelemetryBus?.setProjectId(skipTelemetry ? null : global ? "*" : selected ?? null);
+  }, [user, currentProject?.id, allProjects, projects, location.pathname, location.search, skipTelemetry]);
 
   // Pull the platform-update status so the sidebar version footer can
   // show "update available" inline with the current version. The
@@ -274,13 +284,13 @@ export function Layout() {
 
   const refreshHelperAvailability = useCallback(() => {
     if (!user) {
-      setHelperActivated(false);
+      setHelperAgent(undefined);
       return;
     }
     platformHelper
       .status()
-      .then((status) => setHelperActivated(status.activated))
-      .catch(() => setHelperActivated(false));
+      .then((status) => setHelperAgent(status.activated ? status.agent : undefined))
+      .catch(() => setHelperAgent(undefined));
   }, [user]);
 
   useEffect(() => {
@@ -380,16 +390,13 @@ export function Layout() {
       suggested?: boolean;
     }[]
   >([]);
-  // Chat is always in the menu. The Conversations app takes over its page.
-  const [chatPage, setChatPage] = useState("/conversations");
-  const [nativeChat, setNativeChat] = useState(false);
   const primaryNav = [
-    { to: "/", label: t("nav.dashboard"), section: "nav.dashboard" },
-    { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
-    { to: chatPage, label: t("nav.chat"), section: "nav.agents", badge: (nativeChat && chatNews.unread()) || undefined },
+    { to: "/conversations", label: t("nav.chat"), badge: chatNews.unread() || undefined },
     { to: "/inbox", label: tr("Inbox"), badge: chatNews.asks() || undefined },
     { to: "/work", label: t("nav.work") },
-    { to: "/testing", label: t("nav.testing"), section: "nav.agents", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
+    { to: "/agents", label: t("nav.agents"), section: "nav.agents" },
+    { to: "/dashboard", label: t("nav.dashboard"), section: "nav.dashboard" },
+    { to: "/testing", label: t("nav.testing"), section: "nav.testing", badge: (failures + (summary.health?.pending_proposals ?? 0)) || undefined },
   ].filter((item) => !item.section || shows(item.section as AudienceSection));
   // Fetch epoch — every effect run bumps this and only the latest run
   // is allowed to write state. Without this, an in-flight unfiltered
@@ -404,8 +411,6 @@ export function Layout() {
     // which returns EVERY install (cross-project leak in the sidebar).
     if (!currentProject?.id) {
       setAppNav([]);
-      setNativeChat(false);
-      setChatPage("/conversations");
       return;
     }
     const epoch = ++fetchEpochRef.current;
@@ -413,7 +418,6 @@ export function Layout() {
       .list(currentProject.id, undefined, { omit: APP_NAV_OMIT })
       .then((rows) => {
         if (epoch !== fetchEpochRef.current) return; // stale response
-        setNativeChat(!rows.some((r) => r.name === "conversations"));
         const out: {
           name: string;
           to: string;
@@ -423,8 +427,8 @@ export function Layout() {
           suggested?: boolean;
         }[] = [];
         const seen = new Set<string>();
-        let chat = "/conversations";
         for (const r of rows) {
+          if (r.name === "conversations") continue;
           if (r.status !== "running" && !r.serving) continue;
           for (const p of r.ui_panels || []) {
             if (p.slot !== "project.page") continue;
@@ -435,10 +439,6 @@ export function Layout() {
             // any future cross-project leak from the API.
             if (seen.has(to)) continue;
             seen.add(to);
-            if (r.name === "conversations") {
-              chat = to;
-              continue;
-            }
             out.push({
               name: r.name,
               to,
@@ -450,7 +450,6 @@ export function Layout() {
           }
         }
         setAppNav(out);
-        setChatPage(chat);
       })
       .catch(() => {
         if (epoch !== fetchEpochRef.current) return;
@@ -479,7 +478,6 @@ export function Layout() {
   const pinnedAppNav = appNav.filter((item) => pinnedAppNames.has(item.name));
   const sidebarQuery = new URLSearchParams(location.search);
   const selectedSidebarAgentID = sidebarQuery.get("agent");
-  const creatingPersonalAgent = sidebarQuery.get("new") === "1";
 
   // Flat list — only used for "is this entry's path a prefix of
   // another's" active-link disambiguation. Doesn't change rendering.
@@ -518,8 +516,10 @@ export function Layout() {
             type="button"
             onClick={toggleSidebarCollapsed}
             className="h-9 w-9 inline-flex shrink-0 items-center justify-center rounded text-text-muted hover:text-text hover:bg-bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
-            title={compact ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={compact ? t("nav.expandSidebar") : "Collapse sidebar"}
+            aria-expanded={!compact}
+            data-sidebar-hint={compact ? t("nav.expandSidebar") : undefined}
+            title={compact ? undefined : "Collapse sidebar"}
           >
             <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -536,81 +536,64 @@ export function Layout() {
           "(shared)" tag so the picker UI signals "you're peeking
           into someone else's workspace." */}
       {projects.length > 0 && (
-        <div data-tour="workspace" className="px-3 py-3 border-b border-border">
-          {compact ? (
-            <button
-              type="button"
-              onClick={toggleSidebarCollapsed}
-              className="relative h-10 w-10 inline-flex items-center justify-center rounded-lg bg-bg-input text-text-muted hover:text-text"
-              aria-label={`Select project: ${scopeName || "none"}`}
-              title={scopeName || "Select project"}
-            >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 6h6l2 2h10v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-              </svg>
-              {scopeColor && (
-                <span
-                  data-testid="project-color"
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full"
-                  style={{ backgroundColor: scopeColor }}
-                />
-              )}
-            </button>
-          ) : (
-            <div className="relative">
-              {scopeColor && (
-                <span
-                  data-testid="project-color"
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
-                  style={{ backgroundColor: scopeColor }}
-                />
-              )}
-              <select
-                aria-label="Project"
-                value={allProjects ? ALL_PROJECTS_VALUE : currentProject?.id || ""}
-                onChange={(e) => chooseSidebarScope(e.target.value)}
-                className={`w-full bg-bg-input border border-border rounded-lg ${scopeColor ? "pl-8" : "pl-3"} pr-3 py-2 text-sm text-text focus:outline-none focus:border-accent`}
+        <div data-tour="workspace" className="border-b border-border px-3 py-3">
+          <div className={compact ? "group relative h-10 w-10" : "relative"}>
+            {compact ? (
+              <span
+                aria-hidden="true"
+                className="grid h-full w-full place-items-center rounded-lg border text-base font-bold text-text group-focus-within:border-2 motion-safe:transition-transform motion-safe:group-hover:scale-105"
+                style={{
+                  borderColor: scopeColor || "var(--color-border)",
+                  backgroundColor: `color-mix(in srgb, ${scopeColor || "var(--color-accent)"} 22%, transparent)`,
+                }}
               >
-                {canSelectAll && <>
-                  <option value={ALL_PROJECTS_VALUE}>All projects</option>
-                  <option disabled value="">──────────</option>
-                </>}
-                {projects.map((p) => {
-                  const mine = !!user && p.user_id === user.id;
-                  return (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                      {mine ? "" : " (shared)"}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          )}
+                {allProjects ? <SidebarPlatformIcon name="pages" /> : Array.from(scopeName.trim())[0]?.toLocaleUpperCase()}
+              </span>
+            ) : scopeColor && (
+              <span
+                data-testid="project-color"
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                style={{ backgroundColor: scopeColor }}
+              />
+            )}
+            <select
+              aria-label={compact ? t("nav.switchProject") : "Project"}
+              data-sidebar-hint={compact ? t("nav.switchProject") : undefined}
+              data-sidebar-detail={scopeName}
+              value={allProjects ? ALL_PROJECTS_VALUE : currentProject?.id || ""}
+              onChange={(e) => chooseSidebarScope(e.target.value)}
+              className={compact ? "absolute inset-0 h-full w-full cursor-pointer opacity-0" : `w-full bg-bg-input border border-border rounded-lg ${scopeColor ? "pl-8" : "pl-3"} pr-3 py-2 text-sm text-text focus:outline-none focus:border-accent`}
+            >
+              {canSelectAll && <>
+                <option value={ALL_PROJECTS_VALUE}>All projects</option>
+                <option disabled value="">──────────</option>
+              </>}
+              {projects.map((p) => {
+                const mine = !!user && p.user_id === user.id;
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {mine ? "" : " (shared)"}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
         </div>
       )}
 
-      {/* Primary call-to-action — building a new agent is the
-          highest-frequency creative action in the app, so it sits
-          above the nav rail (not behind a "go to Agents → click +"
-          two-step). Filled accent so it stays the focal point of
-          the sidebar regardless of which page is selected. */}
-      {/* One shared CTA slot. Personal points it at the focused creation
-          state; Business and Developer point at the advanced wizard. */}
-      <div className="px-3 py-3 border-b border-border">
-        <NewAgentButton
-          to={audience === "personal" ? "/?new=1" : "/agents/new"}
-          label={t("nav.newAgent")}
-          onClick={() => {
-            if (mobile) setMobileNavOpen(false);
-          }}
-          className={compact ? "" : "w-full"}
-          iconOnly={compact}
-          title={t("nav.newAgentTitle")}
-        />
-      </div>
+      {!inChat && (
+        <div className="px-3 py-3 border-b border-border">
+          <NewAgentButton
+            label={t("nav.newAgent")}
+            onClick={() => { if (mobile) setMobileNavOpen(false); }}
+            className={compact ? "" : "w-full"}
+            iconOnly={compact}
+            title={t("nav.newAgentTitle")}
+          />
+        </div>
+      )}
 
       <div className="flex-1 py-3 overflow-y-auto">
         {/* Primary group — the platform's daily-use verbs.
@@ -633,21 +616,17 @@ export function Layout() {
         {audience === "personal" && (
           <div data-tour="personal-agents">
             <SidebarSectionHeader label={t("nav.agents")} compact={compact} />
-            {sidebarAgents.map((agent) => (
+            {recipients.map((agent) => (
               <SidebarAgentLink
                 key={agent.id}
                 agent={agent}
                 compact={compact}
                 pending={chatNews.requests.filter(x=>x.sender_id===agent.id&&x.can_answer!==false)}
-                active={
-                  (location.pathname === "/" || location.pathname === "/conversations") &&
-                  selectedSidebarAgentID === String(agent.id) &&
-                  !creatingPersonalAgent
-                }
+                active={inChat && selectedSidebarAgentID === String(agent.id)}
                 onNavigate={mobile ? () => setMobileNavOpen(false) : undefined}
               />
             ))}
-            {sidebarAgents.length === 0 && !compact && (
+            {recipients.length === 0 && !compact && (
               <div className="px-5 py-2 text-xs text-text-dim">No agents yet</div>
             )}
           </div>
@@ -712,7 +691,7 @@ export function Layout() {
                     onClick={() => setSidebarAppsOpen(true)}
                     className={compact ? "mx-2 flex h-10 w-12 items-center justify-center rounded-lg text-lg text-text-muted hover:bg-bg-hover hover:text-text" : "w-full px-5 py-2 text-left text-xs text-text-dim hover:text-text"}
                     aria-label={compact ? "Choose preferred apps" : undefined}
-                    title={compact ? "Choose preferred apps" : undefined}
+                    data-sidebar-hint={compact ? "Choose preferred apps" : undefined}
                   >
                     {compact ? "+" : "Choose preferred apps…"}
                   </button>
@@ -753,7 +732,8 @@ export function Layout() {
           onClick={toggleSidebarCollapsed}
           className="h-14 border-t border-border flex items-center justify-center text-text-muted hover:text-text hover:bg-bg-hover"
           aria-label={`Open account menu for ${user.email}`}
-          title={user.email}
+          data-sidebar-hint={t("nav.account")}
+          data-sidebar-detail={user.email}
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="8" r="3" />
@@ -786,9 +766,9 @@ export function Layout() {
     <HostUIProvider scope={`${location.key}:${allProjects ? ALL_PROJECTS_VALUE : currentProject?.id || ""}`}>
     <div className="app-shell flex h-dvh min-h-dvh bg-bg overflow-hidden">
       {/* Sidebar */}
-      <nav className={`hidden md:flex shrink-0 border-r border-border flex-col transition-[width] duration-200 ${sidebarCollapsed ? "w-16" : "w-56"}`} aria-label="Main navigation">
+      <DesktopSidebar collapsed={sidebarCollapsed}>
         {renderSidebar(false)}
-      </nav>
+      </DesktopSidebar>
 
       {mobileNavOpen && (
         <div
@@ -1042,10 +1022,11 @@ function SidebarLink({
       data-tour={`nav-${item.to}`}
       end={item.to === "/" || isPrefixOfAnother}
       onClick={onNavigate}
-      title={compact ? item.label : undefined}
-      aria-label={compact ? item.label : undefined}
+      data-sidebar-hint={compact ? item.label : undefined}
+      data-sidebar-detail={compact && item.badge ? String(item.badge) : undefined}
+      aria-label={compact ? item.label + (item.badge ? " · " + item.badge : "") : undefined}
       className={({ isActive }) =>
-        `flex items-center gap-2 text-sm transition-colors ${compact ? "mx-2 h-10 justify-center rounded-lg px-0" : "px-5 py-2"} ${
+        `flex items-center gap-2 text-sm transition-colors ${compact ? "relative mx-2 h-10 justify-center rounded-lg px-0 focus-visible:ring-2 focus-visible:ring-accent" : "px-5 py-2"} ${
           isActive
             ? compact ? "text-accent bg-bg-hover ring-1 ring-accent/30" : "text-accent bg-bg-hover border-r-2 border-accent"
             : "text-text-muted hover:text-text hover:bg-bg-hover"
@@ -1065,7 +1046,7 @@ function SidebarLink({
         <SidebarPlatformIcon name={platformIcon} compact={compact} />
       ) : null}
       <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
-      {item.badge && <span className={compact ? "sr-only" : "ml-auto rounded-md bg-accent/10 text-accent text-xs px-2 py-0.5 tabular-nums"}>{item.badge}</span>}
+      {!!item.badge && <span aria-hidden={compact || undefined} className={compact ? "absolute right-1 top-1 h-2 w-2 rounded-full bg-accent ring-1 ring-bg" : "ml-auto rounded-md bg-accent/10 text-accent text-xs px-2 py-0.5 tabular-nums"}>{!compact && item.badge}</span>}
     </NavLink>
   );
 }
@@ -1117,9 +1098,10 @@ function SidebarAgentLink({
 }) {
   return (
     <Link
-      to={pending.length===1 && agent.project_id ? chatURL(agent.project_id,agent.id,pending[0].trace_id,pending[0].conversation) : `/?agent=${agent.id}`}
+      to={pending.length===1 && agent.project_id ? chatURL(agent.project_id,agent.id,pending[0].trace_id,pending[0].conversation) : `/conversations?agent=${agent.id}`}
       onClick={onNavigate}
-      title={compact ? agent.name : undefined}
+      data-sidebar-hint={compact ? agent.name : undefined}
+      data-sidebar-detail={compact ? (pending.length ? tr("Needs your answer") : agent.status === "running" ? tr("Ready") : agent.status) : undefined}
       aria-label={compact ? agent.name : undefined}
       className={`mx-2 mb-1 flex items-center gap-2.5 rounded-lg transition-colors ${compact ? "h-10 justify-center px-0" : "px-3 py-2"} ${
         active

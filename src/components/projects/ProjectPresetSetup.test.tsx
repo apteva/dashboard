@@ -64,8 +64,8 @@ describe("ProjectPresetSetup", () => {
     const personal = await screen.findByRole("button", { name: "Personal" });
     expect(screen.getByRole("button", { name: /Personal assistant/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Lead-generation business/ })).toBeNull();
-    expect(screen.queryByText("Inbox")).toBeNull();
-    expect(screen.getAllByText(/1 widget/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Inbox").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/2 widgets/).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Research and qualify prospects").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText(/Included setup/));
     expect(screen.getAllByText("Recent activity").length).toBeGreaterThan(0);

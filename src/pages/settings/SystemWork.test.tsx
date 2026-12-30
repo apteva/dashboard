@@ -299,7 +299,7 @@ test("Inbox lets a designated viewer answer without editor access", async()=>{
   globalThis.fetch=(async(input,init)=>{
     const url=String(input);
     if(/system\/(runtime|work|budgets)/.test(url))return new Response("insufficient role on project",{status:403});
-    if(url.endsWith("/requests") && init?.method!=="POST")return Response.json({requests:[request({id:"mine",to:"@anna",message:"Which gate?",can_answer:true})]});
+    if(url.endsWith("/requests?attention=1") && init?.method!=="POST")return Response.json({requests:[request({id:"mine",to:"@anna",message:"Which gate?",can_answer:true})]});
     return inherited(input,init);
   }) as typeof fetch;
   render(<SystemWork projectId="p" inbox/>);

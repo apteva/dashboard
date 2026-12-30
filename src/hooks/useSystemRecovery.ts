@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { appEventsStreamOpen } from "./useAppEvents";
+import { appEventsStreamOpen, resumeSystemStream } from "./useAppEvents";
 
 // Replay is bounded. A reconnect always needs a fresh durable snapshot.
 export function useSystemRecovery(project: string | undefined, reload: () => void) {
@@ -7,7 +7,11 @@ export function useSystemRecovery(project: string | undefined, reload: () => voi
   latest.current = reload;
   useEffect(() => {
     if (!project) return;
-    const visible = () => { if (!document.hidden) latest.current(); };
+    const visible = () => {
+      if (document.hidden) return;
+      if (navigator.onLine !== false) resumeSystemStream(project);
+      latest.current();
+    };
     const reconnected = (e:Event) => {
       if ((e as CustomEvent).detail?.projectId === project) visible();
     };

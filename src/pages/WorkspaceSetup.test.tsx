@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { apps, auth, integrations, projectPresets, skills, workspaceSetup, platformHelper, instances, type WorkspaceSetupDraft } from "../api";
-import { SetupFlow, workspaceSetupConversationSettings } from "./WorkspaceSetup";
+import { SetupFlow } from "./WorkspaceSetup";
 
 const originalFetch = globalThis.fetch;
 const originalEventSource = globalThis.EventSource;
@@ -39,13 +39,6 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; globalThis.EventSource = originalEventSource; for (const { target, values } of originals) Object.assign(target, values); });
 
-test("the dedicated setup conversation hides page context presentation only", () => {
-  expect(workspaceSetupConversationSettings).toMatchObject({
-    display_mode: "single",
-    show_page_context: false,
-  });
-});
-
 test("starts in the audience category, searches across categories, and has no provisioning side effects", async () => {
   mount();
   await screen.findByRole("button", { name: /Lead generation/ });
@@ -76,18 +69,6 @@ test("manual preset setup previews first and applies edited agent configuration"
   expect(finish).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Talk to Lead assistant" }));
   await waitFor(() => expect(finish).toHaveBeenCalledWith("/conversations?agent=11", "business"));
-});
-
-test("starting simple opens the first agent form without apps, a preset or Helper", async () => {
-  saved = { category: "business", preset_id: "", description: "", mode: "choice" };
-  const finish = mock(async (_destination: string) => {});
-  mount(finish);
-  const start = await screen.findByRole("button", { name: /Start simple/ });
-  await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(start);
-  await waitFor(() => expect(finish).toHaveBeenCalledWith("/conversations?new=1", "business"));
-  expect(auth.prepareOnboarding).not.toHaveBeenCalled();
-  expect(projectPresets.apply).not.toHaveBeenCalled();
 });
 
 test("partial failures remain visible and retries reuse the same preset", async () => {
@@ -127,40 +108,24 @@ test("saving failure blocks creation and allows retry", async () => {
 });
 
 
-test("setup begins with a mode choice and manual opens presets", async () => {
+test("the optional presets page bypasses the old setup choices and does not install Conversations", async () => {
   saved.mode = "choice";
   mount();
-  await screen.findByRole("button", { name: /Configure with AI/ });
-  expect(screen.queryByRole("searchbox")).toBeNull();
-  expect(platformHelper.activate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: /Explore presets/ }));
   await screen.findByRole("searchbox", { name: "Search presets" });
-  expect(String(saved.mode)).toBe("browse");
-  fireEvent.click(screen.getByRole("button", { name: "← Setup options" }));
-  await screen.findByRole("button", { name: /Configure with AI/ });
-  expect(String(saved.mode)).toBe("choice");
+  expect(screen.queryByText("Configure with AI")).toBeNull();
+  expect(screen.queryByText(/Advanced setup with Conversations/)).toBeNull();
+  expect(auth.prepareOnboarding).not.toHaveBeenCalled();
+  expect(platformHelper.activate).not.toHaveBeenCalled();
+  expect(projectPresets.apply).not.toHaveBeenCalled();
 });
 
-test("AI is offered only when connected", async () => {
-  saved.mode = "choice";
-  auth.onboardingStatus = mock(async () => ({ project_id: "p", provider_configured: false, can_manage_provider: true }));
+test("an existing Helper draft can return to presets after a load error", async () => {
+  saved.mode = "ai";
   mount();
-  await screen.findByRole("button", { name: /Explore presets/ });
-  expect((screen.getByRole("button", { name: /Configure with AI/ }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByRole("link", { name: "Connect AI" }).getAttribute("href")).toBe("/onboarding?provider=1");
-});
-
-test("AI failure stays on the conversation branch with retry and back", async () => {
-  saved.mode = "choice";
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: /Advanced setup with Conversations/ }));
   await screen.findByRole("alert");
-  expect(String(saved.mode)).toBe("ai");
-  expect(screen.queryByRole("searchbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "← Setup options" }));
-  await screen.findByRole("button", { name: /Explore presets/ });
+  fireEvent.click(screen.getByRole("button", { name: "← Presets" }));
+  await screen.findByRole("searchbox", { name: "Search presets" });
 });
-
 
 test("completion failure keeps the created setup available to retry", async () => {
   saved = { category: "business", preset_id: business.id, description: "Research clinics", mode: "manual" };
@@ -214,7 +179,7 @@ test("reload preserves the chosen interface rather than taking the preset defaul
 function mockHelperConversation() {
   globalThis.EventSource = class { onopen = null; onmessage = null; onerror = null; close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof EventSource;
   saved.mode = "ai";
-  platformHelper.status = mock(async () => ({activated:true, state:"running" as const, provider_configured:true, conversations_installed:true}));
+  platformHelper.ensureDefault = mock(async () => ({activated:true, state:"running" as const, provider_configured:true,agent:{id:99, name:"Apteva Helper",kind:"platform_helper",status:"running"} as any}));
   platformHelper.get = mock(async () => ({id:99, name:"Apteva Helper",status:"running"}) as any);
   apps.list = mock(async () => [{install_id:7,name:"conversations",display_name:"Conversations",description:"Agent conversations",icon:"/icons/conversations.svg",icon_style:"image",version:"1.0.0",project_id:"",status:"running",surfaces:{mcp_tool_count:2,mcp_tool_names:["conversation_list","conversation_send"],skill_count:1},ui_components:[{name:"agent-conversations",entry:"/ui/Chat.mjs",slots:["dashboard.build"]}]}] as any);
   apps.marketplace = mock(async () => ({registry_url:"local",apps:[{name:"conversations",display_name:"Conversations",description:"Agent conversations",icon:"/icons/conversations.svg",icon_style:"image",version:"1.0.0",author:"Apteva",repo:"",manifest_url:"",tags:[],official:true,category:"communication",installed:true,builtin:true,surfaces:{mcp_tool_count:2,mcp_tool_names:["conversation_list","conversation_send"],skill_count:1}}]}) as any);
@@ -240,9 +205,11 @@ function mockHelperConversation() {
     },
     ...(applied ? { result: { agents: [{ id: 11, name: "Lead assistant", status: "running" }], warnings: [] } } : {}),
   }));
-  globalThis.fetch = mock(async (url) => String(url).includes("/ui/contributions")
-    ? Response.json({contributions:[{app:"conversations",component:"agent-conversations",eligible:true}]})
-    : Response.json({id:"setup-chat"})) as unknown as typeof fetch;
+  globalThis.fetch = mock(async (url) => {
+    if(String(url).includes("/system/interactions")) return Response.json({interactions:[]});
+    if(String(url).includes("/system/conversations")) return Response.json([]);
+    return Response.json({});
+  }) as unknown as typeof fetch;
 }
 
 test("AI review reads the real staged workspace and never completes before activation", async () => {
@@ -283,20 +250,4 @@ test("AI review waits until Helper has created a real agent", async () => {
   await waitFor(() => expect(reviewButton.disabled).toBe(true));
   expect(screen.queryByRole("button", {name:"Confirm and activate"})).toBeNull();
   expect(finish).not.toHaveBeenCalled();
-});
-
-test("native Helper only drafts text until reviewed and creates without any apps",async()=>{
-  saved.mode="choice";
-  workspaceSetup.advise=mock(async()=>({name:"Writer",instructions:"Prepare a memo",answer:"Review this draft"}));
-  instances.create=mock(async()=>({id:42} as any));
-  mount();
-  fireEvent.click(await screen.findByRole("button",{name:/Configure with AI/}));
-  fireEvent.change(await screen.findByLabelText("What should your agent do?"),{target:{value:"Write for me"}});
-  fireEvent.click(screen.getByText("Ask Helper"));
-  await screen.findByText("Review this draft");
-  expect(instances.create).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Agent name"),{target:{value:"Editor"}});
-  fireEvent.click(screen.getByText("Create and start agent"));
-  await waitFor(()=>expect(instances.create).toHaveBeenCalledWith("Editor","Prepare a memo","cautious","p",true,expect.objectContaining({boundAppInstallIDs:[],boundConnectionIDs:[]})));
-  expect(auth.prepareOnboarding).not.toHaveBeenCalled();
 });

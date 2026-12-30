@@ -122,9 +122,7 @@ export const INITIAL: WizardState = {
   mode: "learn",
   proactivity: defaultProactivity,
   unconscious: true,
-  // Replacement default: the conversations app owns the conversation
-  // surface now, so new agents skip the legacy channels/agent-output
-  // MCPs. Explicit opt-in remains possible from the agent detail page.
+  // Native Chat needs no app bindings or legacy channel tools.
   includeChannels: false,
   boundAppInstallIDs: new Set<number>(),
   boundConnectionIDs: new Set<number>(),
@@ -152,7 +150,7 @@ function defaultAppAccessDraft(): AppAccessDraft {
 export function defaultAgentAppInstallIDs(rows: AppRow[]): Set<number> {
   return new Set(
     rows
-      .filter((app) => app.status === "running" && app.default_for_new_agents)
+      .filter((app) => app.name !== "conversations" && app.status === "running" && app.default_for_new_agents)
       .map((app) => app.install_id),
   );
 }

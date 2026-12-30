@@ -34,7 +34,7 @@ export function ProviderPicker({ entries, query, onQueryChange, onSelect, connec
         onClick={() => onSelect(entry)}
         className="flex w-full items-center gap-3 rounded-lg p-3 text-left hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent transition-colors disabled:opacity-50"
       >
-        <AppIcon src={entry.logo || undefined} name={entry.name} size="md" framed={false} className="rounded-lg bg-white text-black" />
+        <AppIcon src={entry.logo || undefined} name={entry.name} size="md" framed={false} className="text-text [&_img]:rounded-md" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-text">{entry.name}</span>
           {showDescriptions && entry.description && <span className="text-xs text-text-muted line-clamp-2 mt-1">{entry.description}</span>}

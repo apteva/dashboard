@@ -1,25 +1,19 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Play } from "lucide-react";
-import { instances, type Agent } from "../api";
+import { ChevronDown, Play } from "lucide-react";
+import { instances, platformHelper, type Agent } from "../api";
 import { useAgentNews } from "../hooks/useAgentNews";
 import { button } from "../pages/settings/SystemFields";
 import { tr } from "../pages/settings/systemText";
 import { AgentMark } from "./AgentMark";
-import { FirstSteps } from "./FirstSteps";
-import { ConversationChat } from "./widgets/AgentMessageWidget";
+import { ConversationPicker } from "./ConversationPicker";
+import { ExchangeList } from "./widgets/AgentMessageWidget";
 
-/**
- * The built-in chat. It needs no app: named conversations on the
- * messages of the server. The Conversations app replaces it when installed.
- */
 export function AgentChat({
   project,
   agents,
   agent,
-  showList,
   focusTrace,
-  conversation,
+  conversation = "",
   selectConversation,
   onSelect,
   onChanged,
@@ -27,23 +21,20 @@ export function AgentChat({
   project: string;
   agents: Agent[];
   agent: Agent;
-  /** False where the sidebar already lists the agents. */
   conversation?: string;
-  selectConversation?: (id: string) => void;
-  showList: boolean;
+  selectConversation?: (id: string, trace?:string) => void;
   focusTrace?: string;
   onSelect: (agent: Agent) => void;
   onChanged: () => void;
 }) {
   const news = useAgentNews(project);
-  const [exchanged, setExchanged] = useState(false);
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   async function start() {
     lock(true);
     warn("");
     try {
-      await instances.start(agent.id);
+      if(agent.kind === "platform_helper") await platformHelper.ensureDefault(); else await instances.start(agent.id);
       window.dispatchEvent(new CustomEvent("apteva:agents-changed"));
       onChanged();
     } catch (e) {
@@ -52,68 +43,45 @@ export function AgentChat({
       lock(false);
     }
   }
-  return (
-    <div className="flex h-full min-h-0">
-      {showList && (
-        <nav
-          aria-label={tr("Agents")}
-          className="hidden w-64 shrink-0 flex-col overflow-y-auto border-r border-border p-2 md:flex"
+  const heading = (
+    <div className="relative flex min-w-0 max-w-[65%] shrink-0 items-center gap-2 rounded-lg text-sm font-semibold has-[select]:px-1 has-[select]:hover:bg-bg-hover focus-within:ring-1 focus-within:ring-accent">
+      <AgentMark icon={agent.icon} color={agent.icon_color} size="sm" />
+      <span className="truncate">{agent.name}</span>
+      {agents.length > 1 && <>
+        <ChevronDown size={15} className="shrink-0 text-text-muted"/>
+        {agents.some(a => a.id !== agent.id && (news.asks(a.id) || news.unread(a.id))) && (
+          <span className="absolute right-0 top-0 size-2 rounded-full bg-accent" />
+        )}
+        <select
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          aria-label={tr("Current agent")}
+          value={agent.id}
+          onChange={event => {
+            const next = agents.find(a => a.id === Number(event.currentTarget.value));
+            if (next) onSelect(next);
+          }}
         >
-          {agents.map((x) => {
-            const asks = news.asks(x.id),
-              unread = x.id === agent.id ? 0 : news.unread(x.id);
-            return (
-              <button
-                key={x.id}
-                aria-current={x.id === agent.id ? "page" : undefined}
-                onClick={() => onSelect(x)}
-                className={
-                  "mb-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left " +
-                  (x.id === agent.id ? "bg-bg-hover text-text" : "text-text-muted hover:bg-bg-hover hover:text-text")
-                }
-              >
-                <AgentMark icon={x.icon} color={x.icon_color} size="sm" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{x.name}</span>
-                  <span className="block truncate text-xs text-text-muted">
-                    {asks
-                      ? tr("Needs your answer")
-                      : unread
-                        ? tr("New message")
-                        : x.status === "running"
-                          ? tr("Ready")
-                          : tr("Stopped")}
-                  </span>
-                </span>
-                {asks + unread > 0 && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent" />}
-              </button>
-            );
+          {agents.map(a => {
+            const status = news.asks(a.id) ? tr("Needs your answer")
+              : a.id !== agent.id && news.unread(a.id) ? tr("New message")
+              : a.status !== "running" ? tr("Stopped") : "";
+            return <option key={a.id} value={a.id}>{status ? a.name + " · " + status : a.name}</option>;
           })}
-          <Link to="?new=1" className="mt-1 rounded-lg px-3 py-2 text-sm text-text-muted hover:bg-bg-hover hover:text-text">
-            + {tr("New agent")}
-          </Link>
-        </nav>
-      )}
-      <div className="relative mx-auto flex min-h-0 min-w-0 w-full max-w-3xl flex-col px-4 pb-4 md:px-6">
-        <div className="absolute right-4 top-3 z-10 flex items-center gap-3 text-xs font-semibold text-accent md:right-6">
-          <Link to={"/inbox?" + new URLSearchParams({ project })}>
-            {tr("Inbox")}
-            {news.asks() ? " · " + news.asks() : ""}
-          </Link>
-          <Link to={"/work?" + new URLSearchParams({ project })}>{tr("Work")}</Link>
-        </div>
-        <ConversationChat
+        </select>
+      </>}
+    </div>
+  );
+  return (
+    <ConversationPicker project={project} agent={agent} value={conversation} select={selectConversation ?? (() => {})} heading={heading}>
+        <ExchangeList
+          key={JSON.stringify([project, agent.id, conversation, focusTrace])}
+          showWork={false}
           conversation={conversation}
-          onSelect={selectConversation}
-          key={JSON.stringify([project, agent.id])}
           focusTrace={focusTrace}
           project={project}
           agent={agent}
           empty={tr("Write your first message to {{name}}.", { name: agent.name })}
-          onLatest={(time, count) => {
-            news.mark(agent.id, time, conversation);
-            setExchanged(count > 0);
-          }}
+          onLatest={time => news.mark(agent.id, time, conversation)}
         />
         {agent.status !== "running" && (
           <div className="mt-2 flex items-center gap-3">
@@ -128,13 +96,6 @@ export function AgentChat({
             )}
           </div>
         )}
-        {exchanged && (
-          <details className="mt-1 text-xs text-text-muted">
-            <summary className="cursor-pointer">{tr("Agent setup")}</summary>
-            <FirstSteps key={"steps:" + agent.id} project={project} agent={agent} onChanged={onChanged} />
-          </details>
-        )}
-      </div>
-    </div>
+    </ConversationPicker>
   );
 }

@@ -32,20 +32,18 @@ const DASHBOARD_LABELS: Record<string, string> = {
   "native:skills": "Skills",
   "native:agent-activity": "Activity",
   "native:agent-results": "Recent responses",
-  "conversations:agent-conversations": "Conversations",
+  "native:agent-message": "Chat",
   "tasks:agent-tasks": "Agent tasks",
   "native:usage": "Usage summary",
-  "conversations:inbox-overview": "Inbox",
+  "native:inbox": "Inbox",
   "native:activity": "Recent activity",
   "tasks:task-overview": "Tasks",
 };
 
-const HIDDEN_DASHBOARD_COMPONENTS = new Set(["native:inbox"]);
 
 function visibleDashboardComponents(preset: ProjectPreset): string[] {
   const components = preset.layouts?.home?.map((widget) => widget.component) || preset.dashboard_layout?.map((widget) => widget.component) || preset.dashboard || [];
-  const visible = components.filter((component) => !HIDDEN_DASHBOARD_COMPONENTS.has(component));
-  return visible;
+  return components;
 }
 
 export function presetCountSummary(preset: ProjectPreset) {

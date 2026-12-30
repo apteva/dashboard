@@ -63,15 +63,7 @@ const SETUP_CATEGORIES: SetupCategory[] = ["personal", "business", "work", "deve
 const SETUP_INTERFACE_LEVELS: SetupInterfaceLevel[] = ["personal", "business", "developer"];
 const SETUP_PANEL_LIMIT = 200;
 
-// PROBE — carries workspace-setup context using only fields the Conversations
-// app already accepts, so nothing there has to change to try this.
-//
-// cleanPageContext restricts `page` to a closed set but validates the string
-// fields only for length and control characters. On page="app" the fields
-// app/installation_id/panel survive stripping, so `panel` is the carrier.
-// This is a stand-in, not a design: it is capped at 200 characters and the
-// context chip reads "workspace-setup app". A real `setup` page with typed
-// fields requires the change in apps/mcp/conversations.
+// Keep the legacy setup page summary within the shared page context limit.
 export function describeSetupPage(
   projectId: string,
   draft: { category?: string; preset_id?: string; description?: string; interface_level?: string },

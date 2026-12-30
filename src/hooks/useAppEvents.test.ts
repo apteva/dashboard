@@ -17,7 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { renderHook, act, cleanup } from "@testing-library/react";
-import { __testHelpers, useAppEvents, type AppEventEnvelope } from "./useAppEvents";
+import { __testHelpers, resumeSystemStream, useAppEvents, type AppEventEnvelope } from "./useAppEvents";
 
 interface MockES {
   url: string;
@@ -236,4 +236,35 @@ test("connection establishment announces authoritative refresh for its project",
   act(()=>{lastES!.onopen?.(new Event("open"));lastES!.onopen?.(new Event("open"));});
   expect(received).toEqual(["refresh-project","refresh-project"]);
   unmount();window.removeEventListener("apteva:app-events-connected",listener);
+});
+
+test("visible Chat recovers once after exhausted retries and accepts a restarted server sequence", () => {
+  const calls: number[] = [];
+  const { unmount } = renderHook(() => useAppEvents("apteva-server", "p1", ev => calls.push(ev.seq)));
+  const channel = __testHelpers.channels.get("p1")!;
+  const old = lastES!;
+  const event = (seq: number) => ({...envelope(seq, "system.interaction"), app:"apteva-server"});
+  act(() => {
+    old.fire(event(85));
+    channel.reconnectAttempts = 4;
+    old.triggerError();
+  });
+  expect(channel.reconnectTimer).toBeNull();
+  resumeSystemStream("p1");
+  const next = lastES!;
+  expect(next.url).toContain("since=85");
+  expect(next).not.toBe(old);
+  resumeSystemStream("p1");
+  expect(lastES).toBe(next);
+  act(() => {
+    next.onopen?.(new Event("open"));
+    old.fire(event(86));
+    next.fire(event(1));
+    next.fire(event(1));
+    next.fire(event(2));
+  });
+  expect(calls).toEqual([85, 1, 2]);
+  unmount();
+  resumeSystemStream("p1");
+  expect(lastES).toBe(next);
 });

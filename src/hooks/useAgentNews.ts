@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { projectSystems, type Interaction } from "../api";
+import { projectSystems, type InboxRequests, type Interaction } from "../api";
 import { useOptionalAuth } from "./useAuth";
 import { useSystemRecovery } from "./useSystemRecovery";
 import { useAppEvents } from "./useAppEvents";
 
 const key = (project: string, agent: number, conversation = "", uid = 0) =>
   "apteva.chat.seen:" + JSON.stringify([uid, project, agent, conversation]);
+export function isDismissed(note:Interaction) {
+  return (note.data?.review as {status?:string}|undefined)?.status === "dismissed";
+}
 const changed = "apteva:chat-seen";
 
 function seen(project: string, agent: number, conversation = "", uid = 0) {
@@ -37,7 +40,7 @@ function useProjectNews(project?: string) {
   const user = useOptionalAuth()?.user;
   const uid = user ? user.id : 0;
   const [error, warn] = useState("");
-  const [state, set] = useState<{ project?: string; uid?: number; news: Interaction[]; requests: Interaction[] }>({
+  const [state, set] = useState<InboxRequests & { project?: string; uid?: number; news: Interaction[] }>({
     news: [],
     requests: [],
   });
@@ -48,7 +51,7 @@ function useProjectNews(project?: string) {
     "apteva-server",
     project ?? "",
     (e) => {
-      if (!["system.interaction", "system.approval", "system.work"].includes(e.topic) || timer.current) return;
+      if (!["system.interaction", "system.approval", "system.work", "system.conversations"].includes(e.topic) || timer.current) return;
       timer.current = window.setTimeout(() => {
         timer.current = 0;
         tick((n) => n + 1);
@@ -58,13 +61,17 @@ function useProjectNews(project?: string) {
   );
   useEffect(() => {
     if (!project) return;
-    const read = () => tick((n) => n + 1);
-    window.addEventListener(changed, read);
-    window.addEventListener("apteva:inbox", read);
+    const events = [changed, "apteva:inbox", "apteva:agents-changed", "apteva:apps-changed", "apteva:connections-changed"];
+    const read = () => {
+      window.clearTimeout(timer.current);
+      timer.current = 0;
+      tick(n => n + 1);
+    };
+    for (const event of events) window.addEventListener(event, read);
     return () => {
       window.clearTimeout(timer.current);
-      window.removeEventListener(changed, read);
-      window.removeEventListener("apteva:inbox", read);
+      timer.current = 0;
+      for (const event of events) window.removeEventListener(event, read);
     };
   }, [project]);
   useEffect(() => {
@@ -73,7 +80,7 @@ function useProjectNews(project?: string) {
     warn("");
     void Promise.all([projectSystems.news(project), projectSystems.requests(project)]).then(
       ([news, asked]) => {
-        if (!closed) set({ project, uid, news: news?.interactions ?? [], requests: asked?.requests ?? [] });
+        if (!closed) set({ ...asked, project, uid, news: news?.interactions ?? [], requests: asked?.requests ?? [] });
       },
       (e) => {
         if (!closed) warn(String(e));
@@ -84,9 +91,12 @@ function useProjectNews(project?: string) {
     };
   }, [project, refresh, uid]);
   const own = state.project === project && state.uid === uid ? state : { news: [], requests: [] };
+  const proposals = own.proposals ?? [];
+  const alerts = own.alerts ?? [];
+  const pendingProposals = proposals.filter(note => !isDismissed(note));
   const unread = own.news.filter((x) => x.sender_id && x.created_at > seen(project ?? "", x.sender_id, x.conversation, uid));
   return {
-    ...own,
+    ...own, proposals, alerts, pendingProposals,
     scope: project,
     error,
     refresh,
@@ -94,6 +104,8 @@ function useProjectNews(project?: string) {
     mark: (agent: number, time: string, conversation?: string) => markSeen(project ?? "", agent, time, conversation, uid),
     unread: (agent?: number) => unread.filter((x) => agent === undefined || x.sender_id === agent).length,
     asks: (agent?: number) =>
-      own.requests.filter((x) => x.can_answer !== false && (agent === undefined || x.sender_id === agent)).length,
+      own.requests.filter((x) => x.can_answer !== false && (agent === undefined || x.sender_id === agent)).length
+      + pendingProposals.filter(x => agent === undefined || x.sender_id === agent).length
+      + (agent === undefined ? alerts.length : 0),
   };
 }

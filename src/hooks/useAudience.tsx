@@ -3,8 +3,6 @@
 // This is a presentation preference: it hides or reveals registered navigation
 // and controls, and Personal selects a focused home shell. It never changes
 // capabilities, registered routes, or authorization.
-// Selecting Personal or Business also prepares their Conversations dependency
-// on the server before exposing the new interface.
 //
 // Nesting: the three tiers are strictly nested — everything personal
 // sees, business sees; everything business sees, developer sees. So a
@@ -44,8 +42,9 @@ export const AUDIENCE_SECTIONS = {
   // Sidebar entries. Personal uses the same Layout shell but replaces the
   // operational links with its agent list. Routes stay registered, and the
   // platform gateway keeps advanced work reachable through Conversations.
-  "nav.dashboard": "business",
-  "nav.agents": "business",
+  "nav.dashboard": "personal",
+  "nav.agents": "personal",
+  "nav.testing": "business",
   "nav.appPages": "business",
   "nav.integrations": "business",
   "nav.apps": "business",

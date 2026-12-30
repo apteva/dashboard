@@ -2,9 +2,9 @@ import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterv
 import { PresetSetupSteps } from "../components/projects/PresetSetupSteps";
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "@apteva/ui-kit";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { apps, auth, instances, integrations, projectPresets, skills as skillsAPI, workspaceSetup, type Agent, type AppRow, type ConnectionInfo, type InterfaceLevel, type MarketplaceEntry, type ProjectPreset, type ProjectPresetPreview, type Skill, type WorkspaceSetupDraft, type WorkspaceSetupProposal } from "../api";
-import { ContributionMount } from "../components/apps/contributions";
+import { AssistantConversation } from "../components/chat/AssistantConversation";
 import { describeSetupPage } from "../components/chat/pageContext";
 import { PresetConnectionGuide } from "../components/projects/PresetConnectionGuide";
 import { PresetChooser } from "../components/projects/PresetChooser";
@@ -13,8 +13,6 @@ import { useAuth } from "../hooks/useAuth";
 import { useProjects } from "../hooks/useProjects";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { openWorkspaceHelper } from "../utils/workspaceSetup";
-import { NativeHelper } from "../components/NativeHelper";
-import { tr } from "./settings/systemText";
 import { useTheme, type ThemeMode, type ThemeName } from "../hooks/useTheme";
 
 type HelperSurface = Awaited<ReturnType<typeof openWorkspaceHelper>>;
@@ -23,26 +21,19 @@ type WorkspaceResources = { apps: AppRow[]; connections: ConnectionInfo[]; skill
 type ReviewSnapshot = { agents: Agent[]; apps: string[]; resources: WorkspaceResources };
 const inputClass = "w-full rounded-lg border border-border bg-bg-input px-3 py-2 text-sm text-text focus:outline-none focus:border-accent";
 const secondaryClass = "rounded-lg border border-border px-4 py-2.5 text-sm text-text hover:bg-bg-hover disabled:opacity-50";
-export const workspaceSetupConversationSettings = {
-  display_mode: "single",
-  show_new_conversation: false,
-  show_page_context: false,
-  composer_layout: "compact",
-} as const;
-
 export function WorkspaceSetup() {
-  usePageTitle("Welcome");
+  usePageTitle("Workspace presets");
   const { currentProject } = useProjects();
   const { user, refresh } = useAuth();
   const navigate = useNavigate();
   const finish = async (destination: string, interfaceLevel?: InterfaceLevel) => {
     await auth.completeOnboarding(interfaceLevel);
     await refresh();
-    navigate(destination, { replace: true, state: { offerProductTour: !!user && !user.onboarded && !destination.includes("new=1") } });
+    navigate(destination, { replace: true, state: { offerProductTour: !!user && !user.onboarded } });
   };
-  return <main className="h-dvh overflow-y-auto bg-bg text-text">
+  return <main className="h-full overflow-y-auto bg-bg text-text">
     <div className="mx-auto flex h-full min-h-0 w-full max-w-[1680px] flex-col px-4 py-5 sm:px-6 sm:py-8 xl:px-8">
-      <div className="mb-4 flex shrink-0 items-center justify-between"><span className="text-lg font-semibold text-accent">Apteva</span><div className="flex items-center gap-3"><span className="hidden text-xs text-text-muted sm:inline">Welcome · Set up your workspace</span><OnboardingAppearanceControl /></div></div>
+      <div className="mb-4 flex shrink-0 items-center justify-between"><span className="text-lg font-semibold text-accent">Apteva</span><div className="flex items-center gap-3"><span className="hidden text-xs text-text-muted sm:inline">Workspace presets</span><OnboardingAppearanceControl /></div></div>
       {!currentProject || !user ? <p className="p-6 text-sm text-text-muted">Loading your workspace…</p> :
         <SetupFlow key={`${user.id}:${currentProject.id}`} projectId={currentProject.id} userId={user.id} initialInterfaceLevel={user.interfaceLevel || "business"} onboarding={!user.onboarded} onFinish={finish} />}
     </div>
@@ -91,7 +82,6 @@ function SystemIcon() {
 export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel = "business", onboarding = true }: { projectId: string; userId: number; initialInterfaceLevel?: InterfaceLevel; onboarding?: boolean; onFinish?: (destination: string, interfaceLevel?: InterfaceLevel) => Promise<void> }) {
   const navigate = useNavigate();
   const [review, setReview] = useState<ReviewSnapshot | null>(null);
-  const [native,setNative]=useState(false);
   const [aiAvailable, setAIAvailable] = useState(false);
   const [draft, setDraft] = useState<WorkspaceSetupDraft | null>(null);
   const [catalog, setCatalog] = useState<ProjectPreset[]>([]);
@@ -132,7 +122,7 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
       setAIAvailable(status.provider_configured);
       setCatalog(presets.presets);
       // A resumed AI draft must remain navigable when its provider is unavailable.
-      setDraft(saved.mode === "ai" && !status.provider_configured ? { ...saved, mode: "choice" } : saved);
+      setDraft(saved.mode === "choice" || (saved.mode === "ai" && !status.provider_configured) ? { ...saved, mode: "browse" } : saved);
       if (saved.mode === "manual" && saved.preset_id) {
         const next = await projectPresets.preview(projectId, saved);
         if (!cancelled) setPreview(next);
@@ -155,7 +145,7 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
       if (cancelled) return;
       if (agentResult.status === "fulfilled") setAgents(agentResult.value);
       setResources((current) => ({
-        apps: appResult.status === "fulfilled" ? appResult.value : current.apps.length ? current.apps : surface.rows,
+        apps: appResult.status === "fulfilled" ? appResult.value : current.apps,
         connections: connectionResult.status === "fulfilled" ? connectionResult.value : current.connections,
         skills: skillResult.status === "fulfilled" ? skillResult.value : current.skills,
         marketplace: marketplaceResult.status === "fulfilled" ? marketplaceResult.value.apps : current.marketplace,
@@ -172,7 +162,7 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
       window.removeEventListener("apteva:agents-changed", refresh);
       window.removeEventListener("apteva:apps-changed", refresh);
     };
-  }, [projectId, draft?.mode, surface?.conversationId]);
+  }, [projectId, draft?.mode, surface?.helper.id]);
 
   const update = (next: WorkspaceSetupDraft, clearResult = true) => {
     setDraft(next);
@@ -193,31 +183,30 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   };
 
-  const chooseMode = (mode: "manual" | "ai") => void run(async () => {
+  const previewPreset = () => void run(async () => {
     if (!draft) return;
-    if (mode === "ai" && !aiAvailable) throw new Error("Connect a provider to configure your workspace with AI.");
-    if (mode === "manual" && !draft.preset_id) {
+    if (!draft.preset_id) {
       const next = { ...draft, mode: "scratch" as const, agent_overrides: [] };
       await save(next);
       setDraft(next);
       return;
     }
-    if (mode === "manual" && !catalog.some((preset) => preset.id === draft.preset_id)) throw new Error("Choose a preset to continue.");
-    const next = { ...draft, mode, description: draft.description.trim() || (mode === "manual" ? catalog.find((p) => p.id === draft.preset_id)?.description || "" : ""), interface_level: draft.interface_level || (mode === "manual" ? catalog.find((p) => p.id === draft.preset_id)?.interface_level : undefined) };
+    const preset = catalog.find((item) => item.id === draft.preset_id);
+    if (!preset) throw new Error("Choose a preset to continue.");
+    const next = {
+      ...draft, mode: "manual" as const,
+      description: draft.description.trim() || preset.description || "",
+      interface_level: draft.interface_level || preset.interface_level,
+    };
     await save(next);
-    if (mode === "ai") {
-      setDraft(next);
-      setSurface(await openWorkspaceHelper(userId, projectId, next, (message) => { if (mounted.current) setHelperProgress(message); }));
-    } else {
-      setPreview(await projectPresets.preview(projectId, next));
-      setDraft(next);
-    }
+    setPreview(await projectPresets.preview(projectId, next));
+    setDraft(next);
   });
 
   const back = () => void run(async () => {
     if (!draft) return;
     const latest = draft.mode === "ai" ? await workspaceSetup.get(projectId) : draft;
-    const next = { ...latest, mode: draft.mode === "ai" || draft.mode === "browse" ? "choice" as const : "browse" as const };
+    const next = { ...latest, mode: "browse" as const };
     await save(next);
     setDraft(next);
     setPreview(null);
@@ -259,13 +248,6 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
     setAgents(currentAgents);
     setResources(nextResources);
     setReview({ agents: currentAgents, apps: [...new Set(installed.map((app) => app.name))], resources: nextResources });
-  });
-
-  const browse = () => void run(async () => {
-    if (!draft) return;
-    const next = { ...draft, mode: "browse" as const };
-    await save(next);
-    setDraft(next);
   });
 
   const apply = (retrySetupSteps: string[] = []) => void run(async () => {
@@ -317,25 +299,6 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
     {error && <p role="alert" className="mt-3 text-sm text-red">{error}</p>}
   </section>;
 
-  if (native) return <>
-    <NativeHelper key={projectId} project={projectId} finish={finish} back={() => setNative(false)} />
-    {error && <p role="alert" className="text-center text-sm text-red">{error}</p>}
-  </>;
-  if (draft.mode === "choice") return <section className="m-auto w-full max-w-xl py-8">
-    <h1 className="text-3xl font-semibold">How would you like to configure your workspace?</h1>
-    <p className="mt-3 text-sm text-text-muted">Choose how to get started. You can change your choice as you go.</p>
-    <div className="mt-7 grid gap-3">
-      <button disabled={busy || !aiAvailable} aria-describedby={!aiAvailable ? "setup-ai-unavailable" : undefined} onClick={() => setNative(true)} className={`rounded-xl border p-5 text-left disabled:opacity-50 ${aiAvailable ? "border-accent bg-accent/5" : "border-border"}`}><span className={`block font-semibold ${aiAvailable ? "text-accent" : "text-text-muted"}`}>Configure with AI</span><span className="mt-2 block text-sm text-text-muted">{aiAvailable ? tr("Ask Helper to draft your first agent. Review and edit before creating it. No apps needed.") : "Connect a provider to set up your workspace with Apteva Helper."}</span></button>
-      <button disabled={busy || !aiAvailable} aria-describedby={!aiAvailable ? "setup-ai-unavailable" : undefined} onClick={() => finish("/conversations?new=1")} className="rounded-xl border border-border bg-bg-card p-5 text-left disabled:opacity-50"><span className="block font-semibold">Start simple</span><span className="mt-2 block text-sm text-text-muted">Name one agent, say what it should do and start talking. No apps needed.</span></button>
-      <button disabled={busy} onClick={browse} className="rounded-xl border border-border bg-bg-card p-5 text-left disabled:opacity-50"><span className="block font-semibold">Explore presets</span><span className="mt-2 block text-sm text-text-muted">Explore presets and choose the agents and capabilities to start with.</span></button>
-    </div>
-    {aiAvailable && <button className="mt-4 text-sm text-text-muted underline" disabled={busy} onClick={()=>chooseMode("ai")}>{tr("Advanced setup with Conversations (installs the app if needed)")}</button>}
-    {!aiAvailable && <p id="setup-ai-unavailable" className="mt-4 text-sm text-text-muted"><Link className="text-accent" to="/onboarding?provider=1">Connect AI</Link> to configure your workspace with Helper. Agents will need a provider before they can run.</p>}
-    {onboarding && <div className="mt-6 border-t border-border pt-5"><button disabled={busy} onClick={() => finish("/")} className={secondaryClass}>Set up later · Explore workspace</button></div>}
-    {busy && <p role="status" className="mt-4 text-sm text-text-muted">Preparing setup…</p>}
-    {error && <p role="alert" className="mt-4 text-sm text-red">{error}</p>}
-  </section>;
-
   if (draft.mode === "ai" && surface) return <>
     <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-end gap-2 px-1 py-2">
       <div className="mr-auto"><span className="block text-xs font-semibold text-text">Setup with Helper</span><span className="hidden text-[11px] text-text-dim sm:block">Configure the workspace in chat and watch it update live.</span></div>
@@ -343,18 +306,12 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
         <button type="button" aria-pressed={mobilePane === "chat"} onClick={() => setMobilePane("chat")} className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium ${mobilePane === "chat" ? "bg-bg-input text-text" : "text-text-muted"}`}>Chat</button>
         <button type="button" aria-pressed={mobilePane === "plan"} onClick={() => setMobilePane("plan")} className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium ${mobilePane === "plan" ? "bg-bg-input text-text" : "text-text-muted"}`}>Workspace{agents.length ? ` · ${agents.length}` : ""}</button>
       </div>
-      <button disabled={busy} onClick={back} className={secondaryClass}>← Setup options</button>
+      <button disabled={busy} onClick={back} className={secondaryClass}>← Presets</button>
       <button disabled={busy || !agents.length} onClick={reviewAI} className={`${secondaryClass} sm:hidden`}>Review setup</button>
     </header>
     <div className="mt-3 grid min-h-0 flex-1 gap-3 sm:grid-cols-2">
-      <div className={`${mobilePane === "chat" ? "flex" : "hidden"} min-h-0 min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-bg sm:flex`}><ContributionMount
-        apps={surface.rows} projectId={projectId} agentId={surface.helper.id} slot="dashboard.build"
-        pageContext={draft ? describeSetupPage(projectId, draft) : undefined}
-        instance={{ id: `setup:${surface.helper.id}:${surface.conversationId}`, component: surface.contribution.key, contribution: surface.contribution, size: "full", settings: {
-          ...workspaceSetupConversationSettings,
-          initial_conversation_id: surface.conversationId,
-          empty_message: "Welcome. Tell me what you’d like to accomplish, and I’ll help you choose a starting point.",
-        } }}
+      <div className={`${mobilePane === "chat" ? "flex" : "hidden"} min-h-0 min-w-0 w-full overflow-hidden rounded-2xl border border-border bg-bg sm:flex`}><AssistantConversation
+        projectId={projectId} agent={surface.helper} pageContext={describeSetupPage(projectId,draft)}
       /></div>
       <aside className={`${mobilePane === "plan" ? "flex" : "hidden"} min-h-0 min-w-0 w-full overflow-hidden sm:flex`}><WorkspacePlanPanel agents={agents} resources={resources} busy={busy} onReview={reviewAI} /></aside>
     </div>
@@ -365,7 +322,7 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
     <h1 className="text-xl font-semibold">Set up with Apteva Helper</h1>
     {busy && <p role="status">{helperProgress}</p>}
     {error && <><p role="alert" className="text-sm text-red">{error}</p><button disabled={busy} onClick={() => setAttempt((n) => n + 1)} className={secondaryClass}>Retry</button></>}
-    <button disabled={busy} onClick={back} className={secondaryClass}>← Setup options</button>
+    <button disabled={busy} onClick={back} className={secondaryClass}>← Presets</button>
   </section>;
 
   if (draft.mode !== "manual") return <PresetChooser
@@ -377,7 +334,7 @@ export function SetupFlow({ projectId, userId, onFinish, initialInterfaceLevel =
       update({ ...draft, preset_id: preset?.id || "", interface_level: preset?.interface_level,
         description: draft.description === selected?.description ? "" : draft.description, agent_overrides: [], mode: "browse" });
     }}
-    onUse={() => chooseMode("manual")} onBack={back}
+    onUse={previewPreset} onBack={() => navigate("/conversations")}
   />;
 
   return <div className="mx-auto w-full max-w-5xl shrink-0 pb-8 pt-3 sm:pt-5">

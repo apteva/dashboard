@@ -1,5 +1,8 @@
 {
   "nav": {
+    "switchProject": "Cambiar de proyecto",
+    "expandSidebar": "Expandir el menú",
+    "account": "Cuenta",
     "dashboard": "Panel",
     "pages": "Páginas",
     "work": "Trabajo",

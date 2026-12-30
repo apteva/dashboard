@@ -746,6 +746,49 @@ select {
   background: transparent;
 }
 
+/* Keep the reading column aligned with the composer while the scroll
+ * area reaches the edge of the full Chat pane. */
+.chat-pane {
+  --chat-inset: max(0.75rem, (100% - 45rem) / 2);
+}
+@media (min-width: 48rem) {
+  .chat-pane { --chat-inset: max(1.5rem, (100% - 45rem) / 2); }
+}
+.chat-pane > :not(.chat-history) {
+  margin-inline: var(--chat-inset);
+}
+.chat-pane .chat-log {
+  --chat-thumb: color-mix(in srgb, var(--text) 10%, transparent);
+  padding-inline: var(--chat-inset);
+  scrollbar-gutter: stable;
+}
+@supports selector(::-webkit-scrollbar) {
+  .chat-pane .chat-log {
+    --chat-track: 8px;
+    padding-inline-end: calc(var(--chat-inset) - var(--chat-track));
+  }
+  .chat-pane .chat-log::-webkit-scrollbar {
+    width: var(--chat-track);
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--chat-thumb) padding-box;
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--text) 32%, transparent);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .chat-pane .chat-log {
+    scrollbar-width: thin;
+    scrollbar-color: var(--chat-thumb) transparent;
+  }
+}
+
 /* Chat markdown rendering. Ordinary prose stays compact, while headings and
  * post-list sections retain enough separation to scan like ChatGPT/Codex. */
 .chat-md > *:first-child { margin-top: 0; }
@@ -848,3 +891,24 @@ select {
 [data-widget-cell] > [data-app-contribution] > [data-app-host] > :only-child {
   flex: 1 0 auto;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-hint {
+    animation: sidebar-hint-in 120ms ease-out 90ms backwards;
+  }
+  @keyframes sidebar-hint-in {
+    from { opacity: 0; transform: translateX(-4px); }
+  }
+  [data-sidebar-hint] > svg {
+    transition: transform 140ms ease-out;
+  }
+  [data-sidebar-hint]:is(:hover, :focus-visible) > svg {
+    transform: scale(1.1);
+  }
+}
+
+.chat-md :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: var(--accent); }
+.chat-md :is(.hljs-string, .hljs-attr, .hljs-title) { color: var(--green); }
+.chat-md .hljs-comment { color: var(--text-muted); font-style: italic; }
+.chat-md .hljs-number { color: var(--blue); }
+.chat-md ol { margin-left: 2.5rem; }

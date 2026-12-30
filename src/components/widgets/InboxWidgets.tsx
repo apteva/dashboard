@@ -3,7 +3,9 @@ import { projectSystems, type ApprovalRecord, type WorkItem } from "../../api";
 import { useAgentNews } from "../../hooks/useAgentNews";
 import { tr, workStatusName, senderName } from "../../pages/settings/systemText";
 import { chatURL, workURL } from "../../utils/nativeLinks";
-import { OwnerRequest } from "../OwnerRequest";
+import { AttentionCards } from "../AttentionCards";
+import { ProjectAlerts } from "../AlertRows";
+import { CardSummary } from "../MessageCard";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import type { NativeWidgetContext } from "./NativeWidgets";
 
@@ -98,7 +100,8 @@ export function InboxPanel({
   agent,
   status = "all",
   compact,
-}: Options & { feed: ReturnType<typeof useAgentNews>; compact?: boolean }) {
+  hasAlerts,
+}: Options & { feed: ReturnType<typeof useAgentNews>; compact?: boolean; hasAlerts?: boolean }) {
   const [work, setWork] = useState<WorkItem[]>([]);
   const [decisions, setDecisions] = useState<ApprovalRecord[]>([]);
   const [error, warn] = useState("");
@@ -149,6 +152,9 @@ export function InboxPanel({
     mode === "work" || !show("pending")
       ? []
       : feed.requests.filter((x) => match(x.sender_id) && (mode === "inbox" || x.approval));
+  const proposals = mode==="inbox" && show("pending") ? feed.pendingProposals.filter(x=>match(x.sender_id)) : [];
+  const alerts = mode==="inbox" && !agent && show("pending") ? feed.alerts : [];
+  const pending = asks.length + proposals.length + alerts.length;
   const updates =
     mode === "inbox" && show("updates")
       ? feed.news.filter((x) => match(x.sender_id) && (!x.work_id || x.action === "send"))
@@ -159,6 +165,10 @@ export function InboxPanel({
       show(mode === "work" ? x.status : x.status === "failed" || x.problem || x.overdue ? "problems" : "results"),
   );
   const past = decisions.filter((x) => match(x.agent_id) && x.status !== "waiting" && show(x.status));
+  const showAlerts = mode==="inbox" && !compact && !agent && show("updates");
+  const empty = !hasAlerts && loaded && !(limited && mode === "work") && !error && !feed.error &&
+    !pending && !updates.length && !items.length && !past.length
+    ? <p className="text-xs text-text-muted">{tr("Nothing waits for you.")}</p> : null;
   return (
     <div className="space-y-3 break-words p-3 text-sm">
       {(error || feed.error) && (
@@ -166,27 +176,20 @@ export function InboxPanel({
           {error || feed.error}
         </p>
       )}
-      {!!asks.length && (
+      {!!pending && (
         <h3 className="text-xs font-semibold text-accent">
-          {tr("Needs you")} · {asks.length}
+          {tr("Needs you")} · {pending}
         </h3>
       )}
-      {asks.map((x) => (
-        <OwnerRequest
-          key={x.id}
-          x={x}
-          from={x.app || senderName(x.from)}
-          projectId={project}
-          done={feed.reload}
-          showChat
-          canOpenWork={loaded && !limited}
-        />
-      ))}
+      <AttentionCards requests={asks} proposals={proposals} alerts={alerts} name={senderName} project={project}
+        done={feed.reload} canOpenWork={loaded && !limited} compact={compact} />
+      {showAlerts && <ProjectAlerts project={project} requests={feed.requests} empty={empty}/>}
       {!!updates.length && <h3 className="text-xs font-semibold text-text-muted">{tr("Team updates")}</h3>}
       {updates.slice(0, compact ? 4 : 20).map((x) => (
         <article key={x.id}>
           <strong>{senderName(x.from)}</strong>
           <p className="line-clamp-3">{x.message}</p>
+          <CardSummary note={x} />
           {loaded && !limited && !!x.sender_id && (
             <a className="text-xs text-accent" href={chatURL(project, x.sender_id, x.trace_id, x.conversation)}>
               {tr("Open chat")}
@@ -230,14 +233,7 @@ export function InboxPanel({
         </article>
       ))}
       {limited && mode === "work" && <p className="text-xs text-text-muted">{tr("Work item unavailable.")}</p>}
-      {loaded &&
-        !(limited && mode === "work") &&
-        !error &&
-        !feed.error &&
-        !asks.length &&
-        !updates.length &&
-        !items.length &&
-        !past.length && <p className="text-xs text-text-muted">{tr("Nothing waits for you.")}</p>}
+      {!showAlerts && empty}
     </div>
   );
 }

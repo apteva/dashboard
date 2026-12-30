@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AppIcon } from "@apteva/ui-kit";
-import { useNotifications, type Notification } from "../state/notifications";
+
+import { useNotifications } from "../state/notifications";
 import { startAppNotifications, refreshAppNotifications, loadMoreAppNotifications } from "../state/appNotifications";
 import { setUnreadTitleCount } from "../state/documentTitle";
 import { userNotifications, type UserNotification } from "../api";
@@ -9,17 +9,13 @@ import { useAuth } from "../hooks/useAuth";
 import { InboxPanel } from "./widgets/InboxWidgets";
 import type { useAgentNews } from "../hooks/useAgentNews";
 import { tr } from "../pages/settings/systemText";
-import { relativeTime } from "./relativeTime";
+import { AlertRows, combineNotifications, dismissAlert, safeAppURL } from "./AlertRows";
+export { combineNotifications } from "./AlertRows";
 
-function safeAppURL(value: string) {
-  return (value.startsWith("/apps/") || value.startsWith("/work?")) && !value.includes("\\")
-    ? value
-    : "/settings?tab=notifications";
-}
 export function NotificationsTray({ project, feed }: { project?: string; feed?: ReturnType<typeof useAgentNews> }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { items: alerts, unreadCount: bell, tabCount: tab, nextBefore, markRead, remove } = useNotifications();
+  const { items: alerts, unreadCount: bell, tabCount: tab, nextBefore, remove } = useNotifications();
   const { items, unreadCount, tabCount } = combineNotifications(alerts, bell, tab, feed);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -66,32 +62,11 @@ export function NotificationsTray({ project, feed }: { project?: string; feed?: 
     window.addEventListener("apteva.openAppNotification", go);
     return () => window.removeEventListener("apteva.openAppNotification", go);
   }, [navigate]);
-  async function acknowledge(n: Notification) {
-    setError("");
-    try {
-      if (n.ref?.kind === "app-notification") {
-        await userNotifications.update(n.ref.notificationId, { read: true });
-        refreshAppNotifications();
-        navigate(safeAppURL(n.ref.url));
-      } else {
-        markRead(n.id);
-      }
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not open notification");
-    }
-  }
-  async function dismiss(n: Notification) {
-    if (n.ref?.kind === "app-notification") {
-      await userNotifications.update(n.ref.notificationId, { dismiss: true });
-      refreshAppNotifications();
-    } else remove(n.id);
-  }
   async function dismissAll() {
     setBusy(true);
     setError("");
     try {
-      await Promise.all(items.map(dismiss));
+      await Promise.all(items.map(n=>dismissAlert(n,remove)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not dismiss notifications");
     } finally {
@@ -156,42 +131,13 @@ export function NotificationsTray({ project, feed }: { project?: string; feed?: 
             </p>
           )}
           <div className="overflow-y-auto flex-1">
-            {project && feed && <InboxPanel key={project} project={project} feed={feed} mode="inbox" compact />}
+            {project && feed && <InboxPanel key={project} project={project} feed={feed} mode="inbox" hasAlerts={items.length > 0} compact />}
             {!items.length ? (
               project ? null : (
                 <p className="p-8 text-center text-sm text-text-muted">You’re all caught up.</p>
               )
             ) : (
-              items.map((n) => (
-                <article
-                  key={n.id}
-                  className={`flex items-start gap-2 px-3 py-3 border-b border-border/40 hover:bg-bg-hover ${n.unread ? "" : "opacity-60"}`}
-                >
-                  <button onClick={() => void acknowledge(n)} className="flex gap-3 min-w-0 flex-1 text-left cursor-pointer">
-                    <AppIcon src={n.icon || ""} iconStyle={n.iconStyle} name={n.sourceLabel || n.source} size="sm" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex justify-between gap-2 text-[11px] text-text-dim">
-                        <span className="truncate">{n.sourceLabel || n.source}</span>
-                        <time className="shrink-0" dateTime={n.ts}>
-                          {relativeTime(n.ts)}
-                        </time>
-                      </span>
-                      <span className="block text-sm font-medium truncate">
-                        {n.title}
-                        {n.count > 1 ? ` ×${n.count}` : ""}
-                      </span>
-                      {n.preview && <span className="block text-xs text-text-muted line-clamp-2 mt-0.5">{n.preview}</span>}
-                    </span>
-                  </button>
-                  <button
-                    aria-label={`Dismiss ${n.title}`}
-                    onClick={() => void dismiss(n).catch((e) => setError(e.message))}
-                    className="text-text-dim hover:text-text px-1"
-                  >
-                    ×
-                  </button>
-                </article>
-              ))
+              <AlertRows items={items} onOpen={()=>setOpen(false)} />
             )}
           </div>
           {(items.length > 0 || nextBefore > 0) && (
@@ -227,30 +173,4 @@ export function NotificationsTray({ project, feed }: { project?: string; feed?: 
       )}
     </div>
   );
-}
-
-// App-originated owner requests have both a notification and a native request.
-// Keep the actionable card and count only the channels the alert contributed to.
-export function combineNotifications(
-  alerts: Notification[],
-  bell: number,
-  tab: number,
-  feed?: Pick<ReturnType<typeof useAgentNews>, "asks" | "unread" | "requests">,
-) {
-  const ids = new Set(feed?.requests.map((x) => x.id));
-  const pending = (feed?.asks() ?? 0) + (feed?.unread() ?? 0);
-  let inAppDuplicates = 0,
-    tabDuplicates = 0;
-  const items = alerts.filter((n) => {
-    const ref = n.ref;
-    if (ref?.kind !== "app-notification" || !ref.requestId || !ids.has(ref.requestId)) return true;
-    if (n.unread && ref.inApp) inAppDuplicates++;
-    if (n.unread && ref.tab) tabDuplicates++;
-    return false;
-  });
-  return {
-    items,
-    unreadCount: pending + Math.max(0, bell - inAppDuplicates),
-    tabCount: pending + Math.max(0, tab - tabDuplicates),
-  };
 }

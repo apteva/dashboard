@@ -144,7 +144,12 @@ export function WidgetCanvas({
       settings: { ...(definition.defaultSettings || {}) },
     }));
   const configured = useStableWidgetInstances(ensureRequiredWidgets(initialLayout, definitions));
-  const visible = configured.filter((instance) => instance.component !== "native:inbox");
+  const visible = configured.map(instance => {
+    const component = instance.component;
+    if (component === "conversations:inbox-overview") return { ...instance, component: "native:inbox" };
+    if (component === "conversations:agent-conversations" || component === "conversations:project-conversations") return { ...instance, component: "native:agent-message" };
+    return instance;
+  });
   const loadingInstances = configured.filter((instance) =>
     byKey.has(instance.component) || !instance.component.startsWith("native:"),
   );

@@ -21,8 +21,8 @@ function entry(over: Partial<RuntimeCatalogEntry> = {}): RuntimeCatalogEntry {
 }
 
 describe("onboarding journey", () => {
-  test("connects AI before workspace configuration", () => {
-    expect([...ONBOARDING_STEP_IDS]).toEqual(["provider", "setup"]);
+  test("only asks for a provider before Chat", () => {
+    expect([...ONBOARDING_STEP_IDS]).toEqual(["provider"]);
   });
 
   describe("runtime provider picker", () => {

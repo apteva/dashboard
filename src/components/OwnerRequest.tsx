@@ -1,12 +1,41 @@
-import { useState } from "react";
+import { ProposalCard } from "./ProposalCard";
+import { CardForm, messageCard } from "./MessageCard";
+import { lazy, Suspense, useState } from "react";
 import { projectSystems, type Interaction } from "../api";
 import { chatURL, workURL } from "../utils/nativeLinks";
 import { Field, button, card, muted } from "../pages/settings/SystemFields";
 import { MessageFiles } from "./MessageFiles";
 import { tr } from "../pages/settings/systemText";
 
+const AppCardPreview = lazy(()=>import("./AppCardPreview"));
 const strong = button + " !bg-accent !text-bg font-bold";
 const when = (time: string) => new Date(time).toLocaleString();
+
+export function DismissQuestion({x,project,done,disabled=false}: {
+  x: Interaction; project:string; done:()=>void; disabled?:boolean;
+}) {
+  const [busy,lock] = useState(false);
+  const [error,warn] = useState("");
+  if (x.approval || x.can_answer===false) return null;
+  async function dismiss() {
+    lock(true);
+    warn("");
+    try {
+      await projectSystems.dismissQuestion(project,x.id);
+      done();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+      lock(false);
+    } finally {
+      window.dispatchEvent(new Event("apteva:inbox"));
+    }
+  }
+  return <>
+    <button type="button" className="rounded-lg px-3 py-1 text-xs text-text-muted hover:text-text hover:bg-bg-hover"
+      disabled={disabled || busy} onClick={()=>void dismiss()}>{tr("Dismiss")}</button>
+    {error && <span role="alert" className="text-xs text-red">{error}</span>}
+  </>;
+}
 
 /** A question or approval that waits for the project owner. */
 export function OwnerRequest({
@@ -16,14 +45,18 @@ export function OwnerRequest({
   done,
   canOpenWork = true,
   showChat = false,
+  compact,
 }: {
   canOpenWork?: boolean;
   showChat?: boolean;
+  compact?: boolean;
   x: Interaction;
   from: string;
   projectId: string;
   done: () => void;
 }) {
+  const spec = messageCard(x);
+  const [preview,setPreview]=useState(false);
   const [text, write] = useState("");
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
@@ -54,6 +87,13 @@ export function OwnerRequest({
         </time>
       </div>
       <div className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{x.message}</div>
+      {spec?.component && x.from==="@app" && !!x.install_id && !x.sender_id && (
+        <details onToggle={e=>setPreview(e.currentTarget.open)}>
+          <summary className="cursor-pointer text-xs text-accent">{tr("View details")}</summary>
+          {preview && <Suspense fallback={null}><AppCardPreview project={projectId} install={x.install_id}
+            component={spec.component} request={x.id}/></Suspense>}
+        </details>
+      )}
       {x.approval?.arguments && (
         <details className="text-xs">
           <summary className="cursor-pointer text-accent">{tr("Review details")}</summary>
@@ -76,6 +116,10 @@ export function OwnerRequest({
       )}
       {x.can_answer === false ? (
         <p className={muted}>{tr("Waiting for {{person}} or the project owner.", { person: x.to })}</p>
+      ) : spec?.type==="proposal" ? (
+        <ProposalCard note={x} project={projectId} done={done} compact={compact} embedded/>
+      ) : spec ? (
+        <CardForm spec={spec} busy={busy} onAction={(action,values)=>void answer(JSON.stringify({action,values}))}/>
       ) : (
         <>
           <Field
@@ -113,6 +157,7 @@ export function OwnerRequest({
           </div>
         </>
       )}
+      {spec?.type!=="proposal" && <DismissQuestion x={x} project={projectId} done={done} disabled={busy}/>}
       {error && (
         <p role="alert" className="text-xs text-red">
           {error}
