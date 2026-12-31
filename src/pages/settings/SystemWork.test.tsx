@@ -96,6 +96,21 @@ test("an app asks under its own name and work shows its progress", async () => {
   }
 });
 
+test("only tracked General work links back to chat when there is no conversation key", async () => {
+  const { work } = replies as any;
+  const item = { ...work.items[0], owner_id: 7 };
+  try {
+    replies.work = { items: [item, { ...item, id: "tracked", title: "From chat", source_id: "input" }] };
+    render(<SystemWork projectId="p" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Tidy the list/ }));
+    expect(screen.queryByRole("link", { name: "Open chat" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /From chat/ }));
+    expect(screen.getByRole("link", { name: "Open chat" }).getAttribute("href")).toBe("/conversations?project=p&agent=7&trace=t");
+  } finally {
+    replies.work = work;
+  }
+});
+
 test("work shows why it waits and needs a reason to cancel", async () => {
   render(<SystemWork projectId="p" />);
   fireEvent.click(await screen.findByRole("button", { name: /Tidy the list/ }));

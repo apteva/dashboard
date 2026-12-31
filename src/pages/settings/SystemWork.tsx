@@ -435,7 +435,7 @@ function WorkRow({
           <div className="flex flex-wrap gap-3 text-xs text-accent">
             {!focused && <a href={workURL(projectId, x.id)}>{tr("Open work")}</a>}
             {x.parent_id && <a href={workURL(projectId, x.parent_id)}>{tr("Parent work")}</a>}
-            {x.owner_id && x.conversation && (
+            {!!x.owner_id && (x.conversation || x.source_id) && (
               <a href={chatURL(projectId, x.owner_id, x.trace_id, x.conversation)}>{tr("Open chat")}</a>
             )}
           </div>
