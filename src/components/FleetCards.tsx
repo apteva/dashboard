@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName } from "../utils/agentCapabilities";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useEffect } from "react";
 import type { Thread } from "../api";
@@ -161,6 +162,7 @@ export function FleetCards({ threads, subscribe, activeTools, thoughts }: FleetC
         const isActive = !!tool;
         const isMain = t.id === "main";
         const threadTools = toolsByThread[t.id] || [];
+        const capabilities = t.mcp_names?.filter(isVisibleCapabilityName) || [];
 
         return (
           <div key={t.id} className="flex" style={{ paddingLeft: `${depth * 14}px` }}>
@@ -267,10 +269,10 @@ export function FleetCards({ threads, subscribe, activeTools, thoughts }: FleetC
               )}
 
               {/* MCP servers */}
-              {(t.mcp_names?.length || 0) > 0 && (
+              {capabilities.length > 0 && (
                 <div className="px-4 pb-2">
                   <div className="flex flex-wrap gap-1">
-                    {t.mcp_names!.map((mcp) => (
+                    {capabilities.map((mcp) => (
                       <span key={mcp} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-accent/8 text-accent/70 border border-accent/20">
                         ⚡ {mcp}
                       </span>

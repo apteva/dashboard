@@ -583,7 +583,7 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
         // Pre-tick the currently-persisted filter; if none set, tick all
         // (matches the "all tools exposed" semantics of an empty filter).
         const current = info.allowed_tools && info.allowed_tools.length > 0
-          ? new Set(info.allowed_tools)
+          ? new Set(info.tools.filter(t => info.allowed_tools?.includes(t.name)).map(t => t.name))
           : new Set(info.tools.map((t) => t.name));
         setPickerSelected(current);
       } else {

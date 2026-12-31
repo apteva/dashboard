@@ -201,7 +201,7 @@ export function MCPServersTab() {
       const tools = resp.tools || [];
       const existing = resp.allowed_tools || [];
       const selected = new Set<string>(
-        existing.length > 0 ? existing : tools.map((t) => t.name),
+        tools.filter(t => !existing.length || existing.includes(t.name)).map(t => t.name),
       );
       setScopeModal({ server, allTools: tools, selected });
     } catch (err: any) {
@@ -734,32 +734,11 @@ export function MCPServersTab() {
 
             {/* Expanded tools list */}
             {expandedTools[s.id] && expandedTools[s.id].length > 0 && (() => {
-              // When the MCP server is scoped, only show the tools that
-              // are actually in the filter — this is what the agent sees
-              // at runtime. The full catalog is still available in the
-              // Scope modal for editing; the list view here reflects the
-              // live state. Accept both bare and slug-prefixed forms in
-              // the filter set because scenarios sometimes store one or
-              // the other.
+              // The tools endpoint resolves legacy names for this exact row.
               const fullList = expandedTools[s.id] || [];
-              let visible = fullList;
-              let hiddenCount = 0;
-              if (s.allowed_tools && s.allowed_tools.length > 0) {
-                const allowedSet = new Set<string>();
-                for (const name of s.allowed_tools) {
-                  allowedSet.add(name);
-                  // Also accept the bare form (without integration prefix)
-                  // so DB rows that stored prefixed names match tools that
-                  // were registered bare, and vice versa.
-                  const slugMatch = s.name
-                    .toLowerCase()
-                    .replace(/[-\s]/g, "[-_]?");
-                  const bare = name.replace(new RegExp("^" + slugMatch + "[_-]?", "i"), "");
-                  if (bare && bare !== name) allowedSet.add(bare);
-                }
-                visible = fullList.filter((t) => allowedSet.has(t.name));
-                hiddenCount = fullList.length - visible.length;
-              }
+              const selected = allowedTools[s.id];
+              const visible = selected?.length ? fullList.filter(t => selected.includes(t.name)) : fullList;
+              const hiddenCount = fullList.length - visible.length;
               return (
               <div className="border-t border-border">
                 {/* Compact tool count header with scope indicator */}

@@ -7,7 +7,7 @@ export function connectionResource(c: ConnectionInfo): AccessResource {
   return { type: "connection", id: c.id, name: c.name, service: c.app_slug, scope: c.project_id ? "project" : "global" };
 }
 
-type Member = { id: number; name: string; running: boolean; attached: boolean; policy?: PermissionSet };
+type Member = { id: number; name: string; attached: boolean; policy?: PermissionSet };
 type Rule = NonNullable<AccessEdit["rules"]>[number];
 type State = { revision: number; members: Member[]; tools: string[]; permissions: string[]; people: string[]; available: boolean };
 const field = "rounded-md border border-border bg-bg-input px-2 py-1.5 text-sm min-w-0 max-w-full";
@@ -61,7 +61,7 @@ async function loadAccess(pid: string, r: AccessResource, agentId?: number): Pro
     if (!row || (agentId && agentId !== id)) continue;
     const agent = d.agents[key];
     const binding = keys.find(([k]) => agent?.capabilities?.includes(k))?.[0];
-    members.push({id, name: row.name, running: row.status === "running", attached: !!binding,
+    members.push({id, name: row.name, attached: !!binding,
       policy: binding ? agent.permissions?.[binding] : undefined});
   }
   let tools: string[] = [], permissions: string[] = [], available = true;
@@ -108,11 +108,9 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
     setEdits(next);
   }
   const access = Object.values(edits);
-  const running = state?.members.filter(m => edits[m.id] && m.running) || [];
   async function submit() {
     if (!state || busy) return;
     const input = {access,base:state.revision};
-    const stopped: Member[] = [];
     const issues: string[] = [];
     setBusy(true); setError("");
     try {
@@ -122,19 +120,12 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
         setPreview(plan);
         return;
       }
-      for (const m of running) {
-        await instances.stop(m.id);
-        stopped.push(m);
-      }
-      await projectSystems.apply(projectId,input,preview);
+      const result = await projectSystems.apply(projectId,input,preview);
+      issues.push(...(result.warnings ?? []));
       setSaved(true);
     } catch (e: any) {
       issues.push(e.message);
     } finally {
-      for (const m of stopped) {
-        try { await instances.start(m.id); }
-        catch (e: any) { issues.push("Could not restart " + m.name + ". " + e.message); }
-      }
       if (preview) { setReload(n => n+1); onSaved?.(); }
       setError(issues.join(" ")); setBusy(false);
     }
@@ -142,7 +133,7 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
 
   return <section className="space-y-4 text-sm">
     <h3 className="font-bold text-base">Agent access · {name}</h3>
-    <p className="text-text-muted">Choose who can use these tools. Access is saved in this project's agent system.</p>
+    <p className="text-text-muted">Choose who can use these tools. Changes apply to running agents without restarting them.</p>
     {saved && <p role="status">Agent access saved.</p>}
     {error && <p role="alert" className="text-red break-words">{error} <button type="button" disabled={busy} onClick={() => {setError(""); setReload(n=>n+1);}}>Reload</button></p>}
     {!state && !error && <p>Loading access…</p>}
@@ -204,13 +195,12 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
       {preview.warnings?.map(w=><p key={w} className="text-text-muted">{w}</p>)}
       {preview.problems?.map(w=><p key={w} className="text-red">{w}</p>)}
       {!preview.can_apply && <p>Only a project owner can apply these changes.</p>}
-      {!!running.length && <p>Applying will stop and restart {running.map(m=>m.name).join(", ")}. Finish any active work first.</p>}
     </div>}
     <div className="flex flex-wrap justify-end gap-3">
       {onClose && <button type="button" disabled={busy} onClick={onClose}>Done</button>}
       {preview && <button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>Edit</button>}
       {!!access.length && <button type="button" className={primary} disabled={busy || !!preview && (!preview.can_apply || !!preview.problems?.length || !preview.changes?.length)} onClick={submit}>
-        {busy ? "Working…" : !preview ? "Review access" : running.length ? "Apply and restart" : "Apply access"}
+        {busy ? "Working…" : !preview ? "Review access" : "Apply access"}
       </button>}
     </div>
   </section>;

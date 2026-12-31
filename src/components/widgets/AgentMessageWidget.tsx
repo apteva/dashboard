@@ -279,9 +279,11 @@ export function ExchangeList({
   focusTrace,
   focusMessage,
   showWork = true,
+  onResponding,
   conversation = "", draftRequest, onDismissDraft, pageContext,
 }: {
   showWork?: boolean;
+  onResponding?: (active: boolean) => void;
   draftRequest?: HelperDraftRequest;
   onDismissDraft?: () => void;
   pageContext?: AssistantPageContext;
@@ -445,8 +447,11 @@ export function ExchangeList({
     save(":" + question.id, text);
   }
   const running = entries.findLast((x) => x.exchange?.busy)?.exchange;
-  const previews = useChatPreview(project, agent.id, conversation,
-    entries.flatMap(({exchange: x}) => x?.busy && !awaitingOwner(x) ? [x.input.id] : []));
+  const responding = entries.flatMap(({exchange: x}) => x?.busy && !awaitingOwner(x) ? [x.input.id] : []);
+  const previews = useChatPreview(project, agent.id, conversation, responding);
+  useLayoutEffect(() => {
+    onResponding?.(responding.length > 0);
+  }, [onResponding, responding.length]);
   // Only offer Stop for a single active response. Keep Send available for
   // follow-ups while the model writes, even after the first line scrolls away.
   const generating = entries.flatMap(({exchange: x}) => {

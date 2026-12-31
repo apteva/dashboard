@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName, localMCPRowID } from "../utils/agentCapabilities";
 import { AgentAccess, connectionResource, type AccessResource } from "./AgentAccess";
 import { lazy, Suspense } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
@@ -1216,7 +1217,7 @@ function AgentRuntimeActionsMenu({
 function AgentCapabilitiesView({
   onConfigure,
   instance,
-  attached,
+  attached: servers,
   inventory,
   onManage,
 }: {
@@ -1226,6 +1227,7 @@ function AgentCapabilitiesView({
   onManage: () => void;
   onConfigure: () => void;
 }) {
+  const attached = servers.filter(server => isVisibleCapabilityName(server.name));
   const [section, setSection] = useState<"connections" | "skills" | "apps">("connections");
 
   return (
@@ -1272,9 +1274,7 @@ function AgentCapabilitiesView({
             ) : (
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {attached.map((capability) => {
-                  const row = inventory.find((candidate) =>
-                    mcpCapabilityAliases(candidate).some((alias) => capabilityKey(alias) === capabilityKey(capability.name)),
-                  );
+                  const row = inventory.find((candidate) => inventoryRowIsAttached([capability], candidate));
                   return (
                     <button key={capability.name} type="button" onClick={onManage} aria-haspopup="dialog" title="Manage attached capabilities" className="group flex min-w-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent items-center gap-3 rounded-lg border border-border bg-bg-card/50 p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10">
                       {capability.name === "apteva-server" ? <AppIcon src="/apteva-server.svg" iconStyle="monochrome" name="Apteva Server" size="md" className="rounded-lg border border-border text-accent" /> : <span className={`h-2 w-2 shrink-0 rounded-full ${capability.connected === false ? "bg-red" : "bg-green"}`} />}
@@ -1758,7 +1758,7 @@ export function CapabilitiesManager({
         key: `integration:${row.id}`, category: "integrations",
         title: connection?.app_name || displayMCPName(row),
         detail: row.source === "builtin" ? "Manage agents, apps, and connections within this agent’s scope" : connection?.name || row.name,
-        icon: <AppIcon src={row.source === "builtin" ? "/apteva-server.svg" : connection?.logo} iconStyle={row.source === "builtin" ? "monochrome" : undefined} name={connection?.app_name || displayMCPName(row)} size="md" framed={row.source === "builtin"} className={row.source === "builtin" ? "rounded-lg border border-border text-accent" : "rounded-md bg-white text-gray-800"} />,
+        icon: <AppIcon src={row.source === "builtin" ? "/apteva-server.svg" : connection?.logo} iconStyle={row.source === "builtin" ? "monochrome" : undefined} name={connection?.app_name || displayMCPName(row)} size="md" framed={row.source === "builtin"} className={row.source === "builtin" ? "rounded-lg border border-border text-accent" : "rounded-md text-accent"} />,
         meta: row.source === "builtin" ? (required ? "Built in · Required for Helper" : "Built in · Management tools") : `Integration · ${scopeLabel(row)} · ${row.tool_count || 0} tools`,
         enabled: enabled || required, disabled: !configFromInventory(row) || required || (projectConnection && !connection),
         busy: busyKey === `mcp:${name}`,
@@ -1782,6 +1782,7 @@ export function CapabilitiesManager({
   ];
   // Directly configured or unavailable attachments must still be visible.
   for (const server of attached) {
+    if (!isVisibleCapabilityName(server.name)) continue;
     if (inventoryProp.some((row) => inventoryRowIsAttached([server], row)) ||
       appRows.some((app) => mcpURLInstallID(server.url) === String(app.install_id))) continue;
     options.push({
@@ -2052,6 +2053,8 @@ function inventoryRowIsAttached(servers: MCPServerConfig[], row: MCPServer): boo
   const installID = row.source === "app" ? inventoryAppInstallID(row) : "";
   const aliases = new Set(mcpCapabilityAliases(row).map(capabilityKey));
   return servers.some((server) => {
+    const rowID = localMCPRowID(server.url);
+    if (rowID) return row.id === rowID;
     const attachedInstallID = mcpURLInstallID(server.url);
     // Two installations can share a slug and display name. Their stable IDs
     // take precedence so attaching one never selects the other installation.
@@ -2562,6 +2565,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
       const voiceProviders = selection.providers;
       const selectedVoiceProvider = selection.provider;
       const capabilityOptions = (config.mcp_servers || []).filter((server) =>
+        isVisibleCapabilityName(server.name) &&
         server.name !== "channels" &&
         server.name !== "apteva-channels" &&
         server.name !== "apteva-server",

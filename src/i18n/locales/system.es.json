@@ -195,6 +195,7 @@
   "Agents see the real tools of their apps. A call to a tool without a response here fails the run, so add every tool the test may use. Sandbox runs use real app copies and need mocks only for connections.": "Los agentes ven las herramientas reales de sus aplicaciones. Una llamada a una herramienta sin respuesta definida aquí hace fallar la prueba, así que añade todas las que la prueba pueda usar. En sandbox las aplicaciones son copias reales y solo las conexiones necesitan respuestas simuladas.",
   "Agents that can propose fixes and apps that can start scripted checks": "Agentes que pueden proponer correcciones y aplicaciones que pueden iniciar comprobaciones sin modelo",
   "All": "Todos",
+  "Filter by agent": "Filtrar por agente",
   "All agents": "Todos los agentes",
   "All current and future scenarios": "Todos los escenarios actuales y futuros",
   "All routes are enabled by the project default. Change the default in Settings → Agent system to restrict routes.": "Todas las rutas están activadas por defecto en el proyecto. Cámbialo en Configuración → Sistema de agentes para restringirlas.",

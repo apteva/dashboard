@@ -78,13 +78,27 @@ for (const status of ["stopped","running"]) test("all regular agents stay native
 
 test("old creation shortcuts open a clean chat and preserve agent switching",async()=>{
   list = [{id:1,name:"Team",project_id:"p",kind:"user",status:"running"} as Agent];
+  projectSystems.conversations = mock(async () => [7,1].map(agent_id => ({agent_id,conversation:"",title:"",archived:false,unread:0})));
   page("/conversations?new=1");
   const box=await screen.findByLabelText("Message Apteva Helper");
   expect((box as HTMLTextAreaElement).value).toBe("");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByRole("button",{name:"New conversation"})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Current agent"),{target:{value:"1"}});
+  expect(screen.queryByLabelText("Current agent")).toBeNull();
+  await screen.findAllByRole("button",{name:"General"});
+  expect(projectSystems.conversations).toHaveBeenCalledWith("p","all");
+  const filter = screen.getByLabelText("Filter by agent");
+  fireEvent.change(filter,{target:{value:"1"}});
+  expect(screen.getByLabelText("Message Apteva Helper")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"General"}));
   await screen.findByLabelText("Message Team");
+  expect(screen.getByRole("button",{name:"General"}).textContent).toContain("Team");
+  fireEvent.change(filter,{target:{value:""}});
+  expect(screen.getAllByRole("button",{name:"General"}).length).toBe(2);
+  projectSystems.changeConversation = mock(async () => ({conversation:"fresh"}));
+  fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+  fireEvent.click(screen.getByRole("button",{name:"Apteva Helper"}));
+  expect(projectSystems.changeConversation).toHaveBeenCalledWith("p",7,expect.objectContaining({action:"create"}));
   expect(instances.create).not.toHaveBeenCalled();
 });
 

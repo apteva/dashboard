@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName, localMCPRowID } from "../utils/agentCapabilities";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -1530,7 +1531,7 @@ function targetForMCP(
   connections: ConnectionInfo[],
   mcpByID: Map<number, MCPServer>,
 ): { id: string; label: string } | null {
-  const rowID = mcpIDFromURL(url);
+  const rowID = localMCPRowID(url);
   const row = rowID ? mcpByID.get(rowID) : undefined;
   if (row?.connection_id) {
     const conn = connections.find((item) => item.id === row.connection_id);
@@ -1545,13 +1546,6 @@ function targetForMCP(
   const connection = connectionForTool(rowName, connections);
   if (connection) return { id: connectionNodeID(connection.id), label: connection.app_slug || connection.name || rowName };
   return null;
-}
-
-function mcpIDFromURL(url: string | undefined): number | null {
-  const match = String(url || "").match(/\/mcp\/(\d+)(?:\?|$|\/)/);
-  if (!match) return null;
-  const id = Number(match[1]);
-  return Number.isFinite(id) && id > 0 ? id : null;
 }
 
 function pruneDenseIsolatedTopology(nodes: SystemMapNode[], edges: SystemMapEdge[]) {
@@ -1704,7 +1698,7 @@ function connectionIconUrl(conn: ConnectionInfo): string | undefined {
 
 function isHiddenSystemTool(tool: string): boolean {
   const normalized = String(tool || "").trim().toLowerCase();
-  return !!normalized && (hiddenSystemTools.has(normalized) || normalized.startsWith("channels_"));
+  return !!normalized && (!isVisibleCapabilityName(normalized) || hiddenSystemTools.has(normalized) || normalized.startsWith("channels_"));
 }
 
 function telemetryActivityKind(type: string): SystemMapEdgeKind {

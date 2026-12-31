@@ -38,7 +38,7 @@ test("reviewing access changes only the selected agent and reuses the reviewed p
   fireEvent.click(checkbox);
   fireEvent.change(screen.getAllByLabelText("All tools")[0],{target:{value:"ask"}});
   fireEvent.click(screen.getByText("Review access"));
-  const apply=await screen.findByText("Apply and restart");
+  const apply=await screen.findByText("Apply access");
   const input={base:7,access:[{agent_id:1,install_id:42,remove:false,rules:[{permission:"tool",resource:"*",effect:"ask"}]}]};
   expect(projectSystems.preview).toHaveBeenCalledWith("p",input);
   expect(instances.stop).not.toHaveBeenCalled();
@@ -46,20 +46,20 @@ test("reviewing access changes only the selected agent and reuses the reviewed p
   fireEvent.click(apply);
   await screen.findByText("Agent access saved.");
   expect(projectSystems.apply).toHaveBeenCalledWith("p",input,plan);
-  expect(instances.stop).toHaveBeenCalledTimes(1);
-  expect(instances.start).toHaveBeenCalledWith(1);
+  expect(instances.stop).not.toHaveBeenCalled();
+  expect(instances.start).not.toHaveBeenCalled();
 });
 
-test("a stale review restarts the previously running agent and reloads the system",async()=>{
+test("a stale review reloads the system without interrupting the agent",async()=>{
   projectSystems.apply=mock(async()=>{throw new Error("Review expired")});
   render(<AgentAccess projectId="p" resource={resource} agentId={1}/>);
   fireEvent.click(await screen.findByLabelText("Planner"));
   expect(screen.queryByLabelText("Reader")).toBeNull();
   fireEvent.click(screen.getByText("Review access"));
-  fireEvent.click(await screen.findByText("Apply and restart"));
+  fireEvent.click(await screen.findByText("Apply access"));
   await screen.findByText("Review expired");
   await waitFor(()=>expect(projectSystems.get).toHaveBeenCalledTimes(2));
-  expect(instances.start).toHaveBeenCalledWith(1);
+  expect(instances.start).not.toHaveBeenCalled();
   expect(screen.queryByText("Agent access saved.")).toBeNull();
 });
 
@@ -72,4 +72,17 @@ test("owner review is required before removing an existing attachment",async()=>
   expect((apply as HTMLButtonElement).disabled).toBe(true);
   expect(projectSystems.preview).toHaveBeenCalledWith("p",{base:7,access:[{agent_id:2,install_id:42,remove:true}]});
   expect(projectSystems.apply).not.toHaveBeenCalled();
+});
+
+test("a delayed tool refresh reports the saved policy and never restarts the agent",async()=>{
+  const warning="Access saved for Planner. The tool list is still refreshing and will retry automatically.";
+  projectSystems.apply=mock(async()=>({...snapshot,warnings:[warning]}));
+  render(<AgentAccess projectId="p" resource={resource} agentId={1}/>);
+  fireEvent.click(await screen.findByLabelText("Planner"));
+  fireEvent.click(screen.getByText("Review access"));
+  fireEvent.click(await screen.findByText("Apply access"));
+  await screen.findByText(warning);
+  expect(projectSystems.apply).toHaveBeenCalledTimes(1);
+  expect(instances.stop).not.toHaveBeenCalled();
+  expect(instances.start).not.toHaveBeenCalled();
 });

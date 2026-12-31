@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName } from "../utils/agentCapabilities";
 import { useState, useEffect, useRef } from "react";
 import {
   core,
@@ -158,6 +159,7 @@ export function ThreadDetailModal({ open, onClose, thread, instanceId, liveEvent
   }, [thread?.id]);
 
   if (!thread) return null;
+  const capabilities = thread.mcp_names?.filter(isVisibleCapabilityName) || [];
 
   return (
     <Modal open={open} onClose={onClose}>
@@ -274,9 +276,9 @@ export function ThreadDetailModal({ open, onClose, thread, instanceId, liveEvent
             {thread.parent_id && <span>parent: <span className="text-text-muted">{thread.parent_id}</span></span>}
             {thread.model && <span>model: <span className="text-text-muted">{thread.model}</span></span>}
             {thread.provider && <span>provider: <span className="text-text-muted">{thread.provider}</span></span>}
-            {thread.mcp_names && thread.mcp_names.length > 0 && (
+            {capabilities.length > 0 && (
               <span className="flex gap-1">
-                {thread.mcp_names.map((m) => (
+                {capabilities.map((m) => (
                   <span key={m} className="px-1 py-0.5 rounded bg-accent/10 text-accent/70">MCP {m}</span>
                 ))}
               </span>

@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName } from "../utils/agentCapabilities";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import {
@@ -139,7 +140,7 @@ function layoutTree(threads: Thread[]): { nodes: Node<ThreadNodeData>[]; edges: 
         rate: t.rate || "sleep",
         iteration: t.iteration || 0,
         depth: t.depth || 0,
-        mcpNames: t.mcp_names,
+        mcpNames: t.mcp_names?.filter(isVisibleCapabilityName),
       },
     });
 

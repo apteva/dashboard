@@ -1,6 +1,6 @@
 import { AgentNewsContext } from "../hooks/useAgentNews";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { LoaderCircle, Archive, ArchiveRestore, ChevronLeft, Ellipsis, PanelLeft, Pencil, Search, SquarePen, Eraser, Trash2, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Archive, ArchiveRestore, ChevronLeft, Ellipsis, PanelLeft, Pencil, Search, SquarePen, Eraser, Trash2, X } from "lucide-react";
 import { projectSystems as api, type ChatSummary, type Agent } from "../api";
 import { useAppEvents } from "../hooks/useAppEvents";
 import { useSystemRecovery } from "../hooks/useSystemRecovery";
@@ -26,27 +26,44 @@ function LastMessage({at}: {at?:string}) {
   </time>;
 }
 
+type ChatAgent = Pick<Agent,"id"|"name"|"icon"|"icon_color">;
+type ChatTarget = Pick<ChatSummary,"agent_id"|"conversation">;
+const rowKey = (c: ChatTarget) => JSON.stringify([c.agent_id, c.conversation]);
+
 export function ConversationPicker({
-  project, agent: currentAgent, value, select, heading, children, statuses,
+  project, agent: currentAgent, agents, responding, value, select, heading, children, statuses,
 }: {
   project: string;
-  agent: Pick<Agent,"id"|"name"|"icon"|"icon_color">;
+  agent: ChatAgent;
+  agents?: ChatAgent[];
+  responding?: boolean;
   value: string;
-  select: (id: string, trace?: string, message?: string) => void;
+  select: (id: string, trace: string | undefined, message: string | undefined, owner: number) => void;
   statuses?: ReturnType<typeof chatAttention>;
   heading?: ReactNode;
   children?: ReactNode;
 }) {
   const agent = currentAgent.id;
+  const directory = new Map((agents ?? [currentAgent]).map(a => [a.id, a]));
+  const scope = agents ? "all" : agent;
+  const [filter, setFilter] = useState<number>();
+  const filtered = filter ? directory.get(filter) : undefined;
+  // A cross-agent link (for example a newly created agent) should reveal
+  // its destination. Changing just the filter never navigates the composer.
+  useEffect(() => {
+    setFilter(id => id === agent ? id : undefined);
+  }, [agent]);
+  const [creating, setCreating] = useState(false);
+  const isCurrent = (c: ChatTarget) => c.agent_id === agent && c.conversation === value;
   const idPrefix = useId();
   const full = children != null;
   const news = useContext(AgentNewsContext);
-  const attention = (statuses ?? (news?.scope === project ? chatAttention(news) : [])).filter(x => x.note.sender_id === agent);
+  const attention = (statuses ?? (news?.scope === project ? chatAttention(news) : [])).filter(x => directory.has(x.note.sender_id ?? 0));
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [search, find] = useState("");
   const [results, setResults] = useState<ChatSummary[]>();
   const [archived, archive] = useState(false);
-  const [edit, setEdit] = useState<{ action: "rename"; id: string }>();
+  const [edit, setEdit] = useState<ChatSummary>();
   const [menu, setMenu] = useState<string>();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -104,52 +121,59 @@ export function ConversationPicker({
     warn("");
     ask({action,chat});
   }
-  function forget(id:string) {
-    if(user) forgetChatDraft(chatDraftKey(user.id,project,agent,id));
+  function forget(chat: ChatTarget) {
+    if(user) forgetChatDraft(chatDraftKey(user.id,project,chat.agent_id,chat.conversation));
   }
   const [seq, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
   const label = (c: ChatSummary) => c.title || (c.conversation.startsWith("apteva-chat=") ? tr("Untitled") : c.conversation || tr("General"));
-  const current = chats.find(c => c.conversation === value);
+  const current = chats.find(isCurrent);
   const caption = current ? label(current) : value ? tr("Conversations") : tr("General");
-  const count = chats.reduce((n, c) => n + (c.conversation === value ? 0 : c.unread), 0);
-  const rows = search ? results ?? [] : chats.filter(c => c.archived === archived);
+  const count = chats.reduce((n, c) => n + (isCurrent(c) ? 0 : c.unread), 0);
+  const rows = (search ? results ?? [] : chats.filter(c => c.archived === archived))
+    .filter(c => directory.has(c.agent_id) && (!filtered || c.agent_id === filtered.id));
 
   useSystemRecovery(project, refresh);
   useAppEvents("apteva-server", project, e => {
-    if (e.topic === "system.interaction" || e.topic === "system.conversations") refresh();
+    if (["system.interaction", "system.conversations", "system.approval"].includes(e.topic)) refresh();
   }, { enabled: typeof EventSource !== "undefined" });
 
   useEffect(() => {
     window.addEventListener("apteva:conversation", refresh);
-    return () => window.removeEventListener("apteva:conversation", refresh);
+    window.addEventListener("apteva:inbox", refresh);
+    return () => {
+      window.removeEventListener("apteva:conversation", refresh);
+      window.removeEventListener("apteva:inbox", refresh);
+    };
   }, []);
   useEffect(() => {
     let closed = false;
     const timer = setTimeout(() => {
-      void api.conversations(project, agent).then(list => {
+      void api.conversations(project, scope).then(list => {
         if (closed) return;
         setChats(list);
         setLoadError("");
         // A different tab can retire the current chat, including General.
-        if (!busy && !switching && list.length && !list.some(c=>c.conversation===value)) {
-          forget(value);
-          switchChat(() => select((list.find(c=>!c.archived) ?? list[0]!).conversation));
+        const own = list.filter(c => c.agent_id === agent);
+        if (!busy && !switching && own.length && !own.some(isCurrent)) {
+          forget({agent_id: agent, conversation: value});
+          const next = own.find(c => !c.archived) ?? own[0]!;
+          switchChat(() => select(next.conversation, undefined, undefined, agent));
         }
       }, e => { if (!closed) setLoadError(String(e)); });
     }, 80);
     return () => { closed = true; clearTimeout(timer); };
-  }, [project, agent, seq, value, busy, switching]);
+  }, [project, scope, agent, agents?.length, seq, value, busy, switching]);
   useEffect(() => {
     if (!search) { setResults(undefined); return; }
     let closed = false;
     const timer = setTimeout(() => {
-      void api.conversations(project, agent, search).then(list => {
+      void api.conversations(project, scope, search).then(list => {
         if (!closed) setResults(list);
       }, e => { if (!closed) warn(String(e)); });
     }, 220);
     return () => { closed = true; clearTimeout(timer); };
-  }, [project, agent, search, seq]);
+  }, [project, scope, search, seq]);
   useEffect(() => {
     if (menu === undefined) return;
     const dismiss = (e: Event) => {
@@ -167,44 +191,46 @@ export function ConversationPicker({
   }, [drawer]);
 
   function reset() {
+    setCreating(false);
     setMenu(undefined);
     setEdit(undefined);
     find("");
     warn("");
   }
-  function choose(id: string, trace?: string, message?: string) {
+  function choose(chat: ChatTarget, trace?: string, message?: string) {
     reset();
-    switchChat(() => select(id, trace, message));
+    switchChat(() => select(chat.conversation, trace, message, chat.agent_id));
     dialog.current?.close();
   }
   function editTitle(chat: ChatSummary) {
     reset();
     write(label(chat));
-    setEdit({ action: "rename", id: chat.conversation });
+    setEdit(chat);
   }
-  async function change(action: "create" | "rename" | "archive" | "restore" | "clear" | "delete", id: string) {
+  async function change(action: "create" | "rename" | "archive" | "restore" | "clear" | "delete", chat: ChatTarget) {
+    const {agent_id: owner, conversation: id} = chat;
     lock(true);
     warn("");
     try {
       const destructive = action==="clear" || action==="delete";
-      const data = await api.changeConversation(project, agent, { action, conversation: id, title: action === "rename" ? title : undefined,
+      const data = await api.changeConversation(project, owner, { action, conversation: id, title: action === "rename" ? title : undefined,
         ...(destructive ? {confirm:true} : {}) });
       reset();
       if (destructive) {
         ask(undefined);
-        forget(id);
-        setChats(old=>old.filter(c=>c.conversation!==id));
-        if (value===id) {
+        forget(chat);
+        setChats(old=>old.filter(c=>rowKey(c)!==rowKey(chat)));
+        if (isCurrent(chat)) {
           archive(action==="clear" && !!confirm?.chat.archived);
-          choose(data.conversation);
+          choose({agent_id: owner, conversation: data.conversation});
         }
         window.dispatchEvent(new Event("apteva:inbox"));
       } else if (action === "create") {
         archive(false);
-        choose(data.conversation);
-      } else if (action === "archive" && value === id) {
-        const next = chats.find(c => c.conversation !== id && !c.archived);
-        if (next) switchChat(() => select(next.conversation));
+        choose({agent_id: owner, conversation: data.conversation});
+      } else if (action === "archive" && isCurrent(chat)) {
+        const next = chats.find(c => c.agent_id === owner && c.conversation !== id && !c.archived);
+        if (next) switchChat(() => select(next.conversation, undefined, undefined, owner));
         else archive(true);
       } else if (action === "restore") {
         archive(false);
@@ -217,6 +243,9 @@ export function ConversationPicker({
     }
   }
 
+  function create(owner: number) {
+    void change("create", {agent_id: owner, conversation: ""});
+  }
   const toggle = (
     <button type="button" className={iconButton + " relative"} aria-label={tr("Conversations")} title={tr("Conversations")}
       onClick={() => {
@@ -229,18 +258,28 @@ export function ConversationPicker({
   );
   const panel = (
     <nav aria-label={tr("Conversations")} className="flex h-full min-h-0 flex-col gap-2 px-3 py-3 text-sm text-text"
-      onKeyDown={e => { if (e.key === "Escape" && (edit || menu !== undefined)) { e.preventDefault(); if(menu!==undefined){ trigger.current?.focus(); setMenu(undefined); } else reset(); } }}>
+      onKeyDown={e => { if (e.key === "Escape" && (creating || edit || menu !== undefined)) { e.preventDefault(); if(menu!==undefined){ trigger.current?.focus(); setMenu(undefined); } else reset(); } }}>
       <div className="flex items-center gap-1">
-        <button type="button" disabled={busy} onClick={() => void change("create", "")}
+        <button type="button" disabled={busy} aria-expanded={directory.size > 1 && !filtered ? creating : undefined}
+          onClick={() => {
+            if (filtered || directory.size === 1) create(filtered?.id ?? agent);
+            else { reset(); setCreating(!creating); }
+          }}
           className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 font-medium hover:bg-bg-hover">
           <SquarePen size={17} className="shrink-0 text-accent" />{tr("New conversation")}
         </button>
         {drawer && <button className={iconButton} aria-label={tr("Close")} onClick={() => dialog.current?.close()}><X size={17}/></button>}
       </div>
+      {creating && <div className="max-h-[35%] overflow-y-auto rounded-xl border border-border bg-bg-card p-1">
+        {agents?.map(a => <button key={a.id} className={menuAction} disabled={busy} onClick={() => create(a.id)}>
+          <AgentMark icon={a.icon} color={a.icon_color} size="sm" />
+          <span className="truncate">{a.name}</span>
+        </button>)}
+      </div>}
       {edit ? (
         <form className="space-y-2 rounded-xl border border-border bg-bg-input p-2" onSubmit={e => {
           e.preventDefault();
-          if (!busy && title.trim()) void change(edit.action, edit.id);
+          if (!busy && title.trim()) void change("rename", edit);
         }}>
           <input autoFocus aria-label={tr("Conversation title")} placeholder={tr("Conversation title")} maxLength={120}
             className="w-full bg-transparent p-1 text-sm" value={title} onChange={e => write(e.target.value)} />
@@ -259,31 +298,42 @@ export function ConversationPicker({
       )}
       {!confirm && (error || loadError) && <p role="alert" className="break-words text-xs text-red">{error || loadError}
         {loadError && <button className="ml-1 underline" onClick={refresh}>{tr("Retry")}</button>}</p>}
-      <div className="mt-3 px-2 text-xs font-medium text-text-muted">
+      <div className="mt-2 flex items-center justify-between gap-2 pl-2 text-xs font-medium text-text-muted">
         {archived && !search ? tr("Archived") : tr("Conversations")}
+        {agents && agents.length > 1 && <label className="relative flex min-w-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-bg-hover hover:text-text focus-within:ring-1 focus-within:ring-accent">
+          <span className="truncate">{filtered?.name ?? tr("All agents")}</span>
+          <ChevronDown size={14} className="shrink-0" />
+          <select aria-label={tr("Filter by agent")} value={filtered?.id ?? ""}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+            onChange={e => { setFilter(Number(e.target.value) || undefined); setMenu(undefined); setCreating(false); }}>
+            <option value="">{tr("All agents")}</option>
+            {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>}
       </div>
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
         {rows.map((c,index) => {
-          const active = c.conversation === value;
+          const owner = directory.get(c.agent_id)!;
+          const key = rowKey(c);
+          const active = isCurrent(c);
           const unread = !active && c.unread > 0;
-          const items = attention.filter(x => (x.note.conversation ?? "") === c.conversation);
-          const waiting = items.some(x => x.request);
-          const expanded = menu === c.conversation;
-          const names = [currentAgent.name, ...(c.collaborators ?? [])].join(", ");
+          const items = attention.filter(x => x.note.sender_id === c.agent_id && (x.note.conversation ?? "") === c.conversation);
+          const expanded = menu === key;
+          const names = [owner.name, ...(c.collaborators ?? [])].join(", ");
           const meta = idPrefix + "-meta-" + index;
-          return <div key={c.conversation} className={"group relative rounded-xl transition-colors " +
+          return <div key={key} className={"group relative rounded-xl transition-colors " +
             (active ? "bg-bg-hover text-text" : "text-text-muted hover:bg-bg-hover hover:text-text")}>
             <button type="button" aria-current={active ? "page" : undefined} disabled={busy}
               aria-label={label(c)+(c.archived ? " · "+tr("Archived") : "")}
               aria-describedby={meta}
-              onClick={() => choose(c.conversation)} className="flex w-full min-w-0 items-start gap-2.5 px-2.5 py-2.5 text-left">
-              <span className="mt-0.5 shrink-0"><AgentMark icon={currentAgent.icon} color={currentAgent.icon_color} size="sm" /></span>
+              onClick={() => choose(c)} className="flex w-full min-w-0 items-start gap-2.5 px-2.5 py-2.5 text-left">
+              <span className="mt-0.5 shrink-0"><AgentMark icon={owner.icon} color={owner.icon_color} size="sm" /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center font-medium text-text">
                   <span className={"flex min-w-0 flex-1 items-center gap-1.5 " + (items.length > 1 ? "pr-20" : items.length ? "pr-16" : "pr-8")}>
                     <span className="truncate">{label(c)}</span>
                     {c.archived && <Archive size={13} aria-label={tr("Archived")} className="shrink-0" />}
-                    {c.active && !waiting && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
+                    {(c.active || (active && responding)) && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
                   </span>
                   {unread && !items.length && <span className="flex w-8 shrink-0 justify-end">
                     <span className="min-w-5 rounded-full bg-accent px-1 text-center text-[11px] font-semibold leading-5 tabular-nums text-bg">
@@ -299,16 +349,16 @@ export function ConversationPicker({
               </span>
             </button>
             {items.length > 0 && <ConversationBadge items={items} busy={busy}
-              choose={note => choose(c.conversation, note.trace_id, note.id)} />}
+              choose={note => choose(c, note.trace_id, note.id)} />}
             <button type="button" data-chat-actions aria-label={tr("Options for {{name}}", {name: label(c)})} aria-expanded={expanded}
               aria-controls={expanded ? idPrefix+"-actions" : undefined}
               className={"absolute top-1 grid size-8 place-items-center rounded-lg text-text-muted hover:bg-bg-card hover:text-text focus-visible:outline-offset-[-2px] " +
                 (items.length > 1 ? "right-16" : items.length || unread ? "right-11" : "right-1") + (active || expanded ? "" : " pointer-fine:opacity-0 group-hover:opacity-100 focus:opacity-100")}
-              onClick={e => {trigger.current=e.currentTarget;setMenu(expanded ? undefined : c.conversation)}}><Ellipsis size={16}/></button>
+              onClick={e => {trigger.current=e.currentTarget;setMenu(expanded ? undefined : key)}}><Ellipsis size={16}/></button>
             {expanded && <div ref={popup} popover="manual" id={idPrefix+"-actions"} data-chat-actions
               className="fixed inset-auto z-50 m-0 w-44 max-h-[90dvh] max-w-[90vw] overflow-y-auto rounded-xl border border-border bg-bg-card p-1 text-text shadow-xl">
               <button type="button" disabled={busy} className={menuAction} onClick={() => editTitle(c)}><Pencil size={14}/>{tr("Rename")}</button>
-              <button type="button" disabled={busy} className={menuAction} onClick={() => void change(c.archived ? "restore" : "archive", c.conversation)}>
+              <button type="button" disabled={busy} className={menuAction} onClick={() => void change(c.archived ? "restore" : "archive", c)}>
                 {c.archived ? <ArchiveRestore size={14}/> : <Archive size={14}/>}
                 {c.archived ? tr("Restore") : tr("Archive")}
               </button>
@@ -344,6 +394,7 @@ export function ConversationPicker({
           {tr(confirm.action==="clear"?"Clear “{{name}}”?":"Delete “{{name}}”?",{name:label(confirm.chat)})}
         </h2>
         <div id={idPrefix+"-explain"} className="mt-3 space-y-2 text-sm text-text-muted">
+          {agents && <p className="font-medium text-text">{directory.get(confirm.chat.agent_id)?.name}</p>}
           <p>{confirm.action==="clear"
             ? tr("Remove the messages and start with fresh context. The title and agent stay the same.")
             : tr("Permanently remove this conversation and its messages from your chat history.")}</p>
@@ -354,7 +405,7 @@ export function ConversationPicker({
           <button type="button" autoFocus disabled={busy} className="rounded-lg px-3 py-2 hover:bg-bg-hover"
             onClick={()=>{ask(undefined);warn("");}}>{tr("Cancel")}</button>
           <button type="button" disabled={busy} className="rounded-lg bg-red px-3 py-2 font-semibold text-white disabled:opacity-50"
-            onClick={()=>void change(confirm.action,confirm.chat.conversation)}>
+            onClick={()=>void change(confirm.action,confirm.chat)}>
             {confirm.action==="clear"?tr("Clear conversation"):tr("Delete conversation")}
           </button>
         </div>
@@ -365,7 +416,7 @@ export function ConversationPicker({
     {toggle}
     <button className="min-w-0 truncate text-left" onClick={() => setDrawer(true)}>{caption}</button>
     <button type="button" className={iconButton + " ml-auto"} aria-label={tr("New conversation")}
-      disabled={busy} onClick={() => void change("create", "")}><SquarePen size={16}/></button>
+      disabled={busy} onClick={() => create(agent)}><SquarePen size={16}/></button>
     {mobile}
   </div>;
   return <div className="flex h-full min-h-0">

@@ -1231,7 +1231,7 @@ export function SetupStep({
       name={c.app_name || c.app_slug}
       size="md"
       framed={false}
-      className="rounded-md bg-white text-gray-800"
+      className="rounded-md text-accent"
     />
   );
 
@@ -1541,7 +1541,7 @@ export function SetupStep({
                     name={names || "Integration"}
                     size="md"
                     framed={false}
-                    className="rounded-md bg-white text-gray-800"
+                    className="rounded-md text-accent"
                   />
                   <h4 className="text-sm font-semibold text-text">
                     {names || requirement.role || "Integration"}
@@ -1769,7 +1769,7 @@ export function SetupStep({
                     name={app.name}
                     size="md"
                     framed={false}
-                    className="rounded-md bg-white text-gray-800"
+                    className="rounded-md text-accent"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-text">
@@ -2163,7 +2163,7 @@ function LogoPill({ logo, isApp }: { logo: import("../api").TemplateLogo; isApp:
         size="sm"
         framed={isApp}
         decorative={false}
-        className={isApp ? "text-accent" : "rounded-md bg-white text-gray-800"}
+        className={isApp ? "text-accent" : "rounded-md text-accent"}
       />
     </span>
   );

@@ -75,3 +75,10 @@ test('a failed attachment remains unselected and shows the error',async()=>{
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Unable to attach'));
  expect(screen.getByRole('checkbox',{name:/Local search/}).getAttribute('aria-checked')).toBe('false');
 });
+
+test('the messaging bridge is never offered as an attached custom server',async()=>{
+ setup([{name:'apteva-system'},inventory[0].proxy_config as MCPServerConfig]);
+ await screen.findByRole('checkbox',{name:/GitHub Work account/});
+ expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+ expect(screen.getByText('1 attached')).toBeTruthy();
+});

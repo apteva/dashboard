@@ -1001,10 +1001,30 @@ export interface AgentTemplateStatus {
   outcome?: string;
 }
 
+// Resolve by catalog identity, independent of the user-defined connection name.
+// OpenMeteo's catalog URL relies on an external favicon redirect.
+const integrationIcons = new Map([
+  ["openmeteo-weather", "/integration-icons/openmeteo-weather.png"],
+]);
+
+function withIntegrationIcon<T extends AppSummary | ConnectionInfo>(entry: T): T {
+  const logo = integrationIcons.get("app_slug" in entry ? entry.app_slug : entry.slug);
+  return logo ? { ...entry, logo } : entry;
+}
+
+function withTemplateIcons<T extends AgentTemplate>(template: T): T {
+  if (!template.resolved_logos?.length) return template;
+  const resolved_logos = template.resolved_logos.map((item) => {
+    const icon_url = item.kind === "integration" && integrationIcons.get(item.slug);
+    return icon_url ? { ...item, icon_url } : item;
+  });
+  return { ...template, resolved_logos };
+}
+
 export const agentTemplates = {
-  list: () => request<AgentTemplate[]>("GET", "/agent-templates"),
+  list: () => request<AgentTemplate[]>("GET", "/agent-templates").then(rows => (rows ?? []).map(withTemplateIcons)),
   get: (id: string) =>
-    request<AgentTemplateDetail>("GET", `/agent-templates/${encodeURIComponent(id)}`),
+    request<AgentTemplateDetail>("GET", `/agent-templates/${encodeURIComponent(id)}`).then(withTemplateIcons),
   version: (id: string, version: number) =>
     request<{ template_id: string; version: number; content: AgentTemplateVersionContent }>(
       "GET",
@@ -2354,7 +2374,8 @@ export const integrations = {
     // group metadata alongside.
     if (opts?.collapseGroups) qs.set("group", "1");
     const params = qs.toString() ? `?${qs.toString()}` : "";
-    return request<AppSummary[]>("GET", `/integrations/catalog${params}`);
+    return request<AppSummary[]>("GET", `/integrations/catalog${params}`)
+      .then(rows => (rows ?? []).map(withIntegrationIcon));
   },
 
   // Catalog apps that can back an agent runtime — the replacement for
@@ -2519,7 +2540,7 @@ export const integrations = {
   },
 
   app: (slug: string) =>
-    request<AppDetail>("GET", `/integrations/catalog/${slug}`),
+    request<AppDetail>("GET", `/integrations/catalog/${slug}`).then(withIntegrationIcon),
 
   urlProperties: (slug: string, connectionId: number) =>
     request<{ integration: string; properties: IntegrationURLPropertyStatus[] }>(
@@ -2566,7 +2587,7 @@ export const integrations = {
     return request<ConnectionInfo[]>(
       "GET",
       `/connections${qs ? `?${qs}` : ""}`,
-    );
+    ).then(rows => (rows ?? []).map(withIntegrationIcon));
   },
 
   // Owner-only credential reveal. Returns the decrypted token map for
@@ -2742,7 +2763,7 @@ export const integrations = {
     ),
 
   // Single-connection fetch — used by OAuth-flow polling.
-  get: (id: number) => request<ConnectionInfo>("GET", `/connections/${id}`),
+  get: (id: number) => request<ConnectionInfo>("GET", `/connections/${id}`).then(withIntegrationIcon),
 
   reauth: (id: number) =>
     request<ConnectCreateResponse>(
@@ -2754,7 +2775,7 @@ export const integrations = {
   disconnect: (id: number) => request<any>("DELETE", `/connections/${id}`),
 
   rename: (id: number, name: string) =>
-    request<ConnectionInfo>("PATCH", `/connections/${id}`, { name }),
+    request<ConnectionInfo>("PATCH", `/connections/${id}`, { name }).then(withIntegrationIcon),
 
   tools: (id: number) =>
     request<
@@ -5495,7 +5516,7 @@ export interface AccessEdit {
 export type SystemInput = { document: string } | { restore: number } | { access: AccessEdit[]; base: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
 export interface OperatorUpload { filename: string; mimeType: string; data: string }
-export interface ChatSummary {last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}
+export interface ChatSummary {agent_id:number; last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}
 export type AttentionAlert = {kind: "agent" | "connection" | "app"; id:number; name:string};
 export type InboxNews = {
   interactions: Interaction[];
@@ -5753,7 +5774,7 @@ export const projectSystems = {
   chatPreview: (id: string, agent: number, conversation: string) =>
     request<Record<string, string>>("GET", systemPath(id) + "/conversations?" +
       new URLSearchParams({ agent_id: String(agent), preview: "1", conversation })),
-  conversations: (id:string, agent:number, q="") => request<ChatSummary[]>("GET",systemPath(id)+"/conversations?"+new URLSearchParams({agent_id:String(agent),q})),
+  conversations: (id:string, agent:number|"all", q="") => request<ChatSummary[]>("GET",systemPath(id)+"/conversations?"+new URLSearchParams({agent_id:String(agent),q})),
   changeConversation: (id:string, agent:number, change:{action:"create"|"rename"|"archive"|"restore"|"read"|"stop"|"clear"|"delete"; confirm?:boolean; conversation?:string; title?:string; message?:string}) =>
     request<{conversation:string}>("POST",systemPath(id)+"/conversations?agent_id="+agent,change),
   interactions: (id: string, trace = "", before = "", mineWith?: number, conversation?:string) => request<InteractionHistory>(

@@ -77,7 +77,7 @@ export function AppMark({ app }: { app: Station }) {
         iconStyle={app.resource.iconStyle}
         size="sm"
         framed={false}
-        className={app.resource.ref.type === "integration" ? "rounded bg-white text-gray-800" : "text-accent"}
+        className="rounded text-accent"
       />
     );
   const Icon = {

@@ -57,16 +57,14 @@ function ProjectChat({ projectId }: { projectId: string }) {
   }
   return (
     <AgentChat
-      key={agent.id}
       agent={agent}
       agents={agents}
       project={projectId}
-      onSelect={a => setParams({agent: String(a.id)})}
       onChanged={refresh}
       conversation={conversation}
       focusTrace={params.get("trace") ?? undefined}
       focusMessage={params.get("message") ?? undefined}
-      selectConversation={(id, trace, message) => setParams({agent: String(agent.id), ...(id ? {conversation: id} : {}), ...(trace ? {trace} : {}), ...(message ? {message} : {})})}
+      selectConversation={(id, trace, message, owner) => setParams({agent: String(owner), ...(id ? {conversation: id} : {}), ...(trace ? {trace} : {}), ...(message ? {message} : {})})}
     />
   );
 }
