@@ -7,7 +7,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { createPortal } from "react-dom";
 import { Check, Copy, Info, X, Square, ArrowDown, ArrowUp, ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
 import { projectSystems, type Agent, type Interaction, type WorkItem, type SystemRuntime } from "../../api";
-import { ConversationPicker } from "../ConversationPicker";
+import { ConversationPicker, conversationLabel } from "../ConversationPicker";
 import { AgentNewsContext } from "../../hooks/useAgentNews";
 import { useOptionalAuth } from "../../hooks/useAuth";
 import { ChatUploads, ChatAttachmentMenu } from "../NativeFiles";
@@ -27,8 +27,8 @@ import { isUser, tr, workStatusName } from "../../pages/settings/systemText";
 import type { WidgetDefinition } from "../apps/WidgetCanvas";
 import { WIDGET_SIZES } from "../apps/contributions";
 
-type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind">;
-type Props = { initialChat?: string; project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
+type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind" | "icon" | "icon_color">;
+type Props = { startInList?: boolean; initialChat?: string; project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
 const action = "inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent";
 const bubble = "ml-auto w-fit max-w-[88%] space-y-3 rounded-2xl bg-bg-hover px-4 py-2.5 text-sm";
 const replyBody = "text-sm leading-relaxed min-h-[1lh]";
@@ -39,63 +39,75 @@ export function canMessage(agent: Recipient) {
   return !!agent.project_id && (!agent.kind || agent.kind === "user") && !agent.name.startsWith("__environment_");
 }
 
-export function messageWidgetDefinition({ project, agents, pinned }: Props): WidgetDefinition {
-  const targets = agents.filter((a) => a.project_id === project && canMessage(a));
+function chatTarget(agent: Recipient, project?: string) {
+  return !!project && agent.project_id === project && (canMessage(agent) || agent.kind === "platform_helper");
+}
+
+export function messageWidgetDefinition({ project, agents, pinned, loading, error }: Props & { loading?: boolean; error?: string }): WidgetDefinition {
+  const targets = agents.filter(a => chatTarget(a, project));
   return {
     key: "native:agent-message",
     label: tr("Chat"),
     kind: "builtin",
-    description: tr("Chat with an agent in a native conversation."),
+    description: tr("Browse project conversations or pin one agent and choose a starting conversation."),
     supportedSizes: WIDGET_SIZES,
     defaultSize: "half",
     supportedRows: [2, 3],
-    settingsSchema: !targets.length
-      ? undefined
-      : {
-          type: "object",
-          properties: {
-            conversation: {
-              type: "string",
-              title: "Conversation ID",
-              description: "Optional native conversation to open for a pinned agent.",
+    settingsSchema: project ? {
+      type: "object",
+      properties: {
+        ...(!pinned ? {
+          agent_id: {
+            title: tr("Agent"),
+            type: "integer",
+            emptyLabel: tr("All agents"),
+            enum: targets.map(a => a.id),
+            enumNames: targets.map(a => a.name),
+          },
+        } : {}),
+        conversation: {
+          type: "string",
+          title: tr("Opening conversation"),
+          emptyLabel: tr("General"),
+          description: tr("You can still switch conversations with this agent."),
+        },
+      },
+    } : undefined,
+    settingsUI: {
+      fields: {
+        conversation: {
+          discovery: {
+            route: "/conversations",
+            query: {agent: pinned ?? {setting:"agent_id"}},
+            loadOptions: async ({agent}) => {
+              if (!project || !targets.some(a => a.id === agent)) return [];
+              const chats = await projectSystems.conversations(project, Number(agent));
+              return chats.filter(c => c.agent_id === agent && !!c.conversation && !c.archived)
+                .map(c => ({value: c.conversation, label: conversationLabel(c)}));
             },
-            ...(!pinned
-              ? {
-                  agent_id: {
-                    title: "Pinned agent",
-                    description: "Leave empty to choose in the widget.",
-                    type: "integer",
-                    enum: targets.map((a) => a.id),
-                    enumNames: targets.map((a) => a.name),
-                  },
-                }
-              : {}),
           },
         },
-    render: (instance, context) =>
-      context?.context.configurationPreview ? (
-        <p>Message agent · Live messaging is disabled in previews.</p>
-      ) : (
-        <AgentMessageWidget
-          key={project}
-          project={project}
-          agents={targets}
-          initialChat={String(instance.settings?.conversation ?? "")}
-          pinned={
-            pinned ??
-            instance.agent_id ??
-            (instance.settings?.agent_id != null ? Number(instance.settings.agent_id) : undefined)
-          }
-        />
-      ),
+      },
+    },
+    render: (instance, context) => {
+      if (context?.context.configurationPreview) return <p>Message agent · Live messaging is disabled in previews.</p>;
+      if (project && loading) return <p role="status">{tr("Opening Chat…")}</p>;
+      if (project && error) return <p role="alert">{error}</p>;
+      const pin = pinned ?? instance.agent_id ?? (instance.settings?.agent_id != null ? Number(instance.settings.agent_id) : undefined);
+      const initialChat = pin ? String(instance.settings?.conversation ?? "") : "";
+      return <AgentMessageWidget key={JSON.stringify([project, pin, initialChat])}
+        project={project} agents={targets} startInList={pin == null} initialChat={initialChat} pinned={pin} />;
+    },
   };
 }
 
-export function AgentMessageWidget({ project, agents, pinned, embedded, initialChat }: Props) {
-  const [picked, pick] = useState<number>();
-  const id = pinned ?? picked ?? (agents.length === 1 ? agents[0].id : undefined);
-  const agent = agents.find((a) => a.id === id && a.project_id === project && canMessage(a));
-  const select = pinned == null && (agents.length > 1 || !agent);
+export function AgentMessageWidget({ project, agents, pinned, embedded, initialChat, startInList }: Props) {
+  const [picked, pick] = useState<{owner: number; conversation: string}>();
+  const id = pinned ?? picked?.owner ?? (!startInList && agents.length === 1 ? agents[0].id : undefined);
+  const agent = agents.find(a => a.id === id && chatTarget(a, project));
+  const select = pinned == null && (startInList || agents.length > 1);
+  const browsing = !!select && !agent;
+  const current = agent ?? (browsing ? agents[0] : undefined);
   return (
     <section
       aria-label="Message agent"
@@ -114,10 +126,10 @@ export function AgentMessageWidget({ project, agents, pinned, embedded, initialC
             <select
               aria-label="Message recipient"
               value={agent?.id ?? ""}
-              onChange={(e) => pick(Number(e.target.value) || undefined)}
+              onChange={(e) => pick(e.target.value ? {owner: Number(e.target.value), conversation: ""} : undefined)}
               className="max-w-full rounded-md border border-border bg-bg-input px-2 py-1 text-xs"
             >
-              <option value="">Choose agent…</option>
+              <option value="">{browsing ? tr("Open chat with…") : tr("All agents")}</option>
               {agents.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -136,12 +148,14 @@ export function AgentMessageWidget({ project, agents, pinned, embedded, initialC
           )}
         </header>
       )}
-      {project && agent ? (
+      {project && current ? (
         <ConversationChat
-          key={project + ":" + agent.id + ":" + initialChat}
-          initialChat={pinned ? initialChat : undefined}
+          agents={select ? agents : undefined}
+          browse={browsing}
+          conversation={picked?.owner === current.id ? picked.conversation : initialChat ?? ""}
+          onSelect={(conversation, owner) => pick({owner, conversation})}
           project={project}
-          agent={agent}
+          agent={current}
         />
       ) : (
         <p className="m-auto text-center text-sm text-text-muted">
@@ -149,9 +163,7 @@ export function AgentMessageWidget({ project, agents, pinned, embedded, initialC
             ? "Choose a project to send a message."
             : pinned != null
               ? "Pinned agent unavailable. Choose another in widget settings."
-              : agents.length
-                ? "Choose an agent to see your recent exchanges."
-                : "Create a project agent to send a message."}
+              : "Create a project agent to send a message."}
         </p>
       )}
     </section>
@@ -244,33 +256,42 @@ function active(x: Interaction) {
 /** The conversation of the signed-in person with one agent. */
 export function ConversationChat({
   onSelect,
-  conversation,
-  initialChat,
+  conversation: id,
+  agents,
+  browse,
   ...props
-}: React.ComponentProps<typeof ExchangeList> & { initialChat?: string; onSelect?: (id: string) => void }) {
-  const [picked, pick] = useState(initialChat ?? "");
-  const id = conversation ?? picked;
-  const [focus, setFocus] = useState<{ id: string; trace?: string; message?: string; visit: number }>();
-  const focusTrace = focus?.id === id ? focus.trace : props.focusTrace;
-  const focusMessage = focus?.id === id ? focus.message : props.focusMessage;
+}: React.ComponentProps<typeof ExchangeList> & {
+  conversation: string;
+  agents?: Recipient[];
+  browse?: boolean;
+  onSelect: (id: string, owner: number) => void;
+}) {
+  const [responding, setResponding] = useState(false);
+  const [focus, setFocus] = useState<{ owner: number; id: string; trace?: string; message?: string; visit: number }>();
+  const focusTrace = focus?.owner === props.agent.id && focus.id === id ? focus.trace : props.focusTrace;
+  const focusMessage = focus?.owner === props.agent.id && focus.id === id ? focus.message : props.focusMessage;
   return (
     <>
       <ConversationPicker
         project={props.project}
         agent={props.agent}
+        agents={agents}
+        browse={browse}
+        responding={responding}
         value={id}
-        select={(id, trace, message) => {
-          setFocus(previous => ({ id, trace, message, visit: (previous?.visit ?? 0) + 1 }));
-          (onSelect ?? pick)(id);
+        select={(id, trace, message, owner) => {
+          setFocus(previous => ({ owner, id, trace, message, visit: (previous?.visit ?? 0) + 1 }));
+          onSelect(id, owner);
         }}
       />
-      <ExchangeList
+      {!browse && <ExchangeList
+        onResponding={setResponding}
         key={JSON.stringify([props.project, props.agent.id, id, focusTrace, focusMessage, focusMessage && focus?.visit])}
         {...props}
         focusTrace={focusTrace}
         focusMessage={focusMessage}
         conversation={id}
-      />
+      />}
     </>
   );
 }

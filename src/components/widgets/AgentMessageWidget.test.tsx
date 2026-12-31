@@ -301,3 +301,44 @@ test("rejection is a decision, even if the agent marks the goal failed", async (
   await screen.findByText("Rejected");
   expect(screen.queryByText(/Failed|Actions ·|Interrupted|mail_send/)).toBeNull();
 });
+
+test("All agents browses Helper and project chats without reading messages until selection", async () => {
+  const helper = {...manager, kind:"platform_helper", name:"Apteva Helper", id:7};
+  api.conversations = mock(async () => [
+    {agent_id:7, title:"Shopping", conversation:"h", unread:2, archived:false},
+    {agent_id:42, title:"Planning", conversation:"p", unread:1, archived:false},
+    {agent_id:99, title:"Elsewhere", conversation:"e", unread:1, archived:false},
+  ]);
+  const def = messageWidgetDefinition({project:"lab", agents:[helper, manager, {...finance,id:99,project_id:"other"}]});
+  render(<>{def.render({id:"home",component:def.key,size:"half"})}</>);
+  const shopping = await screen.findByRole("button",{name:"Shopping"});
+  expect(api.conversations).toHaveBeenCalledWith("lab","all");
+  expect(api.interactions).not.toHaveBeenCalled();
+  expect(screen.queryByText("Elsewhere")).toBeNull();
+  fireEvent.click(shopping);
+  const composer = await screen.findByLabelText("Message Apteva Helper");
+  await waitFor(() => expect(api.interactions).toHaveBeenCalledWith("lab","","",7,"h"));
+  fireEvent.change(composer,{target:{value:"Private note"}});
+  fireEvent.change(screen.getByLabelText("Message recipient"),{target:{value:""}});
+  fireEvent.change(screen.getByLabelText("Filter by agent"),{target:{value:"42"}});
+  expect(screen.queryByText("Shopping")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Planning"}));
+  await waitFor(() => expect(api.interactions).toHaveBeenCalledWith("lab","","",42,"p"));
+  expect((screen.getByLabelText("Message Manager") as HTMLTextAreaElement).value).toBe("");
+  expect(api.receive).not.toHaveBeenCalled();
+});
+
+test("an unpinned project widget still lists conversations when there is only one agent", async () => {
+  api.conversations = mock(async () => [
+    {agent_id:42, title:"General", conversation:"", unread:1, archived:false},
+    {agent_id:42, title:"Planning", conversation:"p", unread:0, archived:false},
+  ]);
+  const def = messageWidgetDefinition({project:"lab", agents:[manager]});
+  render(<>{def.render({id:"home",component:def.key,size:"half"})}</>);
+  await screen.findByRole("button",{name:"Planning"});
+  expect(api.interactions).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"General"}));
+  await screen.findByLabelText("Message Manager");
+  fireEvent.change(screen.getByLabelText("Message recipient"),{target:{value:""}});
+  expect(await screen.findByRole("button",{name:"Planning"})).toBeTruthy();
+});

@@ -30,12 +30,15 @@ type ChatAgent = Pick<Agent,"id"|"name"|"icon"|"icon_color">;
 type ChatTarget = Pick<ChatSummary,"agent_id"|"conversation">;
 const rowKey = (c: ChatTarget) => JSON.stringify([c.agent_id, c.conversation]);
 
+export const conversationLabel = (c: ChatSummary) => c.title || (c.conversation.startsWith("apteva-chat=") ? tr("Untitled") : c.conversation || tr("General"));
+
 export function ConversationPicker({
-  project, agent: currentAgent, agents, responding, value, select, heading, children, statuses,
+  project, agent: currentAgent, agents, browse, responding, value, select, heading, children, statuses,
 }: {
   project: string;
   agent: ChatAgent;
   agents?: ChatAgent[];
+  browse?: boolean;
   responding?: boolean;
   value: string;
   select: (id: string, trace: string | undefined, message: string | undefined, owner: number) => void;
@@ -51,10 +54,10 @@ export function ConversationPicker({
   // A cross-agent link (for example a newly created agent) should reveal
   // its destination. Changing just the filter never navigates the composer.
   useEffect(() => {
-    setFilter(id => id === agent ? id : undefined);
-  }, [agent]);
+    setFilter(id => !browse && id === agent ? id : undefined);
+  }, [agent, browse]);
   const [creating, setCreating] = useState(false);
-  const isCurrent = (c: ChatTarget) => c.agent_id === agent && c.conversation === value;
+  const isCurrent = (c: ChatTarget) => !browse && c.agent_id === agent && c.conversation === value;
   const idPrefix = useId();
   const full = children != null;
   const news = useContext(AgentNewsContext);
@@ -126,7 +129,7 @@ export function ConversationPicker({
   }
   const [seq, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
-  const label = (c: ChatSummary) => c.title || (c.conversation.startsWith("apteva-chat=") ? tr("Untitled") : c.conversation || tr("General"));
+  const label = conversationLabel;
   const current = chats.find(isCurrent);
   const caption = current ? label(current) : value ? tr("Conversations") : tr("General");
   const count = chats.reduce((n, c) => n + (isCurrent(c) ? 0 : c.unread), 0);
@@ -155,7 +158,7 @@ export function ConversationPicker({
         setLoadError("");
         // A different tab can retire the current chat, including General.
         const own = list.filter(c => c.agent_id === agent);
-        if (!busy && !switching && own.length && !own.some(isCurrent)) {
+        if (!browse && !busy && !switching && own.length && !own.some(isCurrent)) {
           forget({agent_id: agent, conversation: value});
           const next = own.find(c => !c.archived) ?? own[0]!;
           switchChat(() => select(next.conversation, undefined, undefined, agent));
@@ -163,7 +166,7 @@ export function ConversationPicker({
       }, e => { if (!closed) setLoadError(String(e)); });
     }, 80);
     return () => { closed = true; clearTimeout(timer); };
-  }, [project, scope, agent, agents?.length, seq, value, busy, switching]);
+  }, [project, scope, agent, agents?.length, seq, value, browse, busy, switching]);
   useEffect(() => {
     if (!search) { setResults(undefined); return; }
     let closed = false;
@@ -200,7 +203,7 @@ export function ConversationPicker({
   function choose(chat: ChatTarget, trace?: string, message?: string) {
     reset();
     switchChat(() => select(chat.conversation, trace, message, chat.agent_id));
-    dialog.current?.close();
+    if (dialog.current?.open) dialog.current.close();
   }
   function editTitle(chat: ChatSummary) {
     reset();
@@ -257,7 +260,7 @@ export function ConversationPicker({
     </button>
   );
   const panel = (
-    <nav aria-label={tr("Conversations")} className="flex h-full min-h-0 flex-col gap-2 px-3 py-3 text-sm text-text"
+    <nav aria-label={tr("Conversations")} className={"flex h-full min-h-0 flex-col text-sm text-text " + (browse ? "gap-1" : "gap-2 px-3 py-3")}
       onKeyDown={e => { if (e.key === "Escape" && (creating || edit || menu !== undefined)) { e.preventDefault(); if(menu!==undefined){ trigger.current?.focus(); setMenu(undefined); } else reset(); } }}>
       <div className="flex items-center gap-1">
         <button type="button" disabled={busy} aria-expanded={directory.size > 1 && !filtered ? creating : undefined}
@@ -412,6 +415,7 @@ export function ConversationPicker({
       </>}
     </dialog>
   </>;
+  if (browse) return <div className="min-h-0 flex-1">{panel}{mobile}</div>;
   if (!full) return <div className="flex items-center gap-1 py-1 text-sm">
     {toggle}
     <button className="min-w-0 truncate text-left" onClick={() => setDrawer(true)}>{caption}</button>

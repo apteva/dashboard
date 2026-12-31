@@ -1,3 +1,4 @@
+import { useAssistantDirectory } from "../hooks/useChatAssistant";
 import { useWorkspaceSystem } from "../components/widgets/useWorkspaceSystem";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -149,7 +150,12 @@ export function Dashboard({ page, pageProjectId }: {
     }
     setActionError("This action is not available here. Open the resource to use its own controls.");
   }, []);
+  const showChat = editingLayout || !!galleryRequest || visibleWidgetComponents.includes("native:agent-message");
+  const { directory, error: chatError } = useAssistantDirectory(projectId || "", !allProjects && showChat);
   const nativeContext = {
+    chatAgents: directory?.choices.map(choice => choice.agent) ?? [],
+    chatLoading: showChat && !directory && !chatError,
+    chatError,
     ...data, projectId, allProjects, projectNames, widgetContext, activity, system,
     widgetActions: { dispatch: handleWidgetAction, select: (resource: WidgetResourceRef) => handleWidgetAction({ type: "select", resource }) },
   };
@@ -189,7 +195,7 @@ export function Dashboard({ page, pageProjectId }: {
         />
       ) : null,
     })),
-  ], [data, activity, system, allProjects, appContributions, handleWidgetAction, installedApps, projectId, projectNames, widgetContext, widgetSlot]);
+  ], [directory, showChat, chatError, data, activity, system, allProjects, appContributions, handleWidgetAction, installedApps, projectId, projectNames, widgetContext, widgetSlot]);
   const { document: layoutDocument } = useProjectUILayout(projectId);
   // A project Home without a layout of its own shows the All projects layout,
   // and "Reset view" brings that layout back.

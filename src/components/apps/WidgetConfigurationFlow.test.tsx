@@ -6,8 +6,10 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { auth } from "../../api";
+import { messageWidgetDefinition } from "../widgets/AgentMessageWidget";
+import { auth, projectSystems } from "../../api";
 import { WidgetCanvas, type WidgetDefinition } from "./WidgetCanvas";
+const originalChats = projectSystems.conversations;
 const originalPatch = auth.patchUILayoutSurface;
 const originalFetch = globalThis.fetch;
 const originalLocation = window.location.href;
@@ -22,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  projectSystems.conversations = originalChats;
   auth.patchUILayoutSurface = originalPatch;
   globalThis.fetch = originalFetch;
   window.location.href = originalLocation;
@@ -165,6 +168,7 @@ test("a failed Add rolls back the layout and keeps its draft available for retry
   await screen.findByText("Save unavailable");
   expect(screen.queryByTestId("saved-widget")).toBeNull();
   expect((screen.getByLabelText("Count") as HTMLInputElement).value).toBe("8");
+  projectSystems.conversations = originalChats;
   auth.patchUILayoutSurface = originalPatch;
   auth.patchUILayoutSurface = mock(async (project, surface, value) => ({
     value,
@@ -179,4 +183,31 @@ test("a failed Add rolls back the layout and keeps its draft available for retry
     ).toBeNull(),
   );
   expect(screen.getByTestId("saved-widget").textContent).toBe("8");
+});
+
+test("Settings reopens a preset Chat binding and clears the old conversation when unpinned", async () => {
+  const project = "preset-edit";
+  const agent = { id: 8, name: "Planner", project_id: project, status: "running" };
+  const chat = messageWidgetDefinition({ project, agents: [agent] });
+  const tile = { id: "kept", component: chat.key, size: "full" as const, agent_id: 8, settings: {conversation:"room"} };
+  projectSystems.conversations = mock(async () => [
+    {agent_id:8, title:"Team coffee", conversation:"room", unread:0, archived:false},
+    {agent_id:9, title:"Other agent", conversation:"other", unread:0, archived:false},
+  ]);
+  render(canvas(project, {definitions:[{...chat, render:()=>null}], galleryRequest:0, defaultLayout:[tile]}));
+  const open = await screen.findByRole("button", {name:"Configure Chat"});
+  expect(open.textContent).toContain("Settings");
+  fireEvent.click(open);
+  expect(await screen.findByRole("option", {name:"Team coffee", selected:true})).toBeTruthy();
+  expect(projectSystems.conversations).toHaveBeenCalledWith(project,8);
+  expect(screen.queryByText("Other agent")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Agent"), {target:{value:""}});
+  expect(screen.queryByLabelText("Opening conversation")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Save"}));
+  await waitFor(() => expect(auth.patchUILayoutSurface).toHaveBeenCalledTimes(1));
+  const [saved] = (auth.patchUILayoutSurface as ReturnType<typeof mock>).mock.calls[0][2];
+  expect(saved).toMatchObject({id:"kept",component:chat.key,size:"full"});
+  expect(saved.settings?.conversation).toBeUndefined();
+  expect(saved.settings?.agent_id).toBeUndefined();
+  expect(saved.agent_id).toBeUndefined();
 });

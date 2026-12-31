@@ -26,6 +26,9 @@ export interface NativeWidgetContext extends WorkspaceData {
   activity: { rows: RuntimeEventItem[]; loading: boolean; error: string };
   refresh: () => void;
   agents: Agent[];
+  chatAgents?: Agent[];
+  chatLoading?: boolean;
+  chatError?: string;
   stats: InstanceStats[];
   statuses: CurrentStatusMessageRow[];
   apps: AppRow[];
@@ -64,7 +67,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
   const appRows = context.apps;
   const definitions: WidgetDefinition[] = [
     ...inboxWidgets(context),
-    messageWidgetDefinition({project: context.allProjects ? undefined : context.projectId, agents: context.agents ?? []}),
+    messageWidgetDefinition({project: context.allProjects ? undefined : context.projectId, agents: context.chatAgents ?? context.agents ?? [], loading: context.chatLoading, error: context.chatError}),
     { key: "native:helper", supportedRows: ROOMY_ROWS, label: "Apteva Helper", description: "Talk to Apteva Helper in native Chat.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: (_instance, renderContext) => <HelperWidget {...context} renderContext={renderContext} /> },
     { key: "native:testing", supportedRows: ROOMY_ROWS, label: "Testing", description: "Latest project evaluation and reliability.", supportedSizes: ["half", "full"], defaultSize: "half", kind: "builtin", render: () => <ProjectStatus projectId={context.allProjects ? undefined : context.projectId} /> },
     { key: "native:pending-changes", supportedRows: ROOMY_ROWS, label: "Pending changes", description: "Review pending project proposals.", supportedSizes: ["half", "full"], defaultSize: "half", kind: "builtin", render: () => <ProjectStatus changes projectId={context.allProjects ? undefined : context.projectId} /> },
