@@ -1,3 +1,4 @@
+import { approvalTitle } from "./ToolActivity";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -76,7 +77,7 @@ function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: 
   const proposal = spec?.type === "proposal";
   const modal = !!(x.approval || spec);
   const title = x.approval
-    ? tr("{{name}} wants to use {{tool}}", { name: author(feed, x), tool: x.approval.tool })
+    ? approvalTitle(x.approval)
     : spec
       ? x.from.startsWith("helper:")
         ? tr(spec.title)
@@ -417,7 +418,7 @@ function InboxHistory({ feed, project }: { feed: Feed; project: string }) {
         <HistoryRow
           key={x.id}
           time={time}
-          title={x.tool}
+          title={approvalTitle(x)}
           kind={tr(x.status === "approved" ? "Approved" : x.status === "rejected" ? "Rejected" : "Cancelled")}
           source={(x.agent_id && feed.page?.names?.[x.agent_id]) || senderName(x.agent)}
           detail={x.note}

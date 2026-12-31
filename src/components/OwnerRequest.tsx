@@ -1,3 +1,4 @@
+import { ApprovalSummary } from "./ToolActivity";
 import { ProposalCard } from "./ProposalCard";
 import { CardForm, messageCard } from "./MessageCard";
 import { lazy, Suspense, useState } from "react";
@@ -76,14 +77,12 @@ export function OwnerRequest({
     }
   }
   return (
-    <article className={inline ? "space-y-2 px-4 pb-4 text-sm" : card}>
-      {!inline && <>
+    <article className={inline ? "space-y-2 px-4 pb-4 text-sm" : x.approval ? card + " max-w-xl !space-y-3 !rounded-xl" : card}>
+      {x.approval ? <ApprovalSummary approval={x.approval} from={from}/> : !inline && <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {x.to !== "@owner" && <span className={muted}>{x.to}</span>}
         <strong>
-          {x.approval
-            ? tr("{{name}} wants to use {{tool}}", { name: from, tool: x.approval.tool })
-            : tr("{{name}} asks", { name: from })}
+          {tr("{{name}} asks", { name: from })}
         </strong>
         <time className={muted + " ml-auto"} dateTime={x.created_at}>
           {when(x.created_at)}
@@ -98,21 +97,12 @@ export function OwnerRequest({
             component={spec.component} request={x.id}/></Suspense>}
         </details>
       )}
-      {x.approval?.arguments && (
-        <details className="text-xs">
-          <summary className="cursor-pointer text-accent">{tr("Review details")}</summary>
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">
-            {JSON.stringify(x.approval.arguments, null, 2)}
-          </pre>
-        </details>
-      )}
       {showChat && canOpenWork && !!x.sender_id && (
         <a className="mr-3 text-xs text-accent" href={chatURL(projectId, x.sender_id, x.trace_id, x.conversation)}>
           {tr("Open chat")}
         </a>
       )}
       <MessageFiles files={x.files} projectId={canOpenWork ? projectId : undefined} />
-      {x.approval && <p className={muted}>{tr("An approval counts once, for exactly this call.")}</p>}
       {canOpenWork && x.work_id && (
         <a className="text-xs text-accent" href={workURL(projectId, x.work_id)}>
           {tr("Open work")}
@@ -132,12 +122,15 @@ export function OwnerRequest({
         <CardForm spec={spec} busy={busy} onAction={(action,values)=>void answer(JSON.stringify({action,values}))}/>
       ) : (
         <>
-          <Field
-            label={x.approval || x.choices?.length ? "Note (optional)" : "Your answer"}
-            multi={!x.approval && !x.choices?.length}
+          {x.approval ? <details className="text-xs">
+            <summary className="cursor-pointer text-text-muted hover:text-text">{tr("Add a note")}</summary>
+            <Field label="Note (optional)" value={text} onChange={write}/>
+          </details> : <Field
+            label={x.choices?.length ? "Note (optional)" : "Your answer"}
+            multi={!x.choices?.length}
             value={text}
             onChange={write}
-          />
+          />}
           <div className="flex flex-wrap gap-2">
             {x.approval ? (
               <>
@@ -167,7 +160,7 @@ export function OwnerRequest({
           </div>
         </>
       )}
-      {spec?.type!=="proposal" && <DismissQuestion x={x} project={projectId} done={done} disabled={busy}/>}
+      {!x.approval && spec?.type!=="proposal" && <DismissQuestion x={x} project={projectId} done={done} disabled={busy}/>}
       {error && (
         <p role="alert" className="text-xs text-red">
           {error}

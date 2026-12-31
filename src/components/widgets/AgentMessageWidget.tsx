@@ -1,3 +1,4 @@
+import { ActivitySummary, approvalTitle, traceActivity } from "../ToolActivity";
 import { HelperWelcome } from "../NativeHelper";
 import { ProposalCard } from "../ProposalCard";
 import type { HelperDraftRequest } from "../chat/conversationComposer";
@@ -208,6 +209,8 @@ export function timeline(items: Interaction[]): Entry[] {
       const exchange = byInput.get(x.id);
       if (exchange) return [{ exchange }];
       const parent = byID.get(x.parent_id ?? "");
+      // The decision is shown with the original request. Preserve real notes.
+      if (parent?.approval && x.decision && x.message === (x.decision === "approve" ? "Approved." : "Rejected.")) return [];
       if (toOwner(x) || standaloneResult(x)) return [{ own: { note: x, answer: replies.get(x.id) } }];
       if (
         x.action === "reply" &&
@@ -304,7 +307,7 @@ export function ExchangeList({
   const [refresh, update] = useState(0);
   const [reload, retry] = useState(0);
   const [detailsId, setDetailsId] = useState("");
-  const [activities, setActivities] = useState<Record<string, {names:string[], current?:string}>>({});
+  const activities = useMemo(() => traceActivity(history ?? [], agent.id), [history, agent.id]);
   const [jump, showJump] = useState(false);
   const [stopping, setStopping] = useState("");
   const timer = useRef(0);
@@ -360,6 +363,8 @@ export function ExchangeList({
   // Inbox, where opening their trace can bring them back into view.
   const { entries, skipped, movedOn } = useMemo(() => {
     const rows = timeline(history ?? []);
+    const answered = new Set(rows.flatMap(({own}) =>
+      own?.note.action === "reply" && own.parent?.action === "receive" ? [own.note.trace_id] : []));
     const skipped = new Set<string>();
     const latest = rows.findLastIndex(({exchange}) => exchange && isUser(exchange.input.from) &&
       (!user || !exchange.input.user_id || exchange.input.user_id === user.id));
@@ -368,6 +373,11 @@ export function ExchangeList({
       older && needsAnswer(x) && !x.approval && !x.work_id && (x.parent_id || helper) &&
       (focusMessage ? x.id !== focusMessage : x.trace_id !== focusTrace) && x.id !== target;
     const entries = rows.filter(({own},index) => {
+      // Once the exact authorized retry has a result, its activity carries
+      // the approval marker. Until then keep the decision visible.
+      const permit = own?.note.approval;
+      if (own && permit?.used_span_id && answered.has(own.note.trace_id) &&
+          activities.get(own.note.trace_id)?.some(a => a.span === permit.used_span_id && a.state !== "running")) return false;
       if (!own || own.note.action !== "request" || own.note.approval || own.answer) return true;
       const x = own.note;
       if (!movedOn(x, index < latest) && x.status !== "cancelled") return true;
@@ -375,7 +385,7 @@ export function ExchangeList({
       return false;
     });
     return { entries, skipped, movedOn };
-  }, [history, user, helper, focusTrace, focusMessage, target]);
+  }, [history, user, helper, focusTrace, focusMessage, target, activities]);
   const details = detailsId ? entries.find(row => row.exchange?.input.id === detailsId)?.exchange : undefined;
   // A resumed reply belongs below the latest question/answer in its trace.
   // Keep simultaneous replies next to their own messages.
@@ -388,7 +398,9 @@ export function ExchangeList({
     const result = new Map<Entry, Exchange>();
     for (const entry of entries) {
       const x = entry.exchange;
-      if (!x || (x.reply && x.reply.outcome !== "failed" && isUser(x.input.from))) continue;
+      if (!x || (x.reply && isUser(x.input.from) && (x.reply.outcome !== "failed" ||
+          x.notes.some(({note}) => note.approval?.status === "rejected") ||
+          activities.get(x.input.trace_id)?.some(a => a.state === "failed")))) continue;
       // An omitted question should not leave a waiting or "no reply" label behind.
       if (!x.reply && !x.waiting && !x.input.work_id && x.input.status !== "failed" &&
           x.notes.some(({note}) => skipped.has(note.id)) &&
@@ -396,7 +408,7 @@ export function ExchangeList({
       result.set(x.busy && !awaitingOwner(x) ? latest.get(x.input.trace_id)! : entry, x);
     }
     return result;
-  }, [entries, skipped]);
+  }, [entries, skipped, activities]);
   const inbox = useContext(AgentNewsContext);
   const loaded = entries.flatMap(({ own }) =>
     own &&
@@ -555,7 +567,6 @@ export function ExchangeList({
       closed = true;
     };
   }, [project, agent.id, refresh, reload]);
-  // Tool calls are joined by execution ID only when expanding a trace.
   // Refresh during the active turn only, including recovery from a missed event.
   useEffect(() => {
     if (!trace || !pending) return;
@@ -566,27 +577,6 @@ export function ExchangeList({
     }, 3000);
     return () => clearVisibleInterval(tick);
   }, [trace, pending?.created_at]);
-  useEffect(() => {
-    if (!trace) return;
-    let closed = false;
-    void projectSystems.interactions(project, trace, "", agent.id, conversation).then(
-      (page) => {
-        if (closed) return;
-        const steps = page.interactions.slice().reverse().flatMap(x => x.recipient_id === agent.id ? x.steps ?? [] : [])
-          .filter(step => step.type.startsWith("tool.") && step.name && !/^(?:pace|done|apteva-system_system_reply)$/.test(step.name));
-        const names = steps.filter(step => step.type === "tool.call")
-          .map(step => step.name!.replace(/^apteva-system_system_/, "").replaceAll("_", " "));
-        const current = steps.at(-1)?.type === "tool.call" ? names.at(-1) : undefined;
-        setActivities(previous => ({...previous, [trace]:{names,current}}));
-      },
-      () => {
-        // The saved message remains available without the optional trace.
-      },
-    );
-    return () => {
-      closed = true;
-    };
-  }, [project, trace, pending?.id, refresh]);
   const lastBottom = useRef(0);
   function followReply(el: HTMLDivElement) {
     // A delta can render between a user's scroll and the browser's scroll
@@ -757,6 +747,8 @@ export function ExchangeList({
                 key={own.note.id}
                 className={"group/reply py-3 " + ((focusMessage ? focusMessage === own.note.id : focusTrace === own.note.trace_id) ? "border-l-2 border-accent pl-3" : "")}
               >
+                {own.parent?.action === "receive" && own.note.action === "reply" &&
+                  <ActivitySummary items={activities.get(own.note.trace_id)} />}
                 <OwnerNote
                   showWork={showWork}
                   {...own}
@@ -794,8 +786,7 @@ export function ExchangeList({
               name={agent.name}
               names={runtime?.agents}
               preview={previews[pending.input.id]}
-              activity={activities[trace]?.names}
-              tool={activities[trace]?.current}
+              tool={activities.get(trace)?.find(item => item.state === "running")?.label}
               showDetails={setDetailsId}
             />];
           })}
@@ -1040,10 +1031,13 @@ function OwnerNote({
   }
   const created = note.from === "helper:" + note.sender_id && note.action === "reply"
     ? note.data?.created_agent as {id:number; name:string} | undefined : undefined;
-  const decision =
-    answer?.decision ??
-    note.decision ??
-    (note.approval?.status === "approved" ? "approve" : note.approval?.status === "rejected" ? "reject" : undefined);
+  if (note.approval) {
+    const status = note.approval.status;
+    return <p className="text-xs text-text-muted break-words">
+      <strong>{status === "approved" ? tr("Approved") : status === "rejected" ? tr("Rejected") : tr("Closed")}</strong>
+      {" · "}<bdi>{approvalTitle(note.approval).replace(/\?$/, "")}</bdi>
+    </p>;
+  }
   return (
     <div className="space-y-2">
       {!direct && (
@@ -1051,9 +1045,6 @@ function OwnerNote({
           {name}
           <Stamp value={note.created_at} />
         </div>
-      )}
-      {note.approval && (
-        <p className="text-xs text-text-muted">{tr("{{name}} wants to use {{tool}}", { name, tool: note.approval.tool })}</p>
       )}
       {quote && parent?.message && (
         <p className="truncate border-l-2 border-border pl-2 text-xs text-text-muted">
@@ -1080,13 +1071,7 @@ function OwnerNote({
           )}
         </div>
       )}
-      {decision ? (
-        <p className={"text-xs " + (decision === "approve" ? "text-green" : "text-red")}>
-          {decision === "approve" ? tr("Approved") : tr("Rejected")}
-        </p>
-      ) : (
-        note.action === "request" && !answer && <p className="text-xs text-text-muted">{tr("This question is closed.")}</p>
-      )}
+      {note.action === "request" && !answer && <p className="text-xs text-text-muted">{tr("This question is closed.")}</p>}
     </div>
   );
 }
@@ -1309,19 +1294,20 @@ function ReplyProgress({status, start}: {status: string; start?: string}) {
 }
 
 function ExchangeStatus({
-  exchange, project, name, names, preview, activity, tool, showDetails,
+  exchange, project, name, names, preview, tool, showDetails,
 }: {
   exchange: Exchange;
   project: string;
   name: string;
   names?: Record<string, string>;
   preview?: string;
-  activity?: string[];
   tool?: string;
   showDetails: (id: string) => void;
 }) {
   const {input, reply, waiting, busy, current} = exchange;
   const asked = awaitingOwner(exchange);
+  const approval = exchange.notes.findLast(({note}) => note.approval)?.note.approval;
+  if (asked && exchange.notes.some(({note,answer}) => note.approval && needsAnswer(note) && !answer)) return null;
   const live = busy && !asked;
   const failed = input.status === "failed" || reply?.outcome === "failed";
   const noReply = !input.work_id && !asked && !failed && !reply && !busy && !waiting && finished(input);
@@ -1347,7 +1333,9 @@ function ExchangeStatus({
                   : waiting
                     ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
                     : tool
-                      ? "Using " + tool
+                      ? tool
+                      : approval?.status === "approved" && !approval.used_span_id
+                        ? tr("Waiting for {{name}}", {name})
                       : current?.lifecycle === "event.active"
                         ? "Thinking…"
                         : input.status === "delivering"
@@ -1360,10 +1348,6 @@ function ExchangeStatus({
       ) : live && <ReplyProgress status={status} start={input.created_at} />}
       <div className={(live ? replyTools : "flex items-center") + " gap-2 text-xs text-text-muted"}>
         {!live && <span className={failed ? "text-red" : noReply ? "text-yellow" : ""}>{status}</span>}
-        {!answered && !!activity?.length && <details>
-          <summary className="cursor-pointer hover:text-text">{tr("Actions")} · {activity.length}</summary>
-          <ol className="my-1 space-y-1 border-l border-border pl-3">{activity.map((name,i) => <li key={i}>{name}</li>)}</ol>
-        </details>}
         {!live && !answered && (
           <button type="button" className={action + " ml-auto pointer-fine:opacity-0 group-hover/input:opacity-100 focus-visible:opacity-100"}
             aria-haspopup="dialog" onClick={() => showDetails(input.id)}>

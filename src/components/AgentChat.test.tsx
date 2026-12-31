@@ -147,7 +147,8 @@ test("a question inside an exchange keeps the exchange open", async () => {
     row("i", { status: "pending", lifecycle: "event.settled", message: "Clean up" }),
   ] }));
   show();
-  await screen.findByText("Waiting for your answer");
+  await screen.findByText("Needs approval");
+  expect(screen.queryByText("Waiting for your answer")).toBeNull();
   expect(screen.getByText("Approve")).toBeTruthy();
   expect(screen.queryByText("Finished without a reply")).toBeNull();
 });

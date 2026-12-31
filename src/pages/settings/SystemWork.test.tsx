@@ -53,7 +53,8 @@ test("the owner decides, chooses and answers", async () => {
     expect(list).toHaveLength(3);
     return list;
   });
-  expect(call.textContent).toContain("Desk wants to use remove");
+  expect(call.textContent).toContain("Desk");
+  expect(call.textContent).toContain("Remove?");
   fireEvent.click(within(call).getByText("Approve"));
   await waitFor(() => expect(sent.at(-1)?.body).toEqual({ id: "a", decision: "approve" }));
   fireEvent.click(within(budget).getByText("Continue"));
@@ -208,7 +209,8 @@ test("work shows the files that came with it and the files of its result", async
     // A file that the browser cannot show is only a download.
     expect(result.getByText("page.html.zip").tagName).toBe("SPAN");
     expect(result.getAllByText("2 KB")).toHaveLength(2);
-    expect(screen.getAllByRole("definition").map((x) => x.textContent)).toEqual(["12.5", "hall"]);
+    const resultFields = screen.getByText("12.5").closest("dl")!;
+    expect(within(resultFields).getAllByRole("definition").map((x) => x.textContent)).toEqual(["12.5", "hall"]);
   } finally {
     Object.assign(replies, { work });
   }

@@ -5554,12 +5554,12 @@ export interface Interaction {
   problem?: string;
   created_at: string;
   updated_at: string;
-  steps?: {time: string; type: string; name?: string; success?: boolean}[];
+  steps?: {time: string; type: string; name?: string; success?: boolean; span_id?:string; reason?:string; reason_source?:string}[];
   title?: string;
   due?: string;
   choices?: string[];
   /** One exact tool call that waits for the owner. */
-  approval?: {capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
+  approval?: {reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
   work_id?: string;
   decision?: "approve" | "reject";
   /** The suggested answer that the owner chose. */
@@ -5581,6 +5581,7 @@ export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
 type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
 export interface ApprovalRecord {
+  reason?:string;
   conversation?:string; agent_id?:number; trace_id?:string;
   work_id?: string; decided_by?: number; id: string; agent: string; approver: string; capability: string; tool: string;
   status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;

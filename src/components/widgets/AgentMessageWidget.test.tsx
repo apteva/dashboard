@@ -206,7 +206,8 @@ test("a delivered approval still needs a decision and a settled delegation can s
   await screen.findByText("Delegated to Finance · Work handed over");
   expect(screen.getByText("Approve")).toBeTruthy();
   expect(screen.getByText("Reject")).toBeTruthy();
-  expect(screen.getByText("Waiting for your answer")).toBeTruthy();
+  expect(screen.queryByText("Waiting for your answer")).toBeNull();
+  expect(screen.getByText("Needs approval")).toBeTruthy();
 });
 
 test("a result with no delivery message appears once and links to completed work", async()=>{
@@ -270,4 +271,33 @@ test("stopping one pending message never cancels a neighbor", async () => {
   await screen.findByText("Response stopped");
   expect(screen.queryByLabelText("Stop response")).toBeNull();
   expect(api.receive).not.toHaveBeenCalled();
+});
+
+test("approval attempts stay out of activity, and only the authorized retry is completed", async () => {
+  const request: Interaction = {...item, id:"q", action:"request", from:"manager", to:"@owner", parent_id:item.id,
+    status:"delivered", message:"Use lookup.\n{ private json }", approval:{capability:"Weather",tool:"get_weather",
+      span_id:"first", reason:"Checking weather in Paris",read_only:true, status:"approved", used_span_id:"retry"}};
+  const calls = (span_id:string,success:boolean) => [
+    {span_id,type:"tool.call",name:"api_get_weather",reason:"Checking weather in Paris",time:""},
+    {span_id,type:"tool.result",name:"api_get_weather",success,time:""},
+  ];
+  const decision:Interaction = {...answer,id:"decision",from:"@owner",parent_id:"q",decision:"approve",
+    message:"Approved.",status:"settled",steps:calls("retry",true)};
+  api.interactions=mock(async()=>({interactions:[done,decision,request,{...item,status:"completed",steps:calls("first",false)}]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Checked weather in Paris");
+  expect(screen.getAllByLabelText("Approved")).toHaveLength(1);
+  expect(screen.queryByText(/Failed|Actions ·|private json|Approved ·|api_get_weather|Completed 2/)).toBeNull();
+});
+
+test("rejection is a decision, even if the agent marks the goal failed", async () => {
+  const request:Interaction = {...item,id:"q",action:"request",from:"manager",to:"@owner",status:"delivered",
+    approval:{capability:"Mail",tool:"send",span_id:"blocked",reason:"Sending the invite",status:"rejected"}};
+  api.interactions=mock(async()=>({interactions:[{...done,outcome:"failed"},request,{...item,status:"failed",steps:[
+    {span_id:"blocked",type:"tool.call",name:"mail_send",time:""},
+    {span_id:"blocked",type:"tool.result",name:"mail_send",success:false,time:""}
+  ]}]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Rejected");
+  expect(screen.queryByText(/Failed|Actions ·|Interrupted|mail_send/)).toBeNull();
 });

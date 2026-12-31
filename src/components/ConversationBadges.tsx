@@ -1,3 +1,4 @@
+import { approvalTitle } from "./ToolActivity";
 import { useRef, type ContextType } from "react";
 import { CircleHelp, FilePenLine, FileText, Info, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import type { Interaction } from "../api";
@@ -35,7 +36,7 @@ export function chatAttention(feed: Pick<Feed, "actions" | "notices" | "page">) 
 type Item = ReturnType<typeof chatAttention>[number];
 
 function title(note: Interaction) {
-  return messageCard(note)?.title || note.approval?.tool || note.message;
+  return note.approval ? approvalTitle(note.approval) : messageCard(note)?.title || note.message;
 }
 
 // One slot per conversation. Use the same priority order as Inbox, even

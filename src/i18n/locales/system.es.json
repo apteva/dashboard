@@ -1146,5 +1146,17 @@
   "Latest decisions": "Decisiones recientes",
   "Source message": "Mensaje original",
   "Open inbox": "Abrir bandeja de entrada",
-  "Create work without an agent": "Crear tarea sin agente"
+  "Create work without an agent": "Crear tarea sin agente",
+  "Add a note": "Añadir una nota",
+  "Closed": "Cerrado",
+  "Waiting for {{name}}": "Esperando a {{name}}",
+  "Completed {{count}} steps": "{{count}} pasos completados",
+  "Technical details": "Detalles técnicos",
+  "Interrupted": "Interrumpido",
+  "Needs approval": "Requiere aprobación",
+  "Approval requested": "Aprobación solicitada",
+  "Using {{tool}}": "Usando {{tool}}",
+  "Read-only": "Solo lectura",
+  "One-time approval": "Aprobación única",
+  "Only part of this request is shown.": "Solo se muestra una parte de esta solicitud."
 }

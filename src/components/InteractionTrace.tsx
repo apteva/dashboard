@@ -60,6 +60,7 @@ export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOn
 
 /** Without a project, files are shown by name only: a test run does not keep them. */
 export function TraceItems({items, projectId}:{items:Interaction[]; projectId?: string}) {
+  const held = new Set(items.flatMap(x => x.approval?.span_id ? [x.approval.span_id] : []));
   return <>
     {items.map(item => <article key={item.id} className="pl-3 border-l-2 border-border space-y-2">
       <Exchange item={item}/>
@@ -67,11 +68,18 @@ export function TraceItems({items, projectId}:{items:Interaction[]; projectId?: 
       {item.problem && <p className={"text-xs " + (queued(item) ? "text-text-muted" : "text-red")}>{item.problem}</p>}
       <div className="whitespace-pre-wrap break-words leading-relaxed text-sm">{item.message}</div>
       <MessageFiles files={item.files} projectId={projectId}/>
-      {item.steps?.map((step,i) => <div key={i} className="flex flex-wrap gap-2 text-xs text-text-muted">
+      {item.approval && <details className="text-xs">
+        <summary>{item.approval.capability} · {item.approval.tool}</summary>
+        <pre className="whitespace-pre-wrap break-all">{JSON.stringify(item.approval.arguments ?? {}, null, 2)}</pre>
+      </details>}
+      {!!item.steps?.length && <details>
+        <summary className="text-xs text-text-muted cursor-pointer">{tr("Technical details")}</summary>
+      {item.steps.map((step,i) => <div key={i} className="flex flex-wrap gap-2 text-xs text-text-muted">
         <time>{new Date(step.time).toLocaleTimeString()}</time>
         <span>{step.type}</span><strong className="text-text">{step.name}</strong>
-        {step.success === false && <span className="text-red">Failed</span>}
+        {step.span_id && held.has(step.span_id) ? <span>{tr("Approval requested")}</span> : step.success === false && <span className="text-red">Failed</span>}
       </div>)}
+      </details>}
       <div className="text-xs text-text-dim break-all">v{item.revision} · {item.id}{item.lifecycle && " · " + item.lifecycle}</div>
     </article>)}
   </>;
