@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Interaction } from "../api";
-import { CardForm, messageCard } from "./MessageCard";
+import { CardForm, CardSummary, messageCard } from "./MessageCard";
 
 afterEach(cleanup);
 
@@ -37,4 +37,16 @@ test("compact requests preserve edits across collapse and omit them on decline",
   expect(send).toHaveBeenCalledWith("save", { name: "Sam" });
   fireEvent.click(screen.getByText("Skip"));
   expect(send).toHaveBeenLastCalledWith("decline", {});
+});
+
+test("chat alerts have a visible severity and cannot add decisions or modify other cards", () => {
+  const alert = { type: "alert", title: "Room unavailable", severity: "warn" };
+  const note = { ...request, action: "reply", data: { card: alert } };
+  render(<CardSummary note={note} />);
+  expect(screen.getByText("Alert · Warning")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  for (const patch of [{ severity: "critical" }, { actions: card.actions }, { type: "report" }]) {
+    expect(messageCard({ ...note, data: { card: { ...alert, ...patch } } })).toBeUndefined();
+  }
+  expect(messageCard({ ...request, data: { card: { ...card, severity: "error" } } })).toBeUndefined();
 });

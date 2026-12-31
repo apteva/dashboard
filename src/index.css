@@ -749,10 +749,15 @@ select {
 /* Keep the reading column aligned with the composer while the scroll
  * area reaches the edge of the full Chat pane. */
 .chat-pane {
-  --chat-inset: max(0.75rem, (100% - 45rem) / 2);
+  --chat-column: 45rem;
+  --chat-gutter: 0.75rem;
+  --chat-inset: max(var(--chat-gutter), (100% - var(--chat-column)) / 2);
 }
 @media (min-width: 48rem) {
-  .chat-pane { --chat-inset: max(1.5rem, (100% - 45rem) / 2); }
+  .chat-pane { --chat-gutter: 1.5rem; }
+}
+@media (min-width: 64rem) {
+  .chat-pane { --chat-column: 50rem; }
 }
 .chat-pane > :not(.chat-history) {
   margin-inline: var(--chat-inset);

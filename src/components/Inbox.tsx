@@ -9,7 +9,7 @@ import { chatURL, workURL } from "../utils/nativeLinks";
 import { Modal } from "./Modal";
 import { OwnerRequest } from "./OwnerRequest";
 import { ProposalCard } from "./ProposalCard";
-import { CardSummary, messageCard } from "./MessageCard";
+import { alertPresentation, CardSummary, messageCard } from "./MessageCard";
 import { MessageFiles } from "./MessageFiles";
 import { AgentMark } from "./AgentMark";
 import { InboxRow } from "./InboxRow";
@@ -166,7 +166,7 @@ function NoticeRow({
   const [error, warn] = useState("");
   const card = messageCard(x);
   const report = card?.type === "report",
-    alert = card?.type === "alert";
+    alert = alertPresentation(card);
   async function mark(dismiss = false) {
     warn("");
     try {
@@ -181,9 +181,9 @@ function NoticeRow({
       title={card?.title || x.message || tr("New message")}
       time={x.created_at}
       source={source(feed, x)}
-      kind={history ? tr("Dismissed") : report ? tr("Report") : alert ? tr("Alert") : tr("Message")}
+      kind={alert?.label ?? (report ? tr("Report") : history ? tr("Dismissed") : tr("Message"))}
       icon={report ? <FileText size={18} /> : alert ? <TriangleAlert size={18} /> : <MessageSquare size={18} />}
-      tone={alert && !history ? "text-warn" : undefined}
+      tone={history ? undefined : alert?.tone}
       action={open ? tr("Close") : tr("Open")}
       expanded={open}
       onOpen={() => {
@@ -194,7 +194,7 @@ function NoticeRow({
       {open && (
         <div className="space-y-3 break-words px-4 pb-4 text-sm">
           <p className="whitespace-pre-wrap">{x.message}</p>
-          <CardSummary note={x} />
+          <CardSummary note={x} inInbox />
           <MessageFiles files={x.files} projectId={feed.page?.can_open_work ? project : undefined} />
           <div className="flex items-center gap-4 text-xs">
             {feed.page?.can_open_work && !!x.sender_id && (
@@ -310,12 +310,13 @@ export function InboxList({
     });
   }
   for (const x of feed.notices) {
-    const kind = messageCard(x)?.type;
+    const card = messageCard(x);
+    const kind = card?.type;
     if (!match(x.sender_id) || pending || (problems && kind !== "alert") || (!bell && !isInboxNotice(x))) continue;
     entries.push({
       id: x.id,
       time: x.created_at,
-      priority: kind === "alert" ? 2 : kind === "report" ? 3 : 4,
+      priority: alertPresentation(card)?.priority ?? (kind === "report" ? 5 : 6),
       row: <NoticeRow key={x.id} x={x} project={project} feed={feed} />,
     });
   }

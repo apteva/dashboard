@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { instances, projectSystems as api, type Agent, type Interaction } from "../api";
+import { instances, projectSystems as api, type Agent, type SystemInput, type Interaction } from "../api";
 import { FirstSteps } from "./FirstSteps";
 import { AgentChat } from "./AgentChat";
-import { AgentNewsContext } from "../hooks/useAgentNews";
-import { ConversationPicker } from "./ConversationPicker";
+
 
 const saved = { ...api }, agentsApi = { ...instances };
 const helper = { id: 1, name: "Ada", project_id: "p", status: "running", mode: "learn" } as Agent;
@@ -25,7 +24,7 @@ beforeEach(() => {
   api.requests = mock(async () => ({ requests: [] }));
   api.get = mock(async () => ({ revision: 3, definition: doc, yaml: "", agent_ids: { ada: 1, ben: 2 } }));
   api.preview = mock(async () => ({ base: 3, plan: "x", can_apply: true, changes: [] }));
-  api.apply = mock(async (_p: string, input: { document: string } | { restore: number }) => {
+  api.apply = mock(async (_p: string, input: SystemInput) => {
     if ("document" in input) doc = JSON.parse(input.document);
     return { revision: 4, definition: doc, yaml: "" };
   });
@@ -44,24 +43,24 @@ test("sidebar scopes collaborators, unread counts and pending actions to the rig
     {conversation:"many", title:"Design", archived:false, unread:120, last_message_at:at(1)},
     {conversation:"two", title:"Writing", archived:false, unread:3},
   ]);
-  const feed = {
-    scope:"p",
+  api.requests = mock(async () => ({
     requests:[
       row("other", {sender_id:2, conversation:"two"}),
       row("viewer", {sender_id:1, conversation:"two", can_answer:false}),
       row("decision", {sender_id:1, conversation:"one", approval:{tool:"post",capability:"crm"}}),
     ],
-    pendingProposals:[row("draft", {sender_id:1, conversation:"two",data:{card:{type:"proposal"}}})],
-  } as unknown as React.ContextType<typeof AgentNewsContext>;
-  render(<AgentNewsContext.Provider value={feed}>
-    <ConversationPicker project="p" agent={helper} value="one" select={select}><div/></ConversationPicker>
-  </AgentNewsContext.Provider>);
+    proposals:[row("draft", {action:"request", sender_id:1, conversation:"two",data:{card:{type:"proposal", title:"Assistant", actions:[{id:"create",label:"Create"}]}}})],
+  }));
+  render(<MemoryRouter><AgentChat project="p" agent={helper} agents={[helper, other]} onSelect={()=>{}} onChanged={()=>{}}
+    conversation="one" selectConversation={select} /></MemoryRouter>);
+  await screen.findByRole("button",{name:"Approval needed"});
   const first = await screen.findByRole("button",{name:"Planning"});
   expect(first.textContent).toContain("Ada, Ben");
   expect(first.querySelector("time")?.dateTime).toBe(at(2));
   const second=screen.getByRole("button",{name:"Writing"});
   expect(second.querySelector("time")).toBeNull();
-  expect(within(second).getByText("3")).toBeTruthy();
+  expect(within(second).queryByText("3")).toBeNull();
+  expect(within(second).getByText("Unread messages: 3")).toBeTruthy();
   expect(within(first).queryByText("2")).toBeNull();
   const many = screen.getByRole("button", {name:"Design"});
   fireEvent.mouseOver(many);
@@ -69,10 +68,51 @@ test("sidebar scopes collaborators, unread counts and pending actions to the rig
   expect(within(many).getByText("Unread messages: 120")).toBeTruthy();
   expect(many.querySelector("time")?.dateTime).toBe(at(1));
   expect(screen.queryByText("Needs your answer")).toBeNull();
-  fireEvent.click(screen.getByText("Approval needed"));
-  expect(select).toHaveBeenCalledWith("one","decision");
-  fireEvent.click(screen.getByText("Review draft"));
-  expect(select).toHaveBeenCalledWith("two","draft");
+  fireEvent.click(screen.getByRole("button", {name:"Approval needed"}));
+  expect(select).toHaveBeenCalledWith("one","decision","decision");
+  fireEvent.click(screen.getByRole("button", {name:"Review draft"}));
+  expect(select).toHaveBeenCalledWith("two","draft","draft");
+});
+
+test("one compact indicator replaces the count until notices are seen and decisions are resolved", async () => {
+  api.conversations = mock(async () => [
+    {conversation:"one", title:"Planning", archived:false, unread:0, active:true},
+    {conversation:"two", title:"Dinner", archived:false, unread:3},
+  ]);
+  const notice = (id: string, type: string, severity?: string, patch?: Partial<Interaction>) =>
+    row(id, { action:"reply", sender_id:1, conversation:"one", trace_id:"shared", data:{card:{type, title:id, severity}}, ...patch });
+  const interactions = [
+    notice("Weekly", "report"), notice("Monthly", "report"), notice("Note", "alert"),
+    notice("Projector offline", "alert", "warn"), notice("Unavailable", "alert", "error"),
+    notice("Restored", "alert", "info", { conversation:"two" }),
+    notice("Cross-agent", "alert", "warn", {sender_id:2}), notice("Ignored", "resource"),
+    row("plain", {sender_id:1, conversation:"two", message:"Hello"}),
+  ];
+  const read: Record<string,boolean> = {Weekly:true,question:true};
+  const dismissed: Record<string,boolean> = {};
+  api.news = mock(async () => ({ interactions, read:{...read}, dismissed:{...dismissed} }));
+  api.requests = mock(async () => ({ requests:[row("question", {sender_id:1, conversation:"two"})] }));
+  const select = mock(() => {});
+  render(<MemoryRouter><AgentChat project="p" agent={helper} agents={[helper,other]} onSelect={()=>{}} onChanged={()=>{}}
+    conversation="one" selectConversation={select} /></MemoryRouter>);
+  const planning = within((await screen.findByRole("button",{name:"Planning"})).parentElement!);
+  const badge = await planning.findByRole("button", {name:"4 · Error, Warning, Info, Report"});
+  expect(badge.textContent).toBe("4");
+  expect(planning.getByLabelText("Responding")).toBeTruthy();
+  const dinner = within(screen.getByRole("button",{name:"Dinner"}).parentElement!);
+  expect(dinner.queryByText("3")).toBeNull();
+  expect(dinner.getByRole("button",{name:"2 · Needs your answer, Info"})).toBeTruthy();
+  expect(screen.getByText("Ben · Warning")).toBeTruthy();
+  read.Unavailable = read.Note = read.Restored = true;
+  dismissed.Monthly = true;
+  window.dispatchEvent(new Event("apteva:inbox"));
+  fireEvent.click(await planning.findByRole("button", {name:"Warning"}));
+  expect(select).toHaveBeenCalledWith("one","shared","Projector offline");
+  expect(dinner.getByRole("button",{name:"Needs your answer"})).toBeTruthy();
+  read["Projector offline"] = true;
+  window.dispatchEvent(new Event("apteva:conversation"));
+  await waitFor(() => expect(planning.queryByRole("button",{name:"Warning"})).toBeNull());
+  expect(screen.getByText("Ben · Warning")).toBeTruthy();
 });
 
 test("the agent writes first, its question is answered in place and a scheduled message is labelled", async () => {

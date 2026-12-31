@@ -1,3 +1,4 @@
+import { AgentAccess, connectionResource, type AccessResource } from "./AgentAccess";
 import { lazy, Suspense } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
@@ -1610,6 +1611,7 @@ export function CapabilitiesManager({
   onInventoryChange: (servers: MCPServer[]) => void;
   onDone?: () => void;
 }) {
+  const [resource,setResource] = useState<AccessResource>();
   const [loading, setLoading] = useState(true);
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
   useEffect(() => {
@@ -1730,7 +1732,9 @@ export function CapabilitiesManager({
         icon: <AppIcon src={app.icon} iconStyle={app.icon_style} name={app.display_name || app.name} size="md" className="text-accent" />,
         enabled, disabled: !row, busy: busyKey === `mcp:${name}`,
         search: [app.display_name, app.name, app.description, row?.name, row?.description],
-        onToggle: () => row && (enabled ? detachInventory(row, name) : attachInventory(row)),
+        onToggle: () => projectId && !requiredPlatform
+          ? setResource({type:"app", name:app.name, id:app.install_id, scope:app.project_id ? "project" : "global"})
+          : row && (enabled ? detachInventory(row, name) : attachInventory(row)),
       };
     }),
     ...orphanAppRows.map((row): CapabilityOption => {
@@ -1739,7 +1743,7 @@ export function CapabilitiesManager({
       return {
         key: `app-orphan:${row.id}`, category: "apps", title: displayMCPName(row),
         detail: row.name, meta: `App · ${scopeLabel(row)} · ${row.tool_count || 0} tools`,
-        enabled, disabled: !configFromInventory(row), busy: busyKey === `mcp:${name}`,
+        enabled, disabled: (!!projectId && !requiredPlatform) || !configFromInventory(row), busy: busyKey === `mcp:${name}`,
         search: [row.name, row.description],
         onToggle: () => enabled ? detachInventory(row, name) : attachInventory(row),
       };
@@ -1749,16 +1753,19 @@ export function CapabilitiesManager({
       const name = mcpName(row);
       const enabled = inventoryRowIsAttached(attached, row);
       const required = requiredPlatform && row.source === "builtin";
+      const projectConnection = !!projectId && !requiredPlatform && row.source === "local" && !!row.connection_id;
       return {
         key: `integration:${row.id}`, category: "integrations",
         title: connection?.app_name || displayMCPName(row),
         detail: row.source === "builtin" ? "Manage agents, apps, and connections within this agent’s scope" : connection?.name || row.name,
         icon: <AppIcon src={row.source === "builtin" ? "/apteva-server.svg" : connection?.logo} iconStyle={row.source === "builtin" ? "monochrome" : undefined} name={connection?.app_name || displayMCPName(row)} size="md" framed={row.source === "builtin"} className={row.source === "builtin" ? "rounded-lg border border-border text-accent" : "rounded-md bg-white text-gray-800"} />,
         meta: row.source === "builtin" ? (required ? "Built in · Required for Helper" : "Built in · Management tools") : `Integration · ${scopeLabel(row)} · ${row.tool_count || 0} tools`,
-        enabled: enabled || required, disabled: !configFromInventory(row) || required,
+        enabled: enabled || required, disabled: !configFromInventory(row) || required || (projectConnection && !connection),
         busy: busyKey === `mcp:${name}`,
         search: [row.name, row.description, name, connection?.app_name, connection?.name],
-        onToggle: () => enabled ? detachInventory(row, name) : attachInventory(row),
+        onToggle: () => projectConnection
+          ? connection && setResource(connectionResource(connection))
+          : enabled ? detachInventory(row, name) : attachInventory(row),
       };
     }),
     ...customRows.map((row): CapabilityOption => {
@@ -1794,6 +1801,14 @@ export function CapabilitiesManager({
   const totalAttached = options.filter((option) => option.enabled).length;
   const renderOption = ({ key, ...option }: CapabilityOption) => (
     <CapabilityToggleRow key={key} {...option} />
+  );
+
+  if (resource && projectId) return (
+    <div className="p-4 overflow-auto">
+      <AgentAccess resource={resource} projectId={projectId} agentId={instanceId}
+        onSaved={() => { refreshAttached().catch(e=>setError(e.message)); loadInventory(); }}
+        onClose={() => setResource(undefined)} />
+    </div>
   );
 
   return (
@@ -1847,7 +1862,7 @@ export function CapabilitiesManager({
         {loading && <div className="py-2 text-center text-xs text-text-muted">Loading capabilities…</div>}
       </div>
       <div className="shrink-0 flex items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-5">
-        <span className="text-[11px] text-text-dim">{totalAttached} attached · Changes apply immediately</span>
+        <span className="text-[11px] text-text-dim">{totalAttached} attached</span>
         {onDone && <button type="button" onClick={onDone} className="cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-lg border border-border px-4 py-2 text-xs font-semibold text-text hover:border-accent hover:text-accent">Done</button>}
       </div>
     </div>

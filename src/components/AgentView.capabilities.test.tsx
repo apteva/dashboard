@@ -1,10 +1,10 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { core, integrations, mcpServers, type AppRow, type MCPServer, type MCPServerConfig } from '../api';
+import { core, instances, projectSystems, integrations, mcpServers, type AppRow, type MCPServer, type MCPServerConfig } from '../api';
 import { CapabilitiesManager } from './AgentView';
-const originals = {list: mcpServers.list, connections: integrations.connections, config: core.config, mutate: core.mutateMCPServers};
-afterEach(() => { cleanup(); mcpServers.list=originals.list; integrations.connections=originals.connections; core.config=originals.config; core.mutateMCPServers=originals.mutate; });
+const originals = {get:projectSystems.get,agents:instances.list,list: mcpServers.list, connections: integrations.connections, config: core.config, mutate: core.mutateMCPServers};
+afterEach(() => { cleanup(); projectSystems.get=originals.get; instances.list=originals.agents; mcpServers.list=originals.list; integrations.connections=originals.connections; core.config=originals.config; core.mutateMCPServers=originals.mutate; });
 const inventory = [
  {id:1,name:'tasks',source:'app',description:'Tasks',tool_count:3,proxy_config:{name:'tasks',transport:'http',url:'https://example.test/tasks'}},
  {id:2,name:'github-account',source:'local',description:'GitHub',connection_id:9,tool_count:4,proxy_config:{name:'github-account',transport:'http',url:'https://example.test/github'}},
@@ -37,7 +37,7 @@ test('shows attached capabilities first and filters the unified catalog',async()
  expect(screen.getByRole('checkbox',{name:/Local search/})).toBeTruthy();
  expect(screen.queryByRole('checkbox',{name:/GitHub/})).toBeNull();
 });
-test('searches apps and attaches/removes through the existing API',async()=>{
+test('project apps and connections open the same system editor without directly attaching tools',async()=>{
  setup();
  await waitFor(()=>expect(screen.getByRole('region',{name:'Available to add'})).toBeTruthy());
  fireEvent.change(screen.getByRole('textbox',{name:'Search capabilities'}),{target:{value:'no match'}});
@@ -45,18 +45,33 @@ test('searches apps and attaches/removes through the existing API',async()=>{
  fireEvent.change(screen.getByRole('textbox',{name:'Search capabilities'}),{target:{value:'Tasks'}});
  const option=screen.getByRole('checkbox',{name:/Tasks/});
  expect(option.textContent).toContain('App · Project · 3 tools');
+ projectSystems.get=mock(async()=>{throw new Error('Access unavailable')});
+ instances.list=mock(async()=>[]);
  fireEvent.click(option);
- await waitFor(()=>expect(screen.getByRole('checkbox',{name:/Tasks/}).getAttribute('aria-checked')).toBe('true'));
- expect(core.mutateMCPServers).toHaveBeenCalledWith(1103,[1],'add');
- fireEvent.click(screen.getByRole('checkbox',{name:/Tasks/}));
- await waitFor(()=>expect(screen.getByRole('checkbox',{name:/Tasks/}).getAttribute('aria-checked')).toBe('false'));
- expect(core.mutateMCPServers).toHaveBeenCalledWith(1103,[1],'remove');
+ await screen.findByText('Agent access · tasks');
+ expect((await screen.findByRole('alert')).textContent).toContain('Access unavailable');
+ fireEvent.click(screen.getByText('Done'));
+ expect(screen.getByRole('checkbox',{name:/Tasks/}).getAttribute('aria-checked')).toBe('false');
+ fireEvent.change(screen.getByRole('textbox',{name:'Search capabilities'}),{target:{value:'GitHub'}});
+ fireEvent.click(screen.getByRole('checkbox',{name:/GitHub Work account/}));
+ await screen.findByText('Agent access · Work account');
+ await waitFor(()=>expect(projectSystems.get).toHaveBeenCalledTimes(2));
+ expect(core.mutateMCPServers).not.toHaveBeenCalled();
+});
+test('custom MCP servers attach and detach through the local API',async()=>{
+ setup();
+ fireEvent.click(screen.getByRole('checkbox',{name:/Local search/}));
+ await waitFor(()=>expect(screen.getByRole('checkbox',{name:/Local search/}).getAttribute('aria-checked')).toBe('true'));
+ expect(core.mutateMCPServers).toHaveBeenCalledWith(1103,[3],'add');
+ fireEvent.click(screen.getByRole('checkbox',{name:/Local search/}));
+ await waitFor(()=>expect(screen.getByRole('checkbox',{name:/Local search/}).getAttribute('aria-checked')).toBe('false'));
+ expect(core.mutateMCPServers).toHaveBeenCalledWith(1103,[3],'remove');
 });
 test('a failed attachment remains unselected and shows the error',async()=>{
  setup();
  core.mutateMCPServers=mock(async()=>{throw new Error('Unable to attach');});
- fireEvent.click(screen.getByRole('button',{name:'Apps 1'}));
- fireEvent.click(screen.getByRole('checkbox',{name:/Tasks/}));
+ fireEvent.click(screen.getByRole('button',{name:'MCP servers 1'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:/Local search/}));
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Unable to attach'));
- expect(screen.getByRole('checkbox',{name:/Tasks/}).getAttribute('aria-checked')).toBe('false');
+ expect(screen.getByRole('checkbox',{name:/Local search/}).getAttribute('aria-checked')).toBe('false');
 });

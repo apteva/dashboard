@@ -5483,7 +5483,16 @@ export interface SystemPreview {
   warnings?: string[];
   problems?: string[];
 }
-export type SystemInput = { document: string } | { restore: number };
+export interface AccessEdit {
+  agent_id: number;
+  install_id?: number;
+  connection_id?: number;
+  remove?: boolean;
+  default?: "allow" | "ask" | "deny";
+  approver?: string;
+  rules?: { permission: string; resource: string; effect: "allow" | "ask" | "deny" | "inherit" }[];
+}
+export type SystemInput = { document: string } | { restore: number } | { access: AccessEdit[]; base: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
 export interface OperatorUpload { filename: string; mimeType: string; data: string }
 export interface ChatSummary {last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}

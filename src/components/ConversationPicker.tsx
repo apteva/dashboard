@@ -1,11 +1,12 @@
 import { AgentNewsContext } from "../hooks/useAgentNews";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { LoaderCircle, CircleHelp, ShieldCheck, Archive, ArchiveRestore, ChevronLeft, Ellipsis, FilePenLine, PanelLeft, Pencil, Search, SquarePen, Eraser, Trash2, X } from "lucide-react";
+import { LoaderCircle, Archive, ArchiveRestore, ChevronLeft, Ellipsis, PanelLeft, Pencil, Search, SquarePen, Eraser, Trash2, X } from "lucide-react";
 import { projectSystems as api, type ChatSummary, type Agent } from "../api";
 import { useAppEvents } from "../hooks/useAppEvents";
 import { useSystemRecovery } from "../hooks/useSystemRecovery";
 import { useOptionalAuth } from "../hooks/useAuth";
 import { chatDraftKey, forgetChatDraft } from "../hooks/useNativeMessage";
+import { chatAttention, ConversationBadge } from "./ConversationBadges";
 import { AgentMark } from "./AgentMark";
 import { tr } from "../pages/settings/systemText";
 
@@ -26,12 +27,13 @@ function LastMessage({at}: {at?:string}) {
 }
 
 export function ConversationPicker({
-  project, agent: currentAgent, value, select, heading, children,
+  project, agent: currentAgent, value, select, heading, children, statuses,
 }: {
   project: string;
   agent: Pick<Agent,"id"|"name"|"icon"|"icon_color">;
   value: string;
-  select: (id: string, trace?:string) => void;
+  select: (id: string, trace?: string, message?: string) => void;
+  statuses?: ReturnType<typeof chatAttention>;
   heading?: ReactNode;
   children?: ReactNode;
 }) {
@@ -39,7 +41,7 @@ export function ConversationPicker({
   const idPrefix = useId();
   const full = children != null;
   const news = useContext(AgentNewsContext);
-  const pending = news?.scope === project ? [...news.requests,...(news.pendingProposals ?? [])].filter(x => x.sender_id === agent && x.can_answer !== false) : [];
+  const attention = (statuses ?? (news?.scope === project ? chatAttention(news) : [])).filter(x => x.note.sender_id === agent);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [search, find] = useState("");
   const [results, setResults] = useState<ChatSummary[]>();
@@ -170,9 +172,9 @@ export function ConversationPicker({
     find("");
     warn("");
   }
-  function choose(id: string, trace?:string) {
+  function choose(id: string, trace?: string, message?: string) {
     reset();
-    switchChat(() => select(id,trace));
+    switchChat(() => select(id, trace, message));
     dialog.current?.close();
   }
   function editTitle(chat: ChatSummary) {
@@ -222,7 +224,7 @@ export function ConversationPicker({
         else setDrawer(true);
       }}>
       <PanelLeft size={17} />
-      {(count > 0 || pending.length>0) && <span className="absolute right-1 top-1 size-2 rounded-full bg-accent" />}
+      {(count > 0 || attention.length>0) && <span className="absolute right-1 top-1 size-2 rounded-full bg-accent" />}
     </button>
   );
   const panel = (
@@ -264,11 +266,8 @@ export function ConversationPicker({
         {rows.map((c,index) => {
           const active = c.conversation === value;
           const unread = !active && c.unread > 0;
-          const requests = pending.filter(x => (x.conversation ?? "") === c.conversation);
-          const first = requests.find(x => x.approval) ?? requests[0];
-          const draft = (first?.data?.card as {type?:string} | undefined)?.type==="proposal";
-          const StatusIcon = first?.approval ? ShieldCheck : draft ? FilePenLine : CircleHelp;
-          const attention = first?.approval ? tr("Approval needed") : draft ? tr("Review draft") : tr("Needs your answer");
+          const items = attention.filter(x => (x.note.conversation ?? "") === c.conversation);
+          const waiting = items.some(x => x.request);
           const expanded = menu === c.conversation;
           const names = [currentAgent.name, ...(c.collaborators ?? [])].join(", ");
           const meta = idPrefix + "-meta-" + index;
@@ -281,12 +280,12 @@ export function ConversationPicker({
               <span className="mt-0.5 shrink-0"><AgentMark icon={currentAgent.icon} color={currentAgent.icon_color} size="sm" /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center font-medium text-text">
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5 pr-8">
+                  <span className={"flex min-w-0 flex-1 items-center gap-1.5 " + (items.length > 1 ? "pr-20" : items.length ? "pr-16" : "pr-8")}>
                     <span className="truncate">{label(c)}</span>
                     {c.archived && <Archive size={13} aria-label={tr("Archived")} className="shrink-0" />}
-                    {c.active && !first && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
+                    {c.active && !waiting && <LoaderCircle aria-label={tr("Responding")} size={14} className="shrink-0 text-accent motion-safe:animate-spin" />}
                   </span>
-                  {unread && <span className="flex w-8 shrink-0 justify-end">
+                  {unread && !items.length && <span className="flex w-8 shrink-0 justify-end">
                     <span className="min-w-5 rounded-full bg-accent px-1 text-center text-[11px] font-semibold leading-5 tabular-nums text-bg">
                       {c.unread > 99 ? "99+" : c.unread}
                     </span>
@@ -299,17 +298,12 @@ export function ConversationPicker({
                 </span>
               </span>
             </button>
-            {first && <div className="px-2.5 pb-2.5">
-              <button type="button" disabled={busy} onClick={()=>choose(c.conversation,first.trace_id)}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent/10 px-2 py-1 text-xs font-medium text-accent hover:bg-accent/20">
-                <StatusIcon size={13} className="shrink-0"/><span className="truncate">{attention}</span>
-                {requests.length>1 && <span className="tabular-nums">· {requests.length}</span>}
-              </button>
-            </div>}
+            {items.length > 0 && <ConversationBadge items={items} busy={busy}
+              choose={note => choose(c.conversation, note.trace_id, note.id)} />}
             <button type="button" data-chat-actions aria-label={tr("Options for {{name}}", {name: label(c)})} aria-expanded={expanded}
               aria-controls={expanded ? idPrefix+"-actions" : undefined}
               className={"absolute top-1 grid size-8 place-items-center rounded-lg text-text-muted hover:bg-bg-card hover:text-text focus-visible:outline-offset-[-2px] " +
-                (unread ? "right-11" : "right-1") + (active || expanded ? "" : " pointer-fine:opacity-0 group-hover:opacity-100 focus:opacity-100")}
+                (items.length > 1 ? "right-16" : items.length || unread ? "right-11" : "right-1") + (active || expanded ? "" : " pointer-fine:opacity-0 group-hover:opacity-100 focus:opacity-100")}
               onClick={e => {trigger.current=e.currentTarget;setMenu(expanded ? undefined : c.conversation)}}><Ellipsis size={16}/></button>
             {expanded && <div ref={popup} popover="manual" id={idPrefix+"-actions"} data-chat-actions
               className="fixed inset-auto z-50 m-0 w-44 max-h-[90dvh] max-w-[90vw] overflow-y-auto rounded-xl border border-border bg-bg-card p-1 text-text shadow-xl">

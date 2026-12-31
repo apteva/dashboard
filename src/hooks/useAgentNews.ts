@@ -85,7 +85,6 @@ function useProjectNews(project?: string) {
   // on every surface, including the notification sent by a connected app.
   const pending = new Map(requests.map((x) => [x.id, x]));
   for (const x of proposals) if (!isDismissed(x) && x.can_answer !== false) pending.set(x.id, x);
-  const pendingProposals = proposals.filter((x) => pending.has(x.id));
   const actions = [...pending.values()];
   const linked = new Set(actions.map((x) => x.work_id).filter(Boolean));
   const problems = (page?.problems ?? []).filter((x) => !linked.has(x.id));
@@ -96,7 +95,6 @@ function useProjectNews(project?: string) {
     ...own,
     proposals,
     alerts,
-    pendingProposals,
     actions,
     problems,
     news,

@@ -65,7 +65,8 @@ function ProjectChat({ projectId }: { projectId: string }) {
       onChanged={refresh}
       conversation={conversation}
       focusTrace={params.get("trace") ?? undefined}
-      selectConversation={(id,trace) => setParams({agent: String(agent.id), ...(id ? {conversation: id} : {}), ...(trace ? {trace} : {})})}
+      focusMessage={params.get("message") ?? undefined}
+      selectConversation={(id, trace, message) => setParams({agent: String(agent.id), ...(id ? {conversation: id} : {}), ...(trace ? {trace} : {}), ...(message ? {message} : {})})}
     />
   );
 }

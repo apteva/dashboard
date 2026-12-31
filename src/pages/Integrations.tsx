@@ -1,3 +1,4 @@
+import { AgentAccess, connectionResource } from "../components/AgentAccess";
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   integrations,
@@ -121,6 +122,7 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
   // of tools exposed by that integration and let the user pick which subset
   // becomes an MCP server sub-threads can spawn against.
   type ConnTool = { name: string; description: string };
+  const [accessFor, setAccessFor] = useState<ConnectionInfo | null>(null);
   const [pickerFor, setPickerFor] = useState<ConnectionInfo | null>(null);
   const [pickerMCPId, setPickerMCPId] = useState<number | null>(null); // editing existing MCP row
   const [pickerTools, setPickerTools] = useState<ConnTool[]>([]);
@@ -626,6 +628,7 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
         );
       }
       setPickerFor(null);
+      if (currentProject?.id) setAccessFor(pickerFor);
       loadConnections();
     } catch (e: any) {
       setPickerErr(e?.message || "failed to save tools");
@@ -780,6 +783,16 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
             </button>
             {menuOpen && (
               <div className="absolute right-0 top-9 z-20 w-52 overflow-hidden rounded-md border border-border bg-bg-card shadow-xl">
+                {currentProject && !isAppOwned(c) && c.status === "active" && (
+                  <>
+                    <button className={menuItemClass} onClick={() => { setOpenMenuFor(null); setAccessFor(c); }}>
+                      Agent access
+                    </button>
+                    <button className={menuItemClass} onClick={() => { setOpenMenuFor(null); openPickerFor(c); }}>
+                      Select tools
+                    </button>
+                  </>
+                )}
                 <button className={menuItemClass} onClick={() => { setOpenMenuFor(null); openRenameFor(c); }}>
                   Rename
                 </button>
@@ -1167,7 +1180,7 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
                 <span className="text-sm text-text-muted">
                   Expose tools to agents
                   <span className="block text-xs text-text-dim mt-0.5">
-                    When checked, an MCP server is auto-created so every agent in this project can call this integration's tools. Uncheck if the integration is only meant for an app (e.g. Social) and shouldn't be exposed agent-wide.
+                    Select tools after connecting, then choose which agents may use them. Leave unchecked to keep tools unavailable.
                   </span>
                 </span>
               </label>
@@ -1303,6 +1316,11 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
         />
       )}
 
+      {accessFor && currentProject && <Modal open ariaLabel="Agent access" onClose={() => setAccessFor(null)}>
+        <div className="p-5 max-h-[85vh] overflow-y-auto">
+          <AgentAccess projectId={currentProject.id} resource={connectionResource(accessFor)} onClose={() => setAccessFor(null)} />
+        </div>
+      </Modal>}
       <Modal open={!!pickerFor} onClose={() => !pickerBusy && setPickerFor(null)}>
         <div className="p-4 sm:p-6 w-full max-w-[620px] space-y-3">
           <div>
@@ -1310,10 +1328,8 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
               Select tools — {pickerFor?.app_name || pickerFor?.app_slug}
             </h2>
             <p className="text-text-dim text-xs leading-snug mt-1">
-              Pick which tools from this connection are exposed to your
-              agents. Unchecked tools are filtered server-side on every
-              call. Applies to the MCP server that was created for this
-              integration.
+              This selection applies to every agent assigned to the connection.
+              You can choose agents next.
             </p>
           </div>
           <div className="flex items-center gap-2 pt-1">
@@ -1391,14 +1407,14 @@ function ProjectIntegrations({ currentProject }: { currentProject: Project | nul
               disabled={pickerBusy}
               className="px-4 py-2 border border-border rounded-lg text-sm text-text-muted hover:text-text"
             >
-              Skip
+              Keep current tools
             </button>
             <button
               onClick={submitPicker}
               disabled={pickerBusy || pickerLoading || pickerSelected.size === 0}
               className="px-4 py-2 bg-accent text-bg font-bold rounded-lg text-sm hover:bg-accent-hover disabled:opacity-50"
             >
-              {pickerBusy ? "Saving…" : `Save (${pickerSelected.size}/${pickerTools.length})`}
+              {pickerBusy ? "Saving…" : currentProject ? "Continue to agent access" : `Save (${pickerSelected.size}/${pickerTools.length})`}
             </button>
           </div>
         </div>

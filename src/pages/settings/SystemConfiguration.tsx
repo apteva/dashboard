@@ -662,7 +662,7 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
           />
         )}
         {!keys(doc.capabilities).length && (
-          <p className={muted}>{tr("To react to app events, add an app under App and model bindings first.")}</p>
+          <p className={muted}>{tr("Install a project app to make its events available.")}</p>
         )}
         {agents.length > 0 && keys(doc.capabilities).length > 0 && (
           <AddKey
@@ -791,12 +791,16 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
         }
       >
         <p className={muted}>
-          {tr("Reference installed apps and authorized connections by name. Credentials stay in the project.")}
+          {tr("Project apps and integrations appear automatically. Choose Agent access in Apps or Integrations to assign them. Credentials stay in the project.")}
         </p>
         {keys(doc.capabilities).map((k) => {
           const b = doc.bindings?.capabilities?.[k] ?? ({ type: "app", name: k } as Binding);
+          const assigned = keys(doc.agents).filter(agent => doc.agents[agent].capabilities?.includes(k));
           return (
             <div key={k} className={settingsGrid}>
+              <p className={`col-span-full ${muted}`}>
+                <strong>{b.name}</strong> · {assigned.length ? assigned.map(agent => doc.agents[agent].name || agent).join(", ") : tr("Unassigned")}
+              </p>
               <Field
                 label={tr("{{name}} binding", { name: k })}
                 options={["app", "connection"]}

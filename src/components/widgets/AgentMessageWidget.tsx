@@ -247,17 +247,25 @@ export function ConversationChat({
 }: React.ComponentProps<typeof ExchangeList> & { initialChat?: string; onSelect?: (id: string) => void }) {
   const [picked, pick] = useState(initialChat ?? "");
   const id = conversation ?? picked;
+  const [focus, setFocus] = useState<{ id: string; trace?: string; message?: string; visit: number }>();
+  const focusTrace = focus?.id === id ? focus.trace : props.focusTrace;
+  const focusMessage = focus?.id === id ? focus.message : props.focusMessage;
   return (
     <>
       <ConversationPicker
         project={props.project}
         agent={props.agent}
         value={id}
-        select={onSelect ?? pick}
+        select={(id, trace, message) => {
+          setFocus(previous => ({ id, trace, message, visit: (previous?.visit ?? 0) + 1 }));
+          (onSelect ?? pick)(id);
+        }}
       />
       <ExchangeList
-        key={JSON.stringify([props.project, props.agent.id, id, props.focusTrace])}
+        key={JSON.stringify([props.project, props.agent.id, id, focusTrace, focusMessage, focusMessage && focus?.visit])}
         {...props}
+        focusTrace={focusTrace}
+        focusMessage={focusMessage}
         conversation={id}
       />
     </>
@@ -269,6 +277,7 @@ export function ExchangeList({
   agent,
   empty,
   focusTrace,
+  focusMessage,
   showWork = true,
   conversation = "", draftRequest, onDismissDraft, pageContext,
 }: {
@@ -281,6 +290,7 @@ export function ExchangeList({
   agent: Recipient;
   empty?: string;
   focusTrace?: string;
+  focusMessage?: string;
   /** Called with the time of the newest message that is on screen. */
 }) {
   const [runtime, setRuntime] = useState<SystemRuntime>();
@@ -354,7 +364,7 @@ export function ExchangeList({
     const latestMessage = rows[latest]?.exchange?.input.created_at;
     const movedOn = (x:Interaction, older = !!latestMessage && x.created_at < latestMessage) =>
       older && needsAnswer(x) && !x.approval && !x.work_id && (x.parent_id || helper) &&
-      x.trace_id !== focusTrace && x.id !== target;
+      (focusMessage ? x.id !== focusMessage : x.trace_id !== focusTrace) && x.id !== target;
     const entries = rows.filter(({own},index) => {
       if (!own || own.note.action !== "request" || own.note.approval || own.answer) return true;
       const x = own.note;
@@ -363,7 +373,7 @@ export function ExchangeList({
       return false;
     });
     return { entries, skipped, movedOn };
-  }, [history, user, helper, focusTrace, target]);
+  }, [history, user, helper, focusTrace, focusMessage, target]);
   const details = detailsId ? entries.find(row => row.exchange?.input.id === detailsId)?.exchange : undefined;
   // A resumed reply belongs below the latest question/answer in its trace.
   // Keep simultaneous replies next to their own messages.
@@ -411,7 +421,7 @@ export function ExchangeList({
         )
       : [];
   const questions = [...pendingOlder, ...loaded];
-  const focused = questions.filter((q) => q.trace_id === focusTrace);
+  const focused = questions.filter((q) => focusMessage ? q.id === focusMessage : q.trace_id === focusTrace);
   const suggested = questions.length === 1 ? questions[0] : focused.length === 1 ? focused[0] : undefined;
   const selected = target === undefined && !draft && !files.length ? suggested?.id : target;
   useEffect(() => {
@@ -459,11 +469,17 @@ export function ExchangeList({
     }
   }
   const latestID = history?.[0]?.id;
+  const positioned = useRef(false);
+  const focusedRead = useRef<string | undefined>(undefined);
   const read = useRef("");
   function seen() {
-    if (!latestID || !user || read.current === latestID || !follow.current || document.hidden) return;
-    read.current = latestID;
-    void projectSystems.changeConversation(project, agent.id, { action: "read", conversation, message: latestID }).then(
+    // A deep link may land well above the bottom. Only advance through
+    // the card we actually reached, leaving later replies unread.
+    const message = follow.current ? latestID : focusedRead.current;
+    if (!message || !user || !positioned.current || read.current === message || document.hidden || !list.current?.clientHeight) return;
+    read.current = message;
+    focusedRead.current = undefined;
+    void projectSystems.changeConversation(project, agent.id, { action: "read", conversation, message }).then(
       () => window.dispatchEvent(new Event("apteva:conversation")),
       () => {
         read.current = "";
@@ -566,7 +582,6 @@ export function ExchangeList({
       closed = true;
     };
   }, [project, trace, pending?.id, refresh]);
-  const positioned = useRef(false);
   const lastBottom = useRef(0);
   function followReply(el: HTMLDivElement) {
     // A delta can render between a user's scroll and the browser's scroll
@@ -585,9 +600,10 @@ export function ExchangeList({
     if (!positioned.current) {
       if (focusTrace) {
         const hit = Array.from(el.querySelectorAll<HTMLElement>("[data-trace]")).findLast(
-          (x) => x.dataset.trace === focusTrace,
+          (x) => focusMessage ? x.dataset.messageId === focusMessage : x.dataset.trace === focusTrace,
         );
         if (hit) {
+          focusedRead.current = hit.dataset.messageId;
           el.scrollTop = hit.offsetTop - 24;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         } else if (earlier) {
@@ -600,6 +616,7 @@ export function ExchangeList({
         follow.current = false;
       }
       positioned.current = true;
+      seen();
     }
     followReply(el);
   }, [history, previews, sending, activities]);
@@ -731,8 +748,9 @@ export function ExchangeList({
               <article
                 aria-label={directReply(own) ? agent.name : undefined}
                 data-trace={own.note.trace_id}
+                data-message-id={own.note.id}
                 key={own.note.id}
-                className={"group/reply py-3 " + (focusTrace === own.note.trace_id ? "border-l-2 border-accent pl-3" : "")}
+                className={"group/reply py-3 " + ((focusMessage ? focusMessage === own.note.id : focusTrace === own.note.trace_id) ? "border-l-2 border-accent pl-3" : "")}
               >
                 <OwnerNote
                   showWork={showWork}

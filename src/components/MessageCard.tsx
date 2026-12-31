@@ -16,6 +16,7 @@ export type Card = {
   component?: string;
   type: "proposal" | "confirmation" | "form" | "alert" | "report" | "resource";
   title: string;
+  severity?: "info" | "warn" | "error";
   fields?: Field[];
   actions?: { id: string; label: string }[];
 };
@@ -25,6 +26,7 @@ export type Card = {
 export function messageCard(x: Interaction): Card | undefined {
   const c = x.data?.card as Card | undefined;
   if (!c || x.approval || typeof c.title !== "string" || !c.title) return;
+  if (c.severity != null && (c.type !== "alert" || !["info", "warn", "error"].includes(c.severity))) return;
   if (
     c.fields &&
     (!Array.isArray(c.fields) ||
@@ -52,12 +54,28 @@ export function messageCard(x: Interaction): Card | undefined {
   return c;
 }
 
-export function CardSummary({ note }: { note: Interaction }) {
+// Shared by Chat, the Inbox page, widget and bell. Older alerts omit severity.
+export function alertPresentation(spec?: Card) {
+  if (spec?.type !== "alert") return;
+  switch (spec.severity) {
+    case "error": return { severity: "error", short: tr("Error"), label: tr("Alert · Error"), tone: "text-error", priority: 2 };
+    case "warn": return { severity: "warn", short: tr("Warning"), label: tr("Alert · Warning"), tone: "text-warn", priority: 3 };
+    default: return { severity: "info", short: tr("Info"), label: tr("Alert · Info"), tone: "text-info", priority: 4 };
+  }
+}
+
+export function CardSummary({ note, inInbox = false }: { note: Interaction; inInbox?: boolean }) {
   const spec = messageCard(note);
   if (!spec || spec.type==="proposal" || note.action === "request") return null;
+  if (inInbox && !spec.fields?.length) return null;
+  const alert = alertPresentation(spec);
   return (
     <section className={card}>
-      <h3 className="font-semibold text-sm">{spec.title}</h3>
+      {!inInbox && <>
+        {alert && <span className={"text-xs font-semibold " + alert.tone}>{alert.label}</span>}
+        {spec.type === "report" && <span className="text-xs font-semibold text-text-muted">{tr("Report")}</span>}
+        <h3 className="font-semibold text-sm">{spec.title}</h3>
+      </>}
       {spec.fields?.map((f) => (
         <div key={f.key} className="break-words text-sm">
           <span className="block text-xs text-text-muted">{f.label}</span>
