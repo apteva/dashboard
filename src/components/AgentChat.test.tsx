@@ -347,7 +347,7 @@ test("ordinary completed turns show just the question and reply until details ar
   fireEvent.click(details);
   const dialog = await screen.findByRole("dialog", {name:"Message details"});
   expect(dialog.getAttribute("aria-modal")).toBe("true");
-  expect(dialog.textContent).toContain("Replied · 4.0s");
+  expect(dialog.textContent).toContain("Total · 4.0s");
   expect(dialog.querySelector("time")).toBeTruthy();
   await screen.findByText("Trace hi");
   expect(log.textContent?.trim()).toBe("HiHow can I help?");

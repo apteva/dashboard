@@ -550,11 +550,11 @@ function WorkspacePlanDetails({ proposal, resources, fallbackAgents = [] }: { pr
         })} />;
       })}
     </PlanSection>
-    {!!preview?.layout.length && <PlanSection title="Home" count={preview.layout.length} empty="">{preview.layout.map((widget) => {
+    {!!preview?.layout.length && <PlanSection title="Dashboard" count={preview.layout.length} empty="">{preview.layout.map((widget) => {
       const componentName = widget.component.split(":").pop() || widget.component;
       const visual: PlanVisual = { kind: "widget", name: componentName };
       return <PlanRow key={widget.id} name={humanizeSetupName(componentName)} detail={`${humanizeSetupName(widget.size)} widget`} status="Planned" visual={visual} onClick={() => setDetail({
-        kind: "Home widget", title: humanizeSetupName(componentName), status: "Planned", tone: "planned", visual, description: "This widget will be placed on the workspace Home page.",
+        kind: "Dashboard widget", title: humanizeSetupName(componentName), status: "Planned", tone: "planned", visual, description: "This widget will be placed on the dashboard.",
         facts: [{ label: "Component", value: widget.component }, { label: "Size", value: humanizeSetupName(widget.size) }],
         groups: widget.settings && Object.keys(widget.settings).length ? [{ label: "Settings", text: JSON.stringify(widget.settings, null, 2), mono: true }] : [{ label: "Settings", text: "Uses the widget defaults" }],
       })} />;

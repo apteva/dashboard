@@ -1,3 +1,5 @@
+import { AttentionCards } from "../../components/AttentionCards";
+import { agendaRows, inWindow } from "../../components/WorkList";
 import { Inbox } from "../../components/Inbox";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -46,10 +48,14 @@ afterEach(() => {
   globalThis.fetch = real;
 });
 
+function renderRequests(){
+  render(<section aria-label="Requests"><AttentionCards requests={(replies.requests as any).requests} name={()=>"Desk"} canOpenWork project="p" proposals={[]} alerts={[]} done={()=>{}} /></section>)
+}
+
 test("the owner decides, chooses and answers", async () => {
-  render(<SystemWork projectId="p" />);
+  renderRequests();
   const [call, budget, question] = await waitFor(() => {
-    const list = within(screen.getByRole("region", { name: "Needs you" })).getAllByRole("article");
+    const list = within(screen.getByRole("region", { name: "Requests" })).getAllByRole("article");
     expect(list).toHaveLength(3);
     return list;
   });
@@ -71,14 +77,15 @@ test("the owner decides, chooses and answers", async () => {
 test("an app asks under its own name and work shows its progress", async () => {
   const { requests, work } = replies as any;
   replies.requests = { requests: [request({ id: "t", from: "@app", app: "Crypto Wallet", message: "Send $200?", choices: ["Approve", "Reject"] })] };
-  replies.work = { items: [{ ...work.items[0], progress: [{ message: "Started", created_at: at }, { message: "Home page checked", done: 3, total: 10, created_at: at }] }] };
+  replies.work = { items: [{ ...work.items[0], status:"working",waiting:undefined,progress: [{ message: "Started", created_at: at }, { message: "Home page checked", done: 3, total: 10, created_at: at }] }] };
   try {
-    render(<SystemWork projectId="p" />);
-    const card = within(await screen.findByRole("region", { name: "Needs you" })).getByRole("article");
+    renderRequests();
+    const card = within(await screen.findByRole("region", { name: "Requests" })).getByRole("article");
     expect(card.textContent).toContain("Crypto Wallet asks");
     fireEvent.click(within(card).getByText("Approve"));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ id: "t", message: "Approve" }));
-    const row = screen.getByRole("button", { name: /Tidy the list/ });
+    cleanup(); render(<SystemWork projectId="p" />);
+    const row = await screen.findByRole("button", { name: /Tidy the list/ });
     expect(row.textContent).toContain("3 of 10 · Home page checked");
     expect(row.textContent).not.toContain("Started");
     expect(screen.getByRole("progressbar", { name: "Tidy the list" }).getAttribute("aria-valuenow")).toBe("3");
@@ -95,7 +102,7 @@ test("work shows why it waits and needs a reason to cancel", async () => {
   expect(document.body.textContent).toContain("Waits for: The export");
   expect(document.body.textContent).toContain("Overdue");
   expect(document.body.textContent).toContain("Desk for Lead");
-  expect(screen.getByRole("progressbar", { name: "Desk" }).getAttribute("aria-valuenow")).toBe("100");
+  expect(screen.queryByText("Budgets")).toBeNull();
   const cancel = screen.getByText("Cancel work") as HTMLButtonElement;
   expect(cancel.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("Reason to cancel"), { target: { value: "Not needed" } });
@@ -239,7 +246,7 @@ test("a scenario message carries files", () => {
   expect(files).toBeUndefined();
 });
 
-test("create, assign, finish and reopen work with its history and recent decisions", async () => {
+test("create, assign, finish and reopen work with its own history only", async () => {
   const original = replies.work;
   const item = (original as any).items[0];
   const setWork = (status: string) => {
@@ -249,9 +256,9 @@ test("create, assign, finish and reopen work with its history and recent decisio
   replies.approvals = { approvals: [{id: "check", status: "approved", capability: "crm", tool: "remove", agent: "desk", approver: "@owner", used_at: at, created_at: at}] };
   try {
     render(<SystemWork projectId="p" />);
-    const recent = await screen.findByRole("region", {name: "Recent approvals"});
-    expect(recent.textContent).toContain("Approved");
-    expect(recent.textContent).toContain("Used");
+    await screen.findByText("New work");
+    expect(screen.queryByText("Recent approvals")).toBeNull();
+    expect(screen.queryByText("Needs you")).toBeNull();
     fireEvent.click(screen.getByText("New work"));
     fireEvent.change(screen.getByLabelText("Title"), {target: {value: "Report"}});
     fireEvent.click(screen.getByText("Create work"));
@@ -332,4 +339,29 @@ test("a retry after a lost receipt reuses its key and reconnect refreshes work",
     window.dispatchEvent(new CustomEvent("apteva:app-events-connected",{detail:{projectId:"p"}}));
     await screen.findByText("Sent elsewhere");
   } finally { replies.work=old; }
+});
+
+test("an expanded work item reuses only its own answerable Inbox requests",async()=>{
+ const original=replies.requests;
+ replies.requests={requests:[request({id:"unrelated",work_id:"another",message:"Unrelated"}),request({id:"mine",work_id:"w",message:"Which venue?"}),request({id:"other",work_id:"w",can_answer:false,message:"Private review"})]};
+ try{
+ render(<SystemWork projectId="p" />);
+ fireEvent.click(await screen.findByRole("button",{name:/Tidy the list/}));
+ fireEvent.click(await screen.findByText("Which venue?"));
+ expect(screen.queryByText("Unrelated")).toBeNull();
+ expect(screen.queryByText("Private review")).toBeNull();
+ fireEvent.change(screen.getByLabelText("Your answer"),{target:{value:"Cedar Hall"}});
+ fireEvent.click(screen.getByText("Send answer"));
+ await waitFor(()=>expect(sent.at(-1)?.body).toEqual({id:"mine",message:"Cedar Hall"}));
+ }finally{replies.requests=original}
+});
+
+test("upcoming shows next runs and timed waits in order, never deadlines or paused schedules",()=>{
+ const later="2026-03-03T10:00:00Z";
+ const task=(replies.work as any).items[0];
+ const rows=agendaRows([{trigger:"daily",agent:"desk",next_at:later},{trigger:"paused",agent:"desk",paused:true,next_at:at},{trigger:"team",agent:"lead",next_at:at}], [{...task,owner_id:1},{...task,id:"resume",owner_id:1,until:at}],{agents:{desk:"Desk"},agent_ids:{desk:1,lead:2},enabled:true,revision:1,relationships:[]},1);
+ expect(rows.map(x=>x.id)).toEqual(["resume","daily"]);
+ const now=new Date("2026-03-01T09:00:00Z");
+ expect(rows.filter(x=>inWindow(x,"24h",now))).toHaveLength(1);
+ expect(rows.filter(x=>inWindow(x,"7d",now))).toHaveLength(2);
 });

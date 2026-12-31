@@ -1,3 +1,4 @@
+import { widgetSurface } from "./WidgetSection";
 import { AppHostSurface } from "../apps/hostUI";
 import { AssistantConversation } from "../chat/AssistantConversation";
 import { helperDraftRequest, type HelperDraftRequest } from "../chat/conversationComposer";
@@ -24,7 +25,7 @@ export function HelperWidget(props: SystemWidgetProps) {
     return () => window.removeEventListener("apteva:helper-prompt", receive);
   }, [helper, directory, context.projectId, context.pageId]);
   const selected = context.selected;
-  return <section aria-label="Apteva Helper" className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-bg-card">
+  return <section aria-label="Apteva Helper" className={`${widgetSurface} flex h-full min-h-0 flex-col overflow-hidden`}>
     <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-1">
       <button type="button" disabled={!helper || !context.projectId} title="Prepare an idea in Helper’s draft" className="min-h-9 text-xs font-semibold text-accent disabled:opacity-40" onClick={() => setDraftRequest(helperDraftRequest("I want to build something new in this project. Ask me what I want to achieve, then help me shape a small first version using the agents and apps available.", context.projectId!, helper!.agent.id))}>Start an idea →</button>
       <span className="text-[10px] text-text-dim">Review before sending</span>

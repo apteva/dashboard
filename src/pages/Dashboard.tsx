@@ -1,6 +1,7 @@
 import { useAssistantDirectory } from "../hooks/useChatAssistant";
 import { useWorkspaceSystem } from "../components/widgets/useWorkspaceSystem";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWorkspaceData } from "../components/widgets/useWorkspaceData";
 import { useWorkspaceActivity } from "../components/widgets/useWorkspaceActivity";
@@ -39,16 +40,17 @@ export function Dashboard({ page, pageProjectId }: {
   page?: WorkspacePage;
   pageProjectId?: string;
 } = {}) {
-  usePageTitle(page?.title || "Home");
+  const { t } = useTranslation();
+  const title = page?.title || t("nav.dashboard");
+  usePageTitle(title);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const [assistantRevision, setAssistantRevision] = useState(0);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { projects, currentProject, allProjects: sidebarAllProjects, loaded: projectsLoaded, setCurrentProject } = useProjects();
-  // Home follows the sidebar picker. Without projects, Home can only be the
-  // all-projects view; a project-scoped Home would have nowhere to save its
-  // layout. A page has its own fixed scope.
+  // The dashboard follows the sidebar picker and falls back to all projects
+  // when there is no project to save a layout to. Custom pages have a fixed scope.
   const allProjects = page ? page.scope === "global" : sidebarAllProjects || (projectsLoaded && projects.length === 0);
   const requestedProject = page ? projects.find((project) => project.id === pageProjectId) : undefined;
   const selectedProject = allProjects ? undefined : page ? requestedProject : currentProject || undefined;
@@ -71,7 +73,7 @@ export function Dashboard({ page, pageProjectId }: {
   const needsData = visibleWidgetComponents.some(component => component.startsWith("native:")) || !!selectedResource || !!preview;
   const needsRelationships = visibleWidgetComponents.some(component => ["native:live-team", "native:system-map", "native:context-inspector", "native:activity", "native:result-preview", "native:quick-actions"].includes(component)) || !!selectedResource;
   const data = useWorkspaceData(projectId, allProjects, scopeReady && needsData, needsRelationships, projects.map(project => project.id));
-  const { agents, stats } = data;
+  const { agents } = data;
   const activity = useWorkspaceActivity(agents, projectId, needsData && visibleWidgetComponents.some(component => ["native:live-team", "native:activity", "native:result-preview", "native:system-map", "native:context-inspector"].includes(component)));
 
   const system = useWorkspaceSystem(data, activity.rows, allProjects ? "global" : projectId || "", needsData);
@@ -100,7 +102,6 @@ export function Dashboard({ page, pageProjectId }: {
     setGalleryRequest(value => value + 1);
   };
 
-  const errorCount = stats.reduce((sum, row) => sum + row.errors, 0);
   const projectNames = useMemo(
     () => new Map(projects.map((project) => [project.id, project.name])),
     [projects],
@@ -197,7 +198,7 @@ export function Dashboard({ page, pageProjectId }: {
     })),
   ], [directory, showChat, chatError, data, activity, system, allProjects, appContributions, handleWidgetAction, installedApps, projectId, projectNames, widgetContext, widgetSlot]);
   const { document: layoutDocument } = useProjectUILayout(projectId);
-  // A project Home without a layout of its own shows the All projects layout,
+  // A project dashboard without a saved layout shows the All projects layout,
   // and "Reset view" brings that layout back.
   const sharedHomeLayout = useMemo(
     () => page || allProjects ? undefined : sharedWidgetLayout(
@@ -216,22 +217,14 @@ export function Dashboard({ page, pageProjectId }: {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2.5">
-              <h1 className="truncate text-lg font-bold text-text">{page?.title || "Home"}</h1>
+              <h1 className="truncate text-lg font-bold text-text">{title}</h1>
               <span className="hidden shrink-0 whitespace-nowrap rounded border border-border bg-bg-subtle px-2 py-0.5 text-[10px] font-semibold text-text-muted sm:inline">
                 {allProjects ? "All projects" : selectedProject?.name || "Current project"}
               </span>
-              {errorCount > 0 && (
-                <span
-                  aria-label={`${errorCount} error${errorCount === 1 ? "" : "s"}`}
-                  className="shrink-0 whitespace-nowrap rounded border border-red/30 bg-red/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red"
-                >
-                  {errorCount}<span className="hidden sm:inline"> error{errorCount === 1 ? "" : "s"}</span>
-                </span>
-              )}
             </div>
-            <p className="mt-1 hidden text-xs text-text-dim sm:block">
-              {page ? page.description || "Your workspace widgets." : "What needs attention and what your agents are doing now."}
-            </p>
+            {page?.description && (
+              <p className="mt-1 hidden text-xs text-text-dim sm:block">{page.description}</p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button

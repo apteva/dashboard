@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import type { Agent, CurrentStatusMessageRow } from "../../api";
+import type { Agent, CurrentStatusMessageRow, InstanceStats } from "../../api";
 import {
   HomeAgentOperations,
   HomeAgentSchedule,
+  HomeUsageSummary,
   selectAgentOperations,
   selectAgentSchedules,
 } from "./HomePanels";
@@ -219,4 +220,14 @@ describe("HomeAgentSchedule", () => {
     expect(html).not.toContain("100%");
     expect(html).not.toContain("completed work");
   });
+});
+
+test("usage summary shows activity without a historical error badge", () => {
+  const stats = [{ llm_calls: 9, tool_calls: 2, tokens_in: 100, tokens_out: 20, cost: 0.1, errors: 4 } as InstanceStats];
+  const html = renderToStaticMarkup(createElement(MemoryRouter, null,
+    createElement(HomeUsageSummary, { agents: [agent(1, "Planner", "running")], stats }),
+  ));
+  expect(html).toContain("LLM calls");
+  expect(html).toContain("View usage");
+  expect(html).not.toContain("Errors");
 });

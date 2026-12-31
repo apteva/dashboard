@@ -1,3 +1,4 @@
+import { RememberApproval } from "./RememberApproval";
 import { ApprovalSummary } from "./ToolActivity";
 import { ProposalCard } from "./ProposalCard";
 import { CardForm, messageCard } from "./MessageCard";
@@ -97,7 +98,7 @@ export function OwnerRequest({
             component={spec.component} request={x.id}/></Suspense>}
         </details>
       )}
-      {showChat && canOpenWork && !!x.sender_id && (
+      {showChat && !x.work_only && canOpenWork && !!x.sender_id && (
         <a className="mr-3 text-xs text-accent" href={chatURL(projectId, x.sender_id, x.trace_id, x.conversation)}>
           {tr("Open chat")}
         </a>
@@ -122,6 +123,7 @@ export function OwnerRequest({
         <CardForm spec={spec} busy={busy} onAction={(action,values)=>void answer(JSON.stringify({action,values}))}/>
       ) : (
         <>
+          {x.approval && <RememberApproval key={x.id} x={x} project={projectId} from={from} note={text} busy={busy} lock={lock} done={done}/>}
           {x.approval ? <details className="text-xs">
             <summary className="cursor-pointer text-text-muted hover:text-text">{tr("Add a note")}</summary>
             <Field label="Note (optional)" value={text} onChange={write}/>

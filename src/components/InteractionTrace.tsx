@@ -1,3 +1,4 @@
+import { chatTiming } from "./widgets/chatTiming";
 import { ScenarioCapture } from "./ScenarioCapture";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
@@ -34,7 +35,18 @@ export function Exchange({item}: {item: Interaction}) {
   </div>;
 }
 
-export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOnly}: {onSaved?:()=>Promise<void>; readOnly?:boolean; projectId: string; trace: string; refresh?: number}) {
+// A reassignment starts a new execution. Only report measured time when
+// this page includes its start. Never count wall time spent waiting.
+export function workActivity(rows:Interaction[],work:string){
+ const start=rows.findLastIndex(x=>x.work_id===work&&(x.action==="receive"||x.action==="delegate"))
+ if(start<0)return
+ const input=rows[start]
+ const turns=rows.slice(start).filter(x=>x.work_id===work||x.parent_id===work&&x.action==="delegate")
+ const reply=turns.find(x=>x.action==="reply"&&x.from===input.to&&x.parent_id===input.id)
+ return chatTiming(input,turns,reply).active
+}
+
+export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOnly,work}: {work?:string;onSaved?:()=>Promise<void>; readOnly?:boolean; projectId: string; trace: string; refresh?: number}) {
   const [data, setData] = useState<InteractionHistory>();
   const [error, setError] = useState("");
   const [cursor, setCursor] = useState("");
@@ -47,14 +59,21 @@ export function InteractionTrace({projectId, trace, refresh = 0, onSaved, readOn
   }, [projectId, trace, refresh, cursor]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p role="status">Loading trace…</p>;
-  return <div className="space-y-3">
+  const rows=data.interactions.slice().reverse()
+  const active=work?workActivity(rows,work):undefined
+  const visible=work?rows.filter(x=>x.work_id===work||x.parent_id===work&&x.action==="delegate"):rows
+  const details=<>
     <div className="text-xs text-text-muted break-all">Trace {trace}</div>
     {!readOnly && data.interactions.length>0 && <ScenarioCapture key={trace} project={projectId} source={{trace_id:trace}} onSaved={onSaved}/>}
     {!data.interactions.length && <div className="text-sm text-text-muted">No interaction details available.</div>}
     {data.next && <button className={chip} onClick={() => setCursor(data.next!)}>Earlier steps</button>}
-    <TraceItems projectId={projectId} items={data.interactions.slice().reverse()}/>
+    <TraceItems projectId={projectId} items={visible}/>
     {cursor && <button className={chip} onClick={() => setCursor("")}>Latest steps</button>}
-  </div>;
+  </>;
+  return <div className="space-y-3">{work?<details>
+   <summary className="cursor-pointer text-xs text-text-muted">{tr("Details")}{active!==undefined&&" · "+tr("Active")+" "+(active/1000).toFixed(1)+"s"}</summary>
+   {details}
+  </details>:details}</div>;
 }
 
 

@@ -25,6 +25,7 @@ function describe(x: Interaction, request: boolean) {
 // Group only records that can be opened in an agent's conversation.
 export function chatAttention(feed: Pick<Feed, "actions" | "notices" | "page">) {
   function item(x: Interaction, request: boolean) {
+    if (x.work_only) return [];
     if (!request && feed.page?.read?.[x.id]) return [];
     const status = describe(x, request);
     return status && x.sender_id ? [{ ...status, note: x, request }] : [];

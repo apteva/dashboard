@@ -1,3 +1,4 @@
+import { ReviewFields } from "../../components/PermissionReview";
 import { useState } from "react";
 import { QualityFields } from "./SystemQuality";
 import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck, Zap } from "lucide-react";
@@ -264,12 +265,14 @@ const peopleNames = (doc: System) =>
   Object.fromEntries(Object.entries(doc.people ?? {}).map(([k, p]) => ["@" + k, p.name || k]));
 
 function Access({
+  agents,
   name,
   value,
   people,
   update,
 }: {
   name: string;
+  agents:Record<string,string>;
   value?: PermissionSet;
   people: Record<string, string>;
   update: (p: PermissionSet) => void;
@@ -289,6 +292,7 @@ function Access({
   return (
     <div className="space-y-3 border-t border-border pt-3">
       <strong className="text-sm">{name}</strong>
+      <ReviewFields agents={agents} value={current.review} locked={rules.some(r=>r.permission==="tool"&&r.resource==="*"&&r.effect!=="allow")} update={review=>update({...current,review})}/>
       <div className={grid}>
         <Field
           label={tr("{{name}} access", { name })}
@@ -441,6 +445,7 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
                 key={k}
                 name={k}
                 value={agent.permissions?.[k]}
+                agents={Object.fromEntries(Object.entries(doc.agents).filter(([id])=>id!==key).map(([id,a])=>[id,a.name||id]))}
                 people={peopleNames(doc)}
                 update={(p) => update({ permissions: { ...agent.permissions, [k]: p } })}
               />

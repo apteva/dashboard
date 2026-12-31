@@ -5505,6 +5505,8 @@ export interface SystemPreview {
   problems?: string[];
 }
 export interface AccessEdit {
+  review?: import("./pages/settings/systemTypes").ToolReview;
+  remember?: {id:string; scope:"conversation"|"until"|"project"; expires?:string; any_arguments?:boolean};
   agent_id: number;
   install_id?: number;
   connection_id?: number;
@@ -5536,6 +5538,7 @@ export interface Interaction {
   user_id?:number;
   can_answer?: boolean;
   tracked_work_id?: string;
+  work_only?: boolean;
   work_status?: WorkItem["status"];
   sender_id?: number;
   recipient_id?: number;
@@ -5559,7 +5562,7 @@ export interface Interaction {
   due?: string;
   choices?: string[];
   /** One exact tool call that waits for the owner. */
-  approval?: {reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
+  approval?: {rememberable?:boolean; target_kind?:"app"|"connection"; target_id?:number; thread_scope?:string; review_agent?:string; advisory?:boolean; recommendation?:string; reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
   work_id?: string;
   decision?: "approve" | "reject";
   /** The suggested answer that the owner chose. */
@@ -5588,6 +5591,8 @@ export interface ApprovalRecord {
 }
 /** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {
+  blocked_by?: "approval" | "question";
+  trigger?: string;
   conversation?:string;
   install_id?: number;
   source_id?: string;
@@ -5611,6 +5616,8 @@ export type WorkUpdate =
   | { id: string; action: "due"; due?: string }
 /** A time trigger as it runs now. */
 export interface ScheduleStatus {
+  title?: string;
+  schedule?: import("./pages/settings/systemTypes").Schedule;
   trigger: string; agent: string; paused?: boolean; next_at?: string; last_at?: string; skipped_at?: string;
 }
 export interface BudgetStatus {
@@ -5742,8 +5749,8 @@ export const projectSystems = {
   cancelSimulation: (id:string,run:string) => request<SimulationRun>("POST",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/cancel",{}),
   compareSimulations: (id:string,run:string,base:string) => request<SimulationComparison>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/compare?with="+encodeURIComponent(base)),
   runtime: (id: string) => request<SystemRuntime>("GET", systemPath(id) + "/runtime"),
-  work: (id: string, {open, before, agent, attention}: {open?: boolean; before?: string; agent?: string; attention?: boolean} = {}) => {
-    const q = new URLSearchParams({...(agent ? {agent} : {}), ...(attention ? {attention:"1"} : {}), ...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
+  work: (id: string, {open, before, agent, attention, status, owner, timed}: {status?: string; owner?: number; timed?: boolean; open?: boolean; before?: string; agent?: string; attention?: boolean} = {}) => {
+    const q = new URLSearchParams({...(owner ? {owner:String(owner)} : {}), ...(timed ? {timed:"1"} : {}), ...(status ? {status} : {}), ...(agent ? {agent} : {}), ...(attention ? {attention:"1"} : {}), ...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
     return request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work" + (q.size ? "?" + q : ""));
   },
   workItem: (id: string, item: string) => request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work?id=" + encodeURIComponent(item)),

@@ -29,7 +29,7 @@ function author(feed: Feed, x: Interaction) {
 function source(feed: Feed, x: Interaction) {
   const name = author(feed, x),
     agent = x.sender_id;
-  const title = agent && (feed.page?.titles?.[agent]?.[x.conversation ?? ""] || (!x.conversation ? tr("General") : ""));
+  const title = x.work_only ? tr("Work") : agent && (feed.page?.titles?.[agent]?.[x.conversation ?? ""] || (!x.conversation ? tr("General") : ""));
   return [name, title].filter(Boolean).join(" · ");
 }
 
@@ -64,7 +64,7 @@ export function Inbox({ project }: { project: string }) {
   );
 }
 
-function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: string }) {
+export function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: string }) {
   const [open, toggle] = useState(false);
   const [error, warn] = useState("");
   const spec = messageCard(x);
@@ -75,7 +75,11 @@ function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: 
     }
   }
   const proposal = spec?.type === "proposal";
-  const modal = !!(x.approval || spec);
+  // App confirmations use the approval layout. The app still handles
+  // its own choice IDs and checks. Never mint a platform tool decision.
+  const appDecision=x.from==="@app" && !!x.install_id && !x.sender_id &&
+    (spec?.type==="confirmation" || x.choices?.join("|")==="Approve|Reject");
+  const modal = !!(x.approval || spec || appDecision);
   const title = x.approval
     ? approvalTitle(x.approval)
     : spec
@@ -103,11 +107,11 @@ function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: 
       title={title}
       time={x.created_at}
       source={source(feed, x)}
-      kind={x.approval ? tr("Approval") : proposal ? tr("Proposal") : spec ? tr("Request") : tr("Question")}
+      kind={x.approval || appDecision ? tr("Approval") : proposal ? tr("Proposal") : spec ? tr("Request") : tr("Question")}
       icon={
         x.sender_id ? (
           <AgentMark icon={feed.page?.icons?.[x.sender_id]} size="sm" />
-        ) : x.approval ? (
+        ) : x.approval || appDecision ? (
           <ShieldCheck size={18} />
         ) : proposal ? (
           <FilePenLine size={18} />
@@ -116,7 +120,7 @@ function ActionRow({ x, feed, project }: { x: Interaction; feed: Feed; project: 
         )
       }
       action={open ? tr("Close") : modal ? tr("Review") : tr("Reply")}
-      tone={x.approval ? "text-blue" : "text-accent"}
+      tone={x.approval || appDecision ? "text-blue" : "text-accent"}
       expanded={open}
       modal={modal}
       onOpen={openReview}
@@ -198,7 +202,9 @@ function NoticeRow({
           <CardSummary note={x} inInbox />
           <MessageFiles files={x.files} projectId={feed.page?.can_open_work ? project : undefined} />
           <div className="flex items-center gap-4 text-xs">
-            {feed.page?.can_open_work && !!x.sender_id && (
+            {feed.page?.can_open_work && x.work_id ? (
+              <a className="text-accent" href={workURL(project,x.work_id)}>{tr("Open work")}</a>
+            ) : feed.page?.can_open_work && !!x.sender_id && (
               <a className="text-accent" href={chatURL(project, x.sender_id, x.trace_id, x.conversation)}>
                 {tr("Open chat")}
               </a>
@@ -444,7 +450,7 @@ function InboxHistory({ feed, project }: { feed: Feed; project: string }) {
           source={source(feed, x)}
           detail={answer?.message}
           link={
-            x.sender_id && feed.page?.can_open_work
+            x.work_id && feed.page?.can_open_work ? workURL(project,x.work_id) : x.sender_id && feed.page?.can_open_work
               ? chatURL(project, x.sender_id, x.trace_id, x.conversation)
               : undefined
           }

@@ -86,3 +86,20 @@ test("a delayed tool refresh reports the saved policy and never restarts the age
   expect(instances.stop).not.toHaveBeenCalled();
   expect(instances.start).not.toHaveBeenCalled();
 });
+
+test("Learn and mandatory approval share a reviewed access edit", async () => {
+  render(<AgentAccess projectId="p" agentId={1} resource={resource}/>);
+  fireEvent.click(await screen.findByLabelText("Planner"));
+  fireEvent.change(screen.getByLabelText("Approval preset"), {target: {value: "learn"}});
+  fireEvent.change(screen.getByLabelText("All tools"), {target: {value: "ask"}});
+  expect(screen.getByText(/all-tools rule takes priority/)).toBeTruthy();
+  const lookup = screen.getByLabelText("list_notes") as HTMLSelectElement;
+  expect(lookup.querySelector('option[value="allow"]')?.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByText("Review access"));
+  await screen.findByText("Apply access");
+  expect(projectSystems.preview).toHaveBeenCalledWith("p", {base:7,access:[{
+    agent_id:1,install_id:42,remove:false,review:{mode:"learn"},
+    rules:[{permission:"tool",resource:"*",effect:"ask"}],
+  }]});
+  expect(projectSystems.apply).not.toHaveBeenCalled();
+});

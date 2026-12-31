@@ -1,3 +1,4 @@
+import { AgentPermissions } from "./AgentPermissions";
 import { isVisibleCapabilityName, localMCPRowID } from "../utils/agentCapabilities";
 import { AgentAccess, connectionResource, type AccessResource } from "./AgentAccess";
 import { lazy, Suspense } from "react";
@@ -1228,13 +1229,14 @@ function AgentCapabilitiesView({
   onConfigure: () => void;
 }) {
   const attached = servers.filter(server => isVisibleCapabilityName(server.name));
-  const [section, setSection] = useState<"connections" | "skills" | "apps">("connections");
+  const [section, setSection] = useState<"connections" | "skills" | "apps" | "permissions">("connections");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 flex items-center gap-1 border-b border-border px-3 py-2 sm:px-4">
+      <div className="shrink-0 flex flex-wrap items-center gap-1 border-b border-border px-3 py-2 sm:px-4">
         {([
           ["connections", `MCP & Apps ${attached.length}`],
+          ["permissions", "Permissions"],
           ["skills", "Skills"],
           ["apps", "App panels"],
         ] as const).map(([id, label]) => (
@@ -1253,7 +1255,7 @@ function AgentCapabilitiesView({
       </div>
 
       <div className="min-h-0 flex-1">
-        {section === "connections" ? (
+        {section==="permissions" ? <div className="h-full overflow-y-auto p-4 sm:p-5">{instance.project_id ? <AgentPermissions key={instance.id} project={instance.project_id} agent={instance.id}/> : "Choose a project to view permissions."}</div> : section === "connections" ? (
           <div className="h-full overflow-y-auto p-4 sm:p-5">
             <section className="mb-5 space-y-2">
               <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-text">Model capabilities</h2><button type="button" onClick={onConfigure} className="cursor-pointer text-xs text-accent hover:underline">Configure</button></div>

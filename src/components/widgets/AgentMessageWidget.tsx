@@ -1,3 +1,5 @@
+import { chatTiming } from "./chatTiming";
+import { WidgetSection } from "./WidgetSection";
 import { ActivitySummary, approvalTitle, traceActivity } from "../ToolActivity";
 import { HelperWelcome } from "../NativeHelper";
 import { ProposalCard } from "../ProposalCard";
@@ -91,8 +93,13 @@ export function messageWidgetDefinition({ project, agents, pinned, loading, erro
     },
     render: (instance, context) => {
       if (context?.context.configurationPreview) return <p>Message agent · Live messaging is disabled in previews.</p>;
-      if (project && loading) return <p role="status">{tr("Opening Chat…")}</p>;
-      if (project && error) return <p role="alert">{error}</p>;
+      if (project && (loading || error)) return (
+        <WidgetSection title={tr("Chat")}>
+          <p className="p-3 text-sm text-text-muted" role={loading ? "status" : "alert"}>
+            {loading ? tr("Opening Chat…") : error}
+          </p>
+        </WidgetSection>
+      );
       const pin = pinned ?? instance.agent_id ?? (instance.settings?.agent_id != null ? Number(instance.settings.agent_id) : undefined);
       const initialChat = pin ? String(instance.settings?.conversation ?? "") : "";
       return <AgentMessageWidget key={JSON.stringify([project, pin, initialChat])}
@@ -108,65 +115,58 @@ export function AgentMessageWidget({ project, agents, pinned, embedded, initialC
   const select = pinned == null && (startInList || agents.length > 1);
   const browsing = !!select && !agent;
   const current = agent ?? (browsing ? agents[0] : undefined);
+  const content = project && current ? (
+    <ConversationChat
+      agents={select ? agents : undefined}
+      browse={browsing}
+      conversation={picked?.owner === current.id ? picked.conversation : initialChat ?? ""}
+      onSelect={(conversation, owner) => pick({owner, conversation})}
+      project={project}
+      agent={current}
+    />
+  ) : (
+    <p className="m-auto text-center text-sm text-text-muted">
+      {!project
+        ? "Choose a project to send a message."
+        : pinned != null
+          ? "Pinned agent unavailable. Choose another in widget settings."
+          : "Create a project agent to send a message."}
+    </p>
+  );
+  if (embedded) {
+    return <section aria-label="Message agent" className="flex h-full min-h-[310px] min-w-0 flex-col text-text">{content}</section>;
+  }
   return (
-    <section
-      aria-label="Message agent"
-      className={
-        "flex h-full min-h-[310px] min-w-0 flex-col text-text " +
-        (embedded ? "" : "rounded-lg border border-border p-3 sm:p-4")
-      }
-    >
-      {!embedded && (
-        <header className="flex flex-wrap items-center justify-between gap-2 pb-3">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <MessageSquare size={16} className="text-accent" />
-            {tr("Chat")}
-          </h2>
-          {select && agents.length > 0 ? (
-            <select
-              aria-label="Message recipient"
-              value={agent?.id ?? ""}
-              onChange={(e) => pick(e.target.value ? {owner: Number(e.target.value), conversation: ""} : undefined)}
-              className="max-w-full rounded-md border border-border bg-bg-input px-2 py-1 text-xs"
-            >
-              <option value="">{browsing ? tr("Open chat with…") : tr("All agents")}</option>
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            agent && (
-              <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
-                <span
-                  className={"size-1.5 shrink-0 rounded-full " + (agent.status === "running" ? "bg-green" : "bg-text-muted")}
-                />
-                <span className="truncate">{agent.name}</span>
-              </span>
-            )
-          )}
-        </header>
-      )}
-      {project && current ? (
-        <ConversationChat
-          agents={select ? agents : undefined}
-          browse={browsing}
-          conversation={picked?.owner === current.id ? picked.conversation : initialChat ?? ""}
-          onSelect={(conversation, owner) => pick({owner, conversation})}
-          project={project}
-          agent={current}
-        />
+    <WidgetSection
+      title={tr("Chat")}
+      label="Message agent"
+      action={select && agents.length > 0 ? (
+        <select
+          aria-label="Message recipient"
+          value={agent?.id ?? ""}
+          onChange={(e) => pick(e.target.value ? {owner: Number(e.target.value), conversation: ""} : undefined)}
+          className="max-w-full rounded-md border border-border bg-bg-input px-2 py-1 text-xs"
+        >
+          <option value="">{browsing ? tr("Open chat with…") : tr("All agents")}</option>
+          {agents.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
       ) : (
-        <p className="m-auto text-center text-sm text-text-muted">
-          {!project
-            ? "Choose a project to send a message."
-            : pinned != null
-              ? "Pinned agent unavailable. Choose another in widget settings."
-              : "Create a project agent to send a message."}
-        </p>
+        agent && (
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-text-muted">
+            <span
+              className={"size-1.5 shrink-0 rounded-full " + (agent.status === "running" ? "bg-green" : "bg-text-muted")}
+            />
+            <span className="truncate">{agent.name}</span>
+          </span>
+        )
       )}
-    </section>
+    >
+      <div className="flex min-h-64 flex-1 flex-col p-3">{content}</div>
+    </WidgetSection>
   );
 }
 
@@ -196,13 +196,13 @@ export function exchanges(items: Interaction[]) {
       const resumed = rows.findLast(
         (x) => (x.action === "reply" || x.action === "remind") && x.to === input.to && (active(x) || (x.status === "delivered" && !finished(x))),
       );
-      const current = !reply && input.status === "pending" && finished(input) ? resumed : input;
+      const current = resumed ?? (finished(input) ? undefined : input);
       const busy =
         !reply &&
         !["failed", "unknown", "completed", "cancelled"].includes(input.status) &&
         !queued(input) &&
         !!((waiting && !queued(waiting.job)) || (current && !finished(current)));
-      return { input, reply, jobs, notes, waiting, busy, current };
+      return { input, reply, jobs, notes, waiting, busy, current, timing: chatTiming(input, rows, reply) };
     });
 }
 
@@ -445,7 +445,7 @@ export function ExchangeList({
   const pendingOlder =
     inbox?.scope === project
       ? inbox.requests.filter(
-          (x) =>
+          (x) => !x.work_only &&
             x.sender_id === agent.id &&
             (x.conversation ?? "") === conversation &&
             !x.approval && !messageCard(x) &&
@@ -479,7 +479,7 @@ export function ExchangeList({
     write((old) => ({ ...old, [question.id]: text }));
     save(":" + question.id, text);
   }
-  const running = entries.findLast((x) => x.exchange?.busy)?.exchange;
+  const running = entries.findLast(({exchange}) => exchange?.busy && !awaitingOwner(exchange))?.exchange;
   const responding = entries.flatMap(({exchange: x}) => x?.busy && !awaitingOwner(x) ? [x.input.id] : []);
   const previews = useChatPreview(project, agent.id, conversation, responding);
   useLayoutEffect(() => {
@@ -537,7 +537,7 @@ export function ExchangeList({
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
   }, [latestID, focusTrace]);
-  const pending = running?.current ?? running?.waiting?.job;
+  const pending = running?.waiting?.job ?? running?.current;
   const trace = pending?.trace_id;
   useSystemRecovery(project, () => {
     setRuntime(undefined);
@@ -557,8 +557,10 @@ export function ExchangeList({
     { enabled: typeof EventSource !== "undefined" },
   );
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  const loadingHistory = useRef(false);
   useEffect(() => {
     let closed = false;
+    loadingHistory.current = true;
     const load = async () => {
       try {
         let [model, page] = await Promise.all([
@@ -581,6 +583,8 @@ export function ExchangeList({
         setError("");
       } catch (e) {
         if (!closed) setError(String(e));
+      } finally {
+        if (!closed) loadingHistory.current = false;
       }
     };
     void load();
@@ -591,11 +595,9 @@ export function ExchangeList({
   // Refresh during the active turn only, including recovery from a missed event.
   useEffect(() => {
     if (!trace || !pending) return;
-    const started = Date.parse(pending.created_at);
     const tick = setVisibleInterval(() => {
-      if (Date.now() - started > 300000) clearVisibleInterval(tick);
-      else update((n) => n + 1);
-    }, 3000);
+      if (!loadingHistory.current) update((n) => n + 1);
+    }, 1500);
     return () => clearVisibleInterval(tick);
   }, [trace, pending?.created_at]);
   const lastBottom = useRef(0);
@@ -807,7 +809,12 @@ export function ExchangeList({
               name={agent.name}
               names={runtime?.agents}
               preview={previews[pending.input.id]}
-              tool={activities.get(trace)?.find(item => item.state === "running")?.label}
+              tool={activities.get(trace)?.find(item =>
+                item.state === "running" && (
+                  (item.span && pending.timing.tools.has(item.span)) ||
+                  (pending.timing.model === undefined && !pending.timing.tools.size)
+                )
+              )}
               showDetails={setDetailsId}
             />];
           })}
@@ -971,7 +978,14 @@ export function ExchangeList({
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                 <span className="truncate">{agent.name}</span>
                 {details.reply && (
-                  <span>{tr("Replied")} · {(Math.max(0, Date.parse(details.reply.created_at) - Date.parse(details.input.created_at)) / 1000).toFixed(1)}s</span>
+                  <>
+                    {details.timing.active !== undefined && (
+                      <span>{tr("Active")} · {(details.timing.active / 1000).toFixed(1)}s</span>
+                    )}
+                    {details.timing.total !== undefined && (
+                      <span>{tr("Total")} · {(details.timing.total / 1000).toFixed(1)}s</span>
+                    )}
+                  </>
                 )}
                 <Stamp value={(details.reply ?? details.input).created_at} />
               </div>
@@ -1125,13 +1139,13 @@ function CopyReply({text}: {text:string}) {
   }}>{state === tr("Copied") ? <Check size={14}/> : <Copy size={14}/>} {state}</button>;
 }
 
-function Elapsed({start}: {start:string}) {
+function Elapsed({start}: {start:number}) {
   const [now, set] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => set(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span className="shrink-0 tabular-nums opacity-75">{Math.max(0, Math.floor((now-Date.parse(start))/1000))}s</span>;
+  return <span className="shrink-0 tabular-nums opacity-75">{Math.max(0, Math.floor((now-start)/1000))}s</span>;
 }
 
 function WorkLink({
@@ -1304,12 +1318,12 @@ function awaitingOwner(x: Exchange) {
 
 // Match the first line and the action bar of a saved reply, even before
 // the first token. Extra status rows would push the chat up on each swap.
-function ReplyProgress({status, start}: {status: string; start?: string}) {
+function ReplyProgress({status, start}: {status: string; start?: number}) {
   return (
     <div className={replyBody + " flex items-center gap-2 text-text-muted"}>
       <span className="size-1.5 shrink-0 rounded-full bg-accent motion-safe:animate-pulse" />
       <span>{status}</span>
-      {start && <Elapsed start={start} />}
+      {start !== undefined && <Elapsed key={start} start={start} />}
     </div>
   );
 }
@@ -1322,10 +1336,10 @@ function ExchangeStatus({
   name: string;
   names?: Record<string, string>;
   preview?: string;
-  tool?: string;
+  tool?: { label: string; span?: string };
   showDetails: (id: string) => void;
 }) {
-  const {input, reply, waiting, busy, current} = exchange;
+  const {input, reply, waiting, busy, timing} = exchange;
   const asked = awaitingOwner(exchange);
   const approval = exchange.notes.findLast(({note}) => note.approval)?.note.approval;
   if (asked && exchange.notes.some(({note,answer}) => note.approval && needsAnswer(note) && !answer)) return null;
@@ -1335,6 +1349,7 @@ function ExchangeStatus({
   const answered = !!reply && isUser(input.from);
   const stopped = input.status === "cancelled";
   const writing = live && preview?.trim() ? preview : undefined;
+  const start = waiting ? undefined : tool?.span ? timing.tools.get(tool.span) : timing.model;
   const status = stopped ? tr("Response stopped") : failed
     ? "Failed"
     : reply
@@ -1354,19 +1369,19 @@ function ExchangeStatus({
                   : waiting
                     ? "Waiting for " + (names?.[waiting.job.to] || waiting.job.to)
                     : tool
-                      ? tool
-                      : approval?.status === "approved" && !approval.used_span_id
-                        ? tr("Waiting for {{name}}", {name})
-                      : current?.lifecycle === "event.active"
+                      ? tool.label
+                      : timing.model !== undefined
                         ? "Thinking…"
-                        : input.status === "delivering"
-                          ? "Sending…"
-                          : "Waiting for reply…";
+                        : approval?.status === "approved" && !approval.used_span_id
+                          ? tr("Waiting for {{name}}", {name})
+                          : input.status === "delivering"
+                            ? "Sending…"
+                            : "Waiting for reply…";
   return (
     <div className={"group/input space-y-2 " + (live ? "py-3" : "pb-3")}>
       {writing ? (
         <div aria-label={name}><Markdown preview text={writing} /></div>
-      ) : live && <ReplyProgress status={status} start={input.created_at} />}
+      ) : live && <ReplyProgress status={status} start={start} />}
       <div className={(live ? replyTools : "flex items-center") + " gap-2 text-xs text-text-muted"}>
         {!live && <span className={failed ? "text-red" : noReply ? "text-yellow" : ""}>{status}</span>}
         {!live && !answered && (

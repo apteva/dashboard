@@ -1,3 +1,4 @@
+import { ReviewFields } from "./PermissionReview";
 import { useEffect, useState } from "react";
 import { apps, instances, mcpServers, projectSystems, type AccessEdit, type ConnectionInfo, type SystemPreview } from "../api";
 import type { Binding, PermissionSet, System } from "../pages/settings/systemTypes";
@@ -7,9 +8,9 @@ export function connectionResource(c: ConnectionInfo): AccessResource {
   return { type: "connection", id: c.id, name: c.name, service: c.app_slug, scope: c.project_id ? "project" : "global" };
 }
 
-type Member = { id: number; name: string; attached: boolean; policy?: PermissionSet };
+type Member = { id: number; name: string; attached: boolean; mode?: "learn" | "autonomous" | "cautious"; policy?: PermissionSet };
 type Rule = NonNullable<AccessEdit["rules"]>[number];
-type State = { revision: number; members: Member[]; tools: string[]; permissions: string[]; people: string[]; available: boolean };
+type State = { agents:Record<string,number>; revision: number; members: Member[]; tools: string[]; permissions: string[]; people: string[]; available: boolean };
 const field = "rounded-md border border-border bg-bg-input px-2 py-1.5 text-sm min-w-0 max-w-full";
 function ResourceRules({ permissions, rules, change }: {
   permissions: string[];
@@ -61,7 +62,7 @@ async function loadAccess(pid: string, r: AccessResource, agentId?: number): Pro
     if (!row || (agentId && agentId !== id)) continue;
     const agent = d.agents[key];
     const binding = keys.find(([k]) => agent?.capabilities?.includes(k))?.[0];
-    members.push({id, name: row.name, attached: !!binding,
+    members.push({id, name: row.name, attached: !!binding, mode:agent?.mode,
       policy: binding ? agent.permissions?.[binding] : undefined});
   }
   let tools: string[] = [], permissions: string[] = [], available = true;
@@ -77,7 +78,7 @@ async function loadAccess(pid: string, r: AccessResource, agentId?: number): Pro
       tools = (info.tools || []).filter(t => !info.allowed_tools?.length || info.allowed_tools.includes(t.name)).map(t => t.name);
     }
   }
-  return { revision: snapshot.revision, members, tools, permissions, available, people: Object.keys(d.people || {}) };
+  return { agents:snapshot.agent_ids || {},revision: snapshot.revision, members, tools, permissions, available, people: Object.keys(d.people || {}) };
 }
 
 export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
@@ -143,6 +144,7 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
       <fieldset disabled={busy || !!preview} className="space-y-2 min-w-0">
         {state.members.map(m => {
           const edit = edits[m.id];
+          const locked = ["ask","deny"].includes((edit?.rules || []).find(r=>r.permission==="tool"&&r.resource==="*")?.effect || m.policy?.rules?.find(r=>r.permission==="tool"&&r.resource==="*")?.effect || "inherit");
           const checked = edit ? !edit.remove : m.attached;
           const rules = [...(m.policy?.rules || []), ...(edit?.rules || [])];
           const effect = (permission:string, resource:string) => rules.filter(r => r.permission === permission && r.resource === resource).at(-1)?.effect || "inherit";
@@ -152,7 +154,7 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
           }
           return <div key={m.id} className="border border-border rounded-lg p-3 space-y-3">
             <label className="flex items-center gap-2 font-medium cursor-pointer">
-              <input type="checkbox" className="accent-accent" checked={checked} onChange={e => update(m,e.target.checked === m.attached ? undefined : {remove:!e.target.checked})}/>
+              <input type="checkbox" className="accent-accent" checked={checked} onChange={e => update(m,e.target.checked === m.attached ? undefined : {remove:!e.target.checked, review:e.target.checked && m.mode && m.mode!=="autonomous"?{mode:m.mode}:undefined})}/>
               {m.name}
             </label>
             {checked && <>
@@ -162,6 +164,9 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
                   {effect("tool","*")==="allow" && <option value="allow">Allow</option>}
                 </select>
               </label>
+              <ReviewFields tools={state.tools} value={edit?.review||m.policy?.review} locked={locked}
+                agents={Object.fromEntries(Object.entries(state.agents).filter(([,id])=>id!==m.id).map(([k])=>[k,k]))}
+                update={review=>update(m,{review})}/>
               <details className="text-text-muted">
                 <summary className="cursor-pointer">Tool permissions and approver</summary>
                 <div className="space-y-2 mt-3">
@@ -178,7 +183,7 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
                   {Array.from(new Set([...state.tools,...rules.filter(r=>r.permission==="tool"&&r.resource!=="*").map(r=>r.resource)])).map(t=>
                     <label className="flex justify-between gap-2 flex-wrap break-all items-center" key={t}>{t}
                       <select className={field} value={effect("tool",t)} onChange={e=>change("tool",t,e.target.value as Rule["effect"])}>
-                        <option value="inherit">Inherit</option><option value="ask">Ask</option><option value="deny">Deny</option><option value="allow">Allow</option>
+                        <option value="inherit">Inherit</option><option value="ask">Ask</option><option value="deny">Deny</option><option disabled={locked} value="allow">Allow</option>
                       </select>
                     </label>)}
                   {type === "app" && <ResourceRules permissions={state.permissions} rules={rules} change={change} />}

@@ -122,9 +122,9 @@ test("delegation details and reply are correlated by parent, with Markdown, elap
   expect(screen.getByText("Calculate total")).toBeTruthy();
   expect(screen.getByText("$900 per year")).toBeTruthy();
   expect(screen.getByText("Review required").tagName).toBe("STRONG");
-  expect(screen.queryByText("Replied · 4.0s")).toBeNull();
+  expect(screen.queryByText("Total · 4.0s")).toBeNull();
   fireEvent.click(screen.getByRole("button", {name:"Details"}));
-  expect(screen.getByText("Replied · 4.0s")).toBeTruthy();
+  expect(screen.getByText("Total · 4.0s")).toBeTruthy();
   await screen.findByText("Trace trace-a");
   expect(api.interactions).toHaveBeenCalledWith("lab","trace-a","");
 });
@@ -173,7 +173,8 @@ test("settled turn without a reply stops polling, keeps its trace and never fabr
 
 test("settling the original turn does not hide a live delegation, resumed execution or late reply", async () => {
   const root = {...item, lifecycle:"event.settled"};
-  const resumed = {...answer,status:"delivered",lifecycle:"event.active"};
+  const resumed = {...answer,status:"delivered",lifecycle:"event.active",
+    steps:[{type:"llm.request.started", span_id:"new-turn", time:new Date().toISOString()}]};
   const scenarios: [Interaction[], string][] = [
     [[job,root], "Waiting for Finance"],
     [[{...job,lifecycle:"event.settled"},root], "Finished without a reply"],
@@ -341,4 +342,21 @@ test("an unpinned project widget still lists conversations when there is only on
   await screen.findByLabelText("Message Manager");
   fireEvent.change(screen.getByLabelText("Message recipient"),{target:{value:""}});
   expect(await screen.findByRole("button",{name:"Planning"})).toBeTruthy();
+});
+
+test("the live tool timer uses its execution span and a queued model has no ticking clock", async () => {
+  const started = new Date(Date.now() - 3000).toISOString();
+  const running = {...item, lifecycle:"event.active", steps:[
+    {type:"tool.call", span_id:"lookup", name:"lookup", reason:"Checking inventory", time:item.created_at},
+    {type:"tool.execution.started", span_id:"lookup", time:started},
+  ]};
+  api.interactions = mock(async () => ({interactions:[running]}));
+  const view = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  const label = await screen.findByText("Checking inventory");
+  expect(label.nextElementSibling?.textContent).toMatch(/^[34]s$/);
+  view.unmount();
+  api.interactions = mock(async () => ({interactions:[{...item,lifecycle:"event.active"}]}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  const waiting = await screen.findByText("Waiting for reply…");
+  expect(waiting.nextElementSibling).toBeNull();
 });

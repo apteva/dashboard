@@ -1,3 +1,4 @@
+import { widgetSurface, WidgetSection } from "./WidgetSection";
 import { agentCardCapabilities } from "../AgentCapabilityIcons";
 import { ProjectStatus } from "./ProjectStatus";
 import { inboxWidgets } from "./InboxWidgets";
@@ -204,7 +205,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
     {
       key: "native:usage",
       label: "Usage summary",
-      description: "Agents, calls, tokens, errors, and cost for the last 24 hours.",
+      description: "Agents, calls, tokens, and cost for the last 24 hours.",
       supportedSizes: ["full"],
       defaultSize: "full",
       kind: "builtin",
@@ -221,7 +222,7 @@ export function nativeWidgetDefinitions(context: NativeWidgetContext): WidgetDef
     },
   ];
   return definitions.map(definition => ({ ...definition, render: (instance, renderContext) => context.loading && definition.key !== "native:quick-actions"
-    ? <section className="rounded-lg border border-border bg-bg-card p-4" aria-busy="true"><h2 className="text-sm font-bold">{definition.label}</h2><p className="mt-3 text-xs text-text-muted">Loading…</p></section>
+    ? <section className={`${widgetSurface} p-3`} aria-busy="true"><h2 className="text-sm font-bold">{definition.label}</h2><p className="mt-3 text-xs text-text-muted">Loading…</p></section>
     : definition.render(instance, renderContext) }));
 }
 
@@ -251,15 +252,12 @@ function NativeWorkspaceSummaryWidget({
     { type: "skill" as const, label: "Skills", count: skills.length, href: "/skills" },
   ];
   return (
-    <section className="h-full overflow-hidden rounded-lg border border-border bg-bg-card">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div>
-          <h2 className="text-sm font-bold text-text">Workspace overview</h2>
-          <p className="mt-0.5 text-[11px] text-text-dim">{projectLabel} · {running ? `${running} online` : "No agents online"}{failed ? ` · ${failed} needs attention` : ""}</p>
-        </div>
-        {selected && <span className="rounded-full border border-accent/30 bg-accent/10 px-2 py-1 text-[10px] text-accent">Selected: {selected.label || `${selected.type} ${selected.id}`}</span>}
-      </header>
-      <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+    <WidgetSection
+      title="Workspace overview"
+      description={`${projectLabel} · ${running ? `${running} online` : "No agents online"}${failed ? ` · ${failed} needs attention` : ""}`}
+      action={selected && <span className="truncate rounded-full border border-accent/30 bg-accent/10 px-2 py-1 text-[10px] text-accent">Selected: {selected.label || `${selected.type} ${selected.id}`}</span>}
+    >
+      <div className="grid grid-cols-2 gap-2 overflow-auto p-3 sm:grid-cols-4">
         {resources.map((resource) => (
           <Link
             key={resource.type}
@@ -271,7 +269,7 @@ function NativeWorkspaceSummaryWidget({
           </Link>
         ))}
       </div>
-    </section>
+    </WidgetSection>
   );
 }
 
@@ -281,9 +279,9 @@ function NativeReadinessWidget(props: NativeWidgetContext & { renderContext?: Wi
     ...props.apps.filter(a => a.status === "error").map(a => ({ label: a.display_name || a.name, detail: a.error_message || "App error", ref: { type: "app" as const, id: a.install_id, projectId: a.project_id } })),
     ...props.connections.filter(c => !["active", "connected", "disabled"].includes(c.status)).map(c => ({ label: c.name || c.app_name, detail: c.status, ref: { type: "integration" as const, id: c.id, projectId: c.project_id } })),
   ];
-  return <section className="h-full rounded-lg border border-border bg-bg-card"><header className="border-b border-border px-4 py-3"><h2 className="text-sm font-bold">Needs attention</h2><p className="mt-0.5 text-[11px] text-text-dim">Reported resource issues in this scope.</p></header>
-    {props.loading ? <p className="p-4 text-xs text-text-muted">Loading resource status…</p> : props.errors.length > 0 ? <p className="p-4 text-xs text-yellow">Some status is unavailable. Refresh to try again.</p> : issues.length === 0 ? <p className="p-4 text-xs text-text-muted">No resource errors reported. Task-specific readiness depends on what you want to run.</p> : <ul className="divide-y divide-border">{issues.map(issue => <li key={`${issue.ref.type}:${issue.ref.id}`}><button className="w-full px-4 py-3 text-left hover:bg-bg-hover" onClick={() => (props.renderContext?.actions || props.widgetActions).select({ ...issue.ref, label: issue.label })}><span className="block text-xs font-semibold">{issue.label}</span><span className="block text-xs text-yellow">{issue.detail}</span></button></li>)}</ul>}
-  </section>;
+  return <WidgetSection title="Needs attention" description="Reported resource issues in this scope.">
+    {props.loading ? <p className="p-4 text-xs text-text-muted">Loading resource status…</p> : props.errors.length > 0 ? <p className="p-4 text-xs text-yellow">Some status is unavailable. Refresh to try again.</p> : issues.length === 0 ? <p className="p-4 text-xs text-text-muted">No resource errors reported. Task-specific readiness depends on what you want to run.</p> : <ul className="divide-y divide-border overflow-auto">{issues.map(issue => <li key={`${issue.ref.type}:${issue.ref.id}`}><button className="w-full px-4 py-3 text-left hover:bg-bg-hover" onClick={() => (props.renderContext?.actions || props.widgetActions).select({ ...issue.ref, label: issue.label })}><span className="block text-xs font-semibold">{issue.label}</span><span className="block text-xs text-yellow">{issue.detail}</span></button></li>)}</ul>}
+  </WidgetSection>;
 }
 
 function NativeWidgetCard({
@@ -300,19 +298,14 @@ function NativeWidgetCard({
   children: ReactNode;
 }) {
   return (
-    <section className="h-full overflow-hidden rounded-lg border border-border bg-bg-card">
-      <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-text">{title}</h2>
-            {count !== undefined && <span className="rounded-full bg-bg-hover px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-text-muted">{count}</span>}
-          </div>
-          <p className="mt-0.5 text-[11px] text-text-dim">{subtitle}</p>
-        </div>
-        <Link to={href} className="shrink-0 pt-0.5 text-[11px] text-text-muted hover:text-text">View all →</Link>
-      </header>
-      {children}
-    </section>
+    <WidgetSection
+      title={title}
+      description={subtitle}
+      count={count}
+      action={<Link to={href} className="text-xs text-accent">View all →</Link>}
+    >
+      <div className="min-h-0 overflow-auto">{children}</div>
+    </WidgetSection>
   );
 }
 

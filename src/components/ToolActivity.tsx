@@ -45,6 +45,7 @@ export function ApprovalSummary({approval: a, from}: {approval: Approval; from: 
       <bdi>{a.capability}</bdi> · <bdi>{operation(a.tool)}</bdi>
       {a.read_only && <> · {tr("Read-only")}</>} · {tr("One-time approval")}
     </p>
+    {a.review_agent && <p className="text-xs text-text-muted break-words">{a.recommendation || (a.advisory?"Advice requested from ":"One-time review offered to ")+a.review_agent+". You can decide now."}</p>}
     {!a.read_only && args.length > 0 && <dl className="space-y-1 text-sm">
       {args.map(([key,value]) => <div key={key} className="flex flex-wrap gap-x-3 break-all">
         <dt className="text-text-muted"><bdi>{key.replaceAll("_"," ")}</bdi></dt>

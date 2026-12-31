@@ -219,7 +219,16 @@ export interface PermissionRule {
   permission: string;
   resource: string;
 }
+export interface ToolReview {
+  mode?: "learn" | "autonomous" | "cautious";
+  reviewer?: string;
+  review_tool?: string;
+  advisory?: boolean;
+  conditions?: { tool:string; argument:string; value:string; effect:"ask"|"deny" }[];
+  remembered?: { tool:string; binding:string; arguments?:string; thread?:string; approval:string; created:string; expires?:string }[];
+}
 export interface PermissionSet {
+  review?: ToolReview;
   default: "allow" | "ask" | "deny";
   /** Who decides about held calls, if not the owner, such as @anna. */
   approver?: string;
