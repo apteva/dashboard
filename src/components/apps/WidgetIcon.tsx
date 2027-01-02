@@ -27,6 +27,10 @@ const icons: Record<string, string> = {
   "native:activity": symbol('<path d="M5 3v18M5 6h5m-5 6h10m-10 6h5"/><circle cx="13" cy="6" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="13" cy="18" r="2"/>'),
   "native:usage": symbol('<path d="M3 3v18h18M7 17v-5m5 5V7m5 10v-8"/>'),
   "native:result-preview": document,
+  "native:inbox": symbol('<path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/>'),
+  "native:approvals": symbol('<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'),
+  "native:upcoming": symbol('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v3l3 1"/>'),
+  "native:work": symbol('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 3h6v4H9zM8 11h8m-8 5h6"/>'),
   "native:agent-message": symbol('<path d="M21 14a4 4 0 0 1-4 4H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3zM7 9h10M7 13h6"/>'),
   "native:agent-results": document,
 };

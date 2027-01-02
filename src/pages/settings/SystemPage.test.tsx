@@ -162,7 +162,7 @@ test("visual changes across tabs share a single definition, preserve bindings an
         scope: { agents: ["lead"] },
         mocks: { storage_read: { returns: "A safe fixture" } },
         expect: [
-          { critical: true, response_received: { from: "lead", to: "@operator", contains: "Found" } },
+          { critical: true, response_received: { from: "lead", to: "@user", contains: "Found" } },
           { edge: { count: 0 }, critical: true },
         ],
       },
@@ -773,7 +773,7 @@ test("a tool can answer several ways and checks can test arguments and exact tex
   expect(scenario.mocks.storage_read).toEqual({
     responses: [{ match: { id: 1 }, returns: "A safe fixture" }, { returns: "Later", times: 2 }],
   });
-  expect(scenario.expect[0].response_received).toEqual({ from: "lead", to: "@operator", not_contains: "Sorry" });
+  expect(scenario.expect[0].response_received).toEqual({ from: "lead", to: "@user", not_contains: "Sorry" });
   expect(scenario.expect.at(-1).tool_called).toMatchObject({ tool: "storage_read", with: { id: 1 } });
 });
 

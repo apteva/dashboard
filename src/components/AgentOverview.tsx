@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Agent } from "../api";
+import { projectSystems, type WorkItem, type Agent } from "../api";
+import { useSystemRecovery } from "../hooks/useSystemRecovery";
+import { useAppEvents } from "../hooks/useAppEvents";
+import { tr, workStatusName } from "../pages/settings/systemText";
+import { workURL } from "../utils/nativeLinks";
 import type { Audience } from "../hooks/useAudience";
 import type { RuntimeEventItem } from "./AgentView";
+import { inboxWidgets } from "./widgets/InboxWidgets";
 import { canMessage, messageWidgetDefinition } from "./widgets/AgentMessageWidget";
 import { AppPanels } from "./AppPanels";
 import { AgentActivity, AgentEventDetails } from "./AgentActivity";
@@ -63,7 +68,8 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
   const responses = [...events].reverse().filter((event) => event.kind === "thought" && !!responseText(event)).slice(0, 3);
   const messaging = canMessage(instance) && instance.project_id === projectId;
   const definitions: WidgetDefinition[] = [
-    ...(messaging ? [messageWidgetDefinition({ project: projectId, agents: [instance], pinned: instance.id })] : []),
+    ...(messaging ? [messageWidgetDefinition({ project: projectId, agents: [instance], pinned: instance.id }),
+      ...inboxWidgets({projectId,allProjects:false,projectNames:new Map(),agents:[instance]},instance.id)] : []),
     { key: "native:agent-results", label: "Recent responses", description: "Explicit agent responses from recent activity.", supportedSizes: WIDGET_SIZES, defaultSize: "half", kind: "builtin", render: () =>
       <AgentOverviewCard title="Recent responses" subtitle="Open a response to see its context.">
         {responses.length ? <div className="divide-y divide-border/60">{responses.map((event) => <button type="button" key={event.key} onClick={() => setSelectedResponseKey(event.activityId || event.key)} className="block w-full py-3 text-left hover:bg-bg-hover"><p className="line-clamp-3 break-words text-sm leading-relaxed text-text">{responseText(event)}</p></button>)}</div>
@@ -108,12 +114,42 @@ export function AgentOverview({ instance, projectId, audience, toolRegistry, eve
         <button type="button" disabled={!projectId || !ready || !eligibility.ready || eligibility.error} onClick={() => setEditing(!editing)} className={`${buttonClass} disabled:opacity-40`}>{editing ? "Done" : "Customize"}</button></div>
     </div>
     {eligibility.error && <div role="status" className="rounded-lg border border-border p-3 text-xs text-yellow">App widgets could not be loaded. Your layout is saved. <button type="button" onClick={() => setRetry((value) => value + 1)} className="ml-2 underline">Retry</button></div>}
+    {projectId && messaging && <AgentWork key={instance.id} project={projectId} agent={instance.id}/>}
     <WidgetCanvas key={slot} projectId={projectId} slot={slot} definitions={definitions} defaultLayout={defaultLayout}
       editing={editing} onEditingChange={setEditing} galleryRequest={galleryRequest} definitionsReady={ready && (eligibility.ready || !projectId)}
       context={{ projectId, scope: "project", agentId: instance.id }} />
     {eligible.length === 0 && ready && eligibility.ready && !eligibility.error && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border p-3">
-      <p className="flex-1 text-xs leading-relaxed text-text-muted">Apps can bring their own widgets here. Attach an app that provides agent widgets to get started.</p><button type="button" onClick={onCapabilities} className={buttonClass}>Explore capabilities</button>
+      <p className="flex-1 text-xs leading-relaxed text-text-muted">{messaging ? "Use Add widget to pin Chat, Inbox, Approvals or Work for this agent." : "Use Add widget to customize this overview."}</p><button type="button" onClick={onCapabilities} className={buttonClass}>Explore capabilities</button>
     </div>}
     <AppPanels slot="instance.status" instanceId={instance.id} projectId={projectId} className="space-y-3" />
   </div>;
+}
+
+function AgentWork({project,agent}:{project:string;agent:number}) {
+  const [items,setItems]=useState<WorkItem[]>([]);
+  const [refresh,tick]=useState(0);
+  const reload=()=>tick(n=>n+1);
+  useSystemRecovery(project,reload);
+  useAppEvents("apteva-server",project,e=>{
+    if(e.topic==="system.work") reload();
+  },{enabled:typeof EventSource!=="undefined"});
+  useEffect(()=>{
+    let closed=false;
+    void projectSystems.runtime(project).then(async team=>{
+      const key=Object.keys(team.agent_ids??{}).find(k=>team.agent_ids?.[k]===agent);
+      if(!key||closed)return;
+      const [active,all]=await Promise.all([projectSystems.work(project,{agent:key,open:true}),projectSystems.work(project,{agent:key})]);
+      if(!closed)setItems([...active.items,...all.items.filter(x=>x.result).slice(0,3)]);
+    }).catch(()=>{if(!closed)setItems([])});
+    return ()=>{closed=true};
+  },[agent,project,refresh]);
+  if(!items.length)return null;
+  return <section className="space-y-2 rounded-lg border border-border p-3">
+    <h3 className="text-sm font-bold">{tr("Work")}</h3>
+    {items.map(item=><a key={item.id} className="block rounded p-2 text-sm hover:bg-bg-hover" href={workURL(project,item.id)}>
+      <strong>{item.title}</strong> · {workStatusName(item.status)}
+      {item.due && " · "+tr("Due {{time}}",{time:new Date(item.due).toLocaleString()})}
+      <p className="line-clamp-2 text-xs text-text-muted">{item.problem || item.waiting || item.result || item.progress?.at(-1)?.message}</p>
+    </a>)}
+  </section>;
 }

@@ -1,6 +1,9 @@
 export type SettingValue = string | number | boolean;
 export interface WidgetSettingsDiscovery {
   route: string;
+  // Only local widget definitions can supply a function. App manifests
+  // continue to use an installation-scoped discovery route.
+  loadOptions?: (query: Record<string, SettingValue>) => Promise<import("./appDiscovery").DiscoveryOption[]>;
   query?: Record<
     string,
     | SettingValue
@@ -36,6 +39,7 @@ export interface SettingProperty {
   default?: unknown;
   enum?: unknown[];
   enumNames?: string[];
+  emptyLabel?: string;
   minimum?: number;
   maximum?: number;
 }

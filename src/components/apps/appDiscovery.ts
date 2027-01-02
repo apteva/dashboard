@@ -71,6 +71,7 @@ export function useAppDiscovery({
   labelField = "",
   enabled = true,
   maxOptions,
+  loadOptions,
 }: {
   app?: string;
   route?: string;
@@ -82,7 +83,9 @@ export function useAppDiscovery({
   labelField?: string;
   enabled?: boolean;
   maxOptions?: number;
+  loadOptions?: (query: Record<string, SettingValue>) => Promise<DiscoveryOption[]>;
 }) {
+  const available = enabled && (!!loadOptions || (!!app && !!route));
   const [revision, retry] = useState(0);
   const key = JSON.stringify([
     app,
@@ -104,13 +107,19 @@ export function useAppDiscovery({
     loading: boolean;
   }>({ key: "", options: [], error: "", loading: false });
   useEffect(() => {
-    if (!enabled || !app || !route) return;
+    if (!available) return;
     const abort = new AbortController();
     let active = true;
     setState({ key, options: [], error: "", loading: true });
     let timeout: ReturnType<typeof setTimeout>;
     void (async () => {
       try {
+        if (loadOptions) {
+          const options = await loadOptions(query);
+          if (active) setState({key, options, error: "", loading: false});
+          return;
+        }
+        if (!app || !route) return;
         const url = discoveryURL(app, route, installId, projectId, query);
         timeout = setTimeout(() => abort.abort(), 15000);
         const response = await fetch(url, {
@@ -164,7 +173,7 @@ export function useAppDiscovery({
     options: state.key === key ? state.options : [],
     error: state.key === key ? state.error : "",
     loading:
-      enabled && !!app && !!route && (state.key !== key || state.loading),
+      available && (state.key !== key || state.loading),
     retry: () => retry((v) => v + 1),
   };
 }

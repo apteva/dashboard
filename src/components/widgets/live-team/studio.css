@@ -19,7 +19,7 @@
   background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: var(--rad);
+  border-radius: var(--radius-xl, 0.75rem);
   position: relative;
   overflow: hidden;
 }

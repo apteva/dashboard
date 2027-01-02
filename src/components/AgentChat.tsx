@@ -1,34 +1,72 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { Play } from "lucide-react";
-import { instances, type Agent } from "../api";
-import { markSeen, useAgentNews } from "../hooks/useAgentNews";
+import { instances, platformHelper, type Agent } from "../api";
+import { useAgentNews } from "../hooks/useAgentNews";
 import { button } from "../pages/settings/SystemFields";
 import { tr } from "../pages/settings/systemText";
 import { AgentMark } from "./AgentMark";
-import { FirstSteps } from "./FirstSteps";
+import { chatAttention } from "./ConversationBadges";
+import { ConversationPicker } from "./ConversationPicker";
 import { ExchangeList } from "./widgets/AgentMessageWidget";
 
-/**
- * The built-in chat. It needs no app: one conversation per agent on the
- * messages of the server. The Conversations app replaces it when installed.
- */
-export function AgentChat({ project, agents, agent, showList, onSelect, onChanged }: {
-  project: string; agents: Agent[]; agent: Agent;
-  /** False where the sidebar already lists the agents. */
-  showList: boolean;
-  onSelect: (agent: Agent) => void;
+export function AgentChat({
+  project,
+  agents,
+  agent,
+  focusTrace,
+  focusMessage,
+  conversation = "",
+  selectConversation,
+  onChanged,
+}: {
+  project: string;
+  agents: Agent[];
+  agent: Agent;
+  conversation?: string;
+  selectConversation?: (id: string, trace: string | undefined, message: string | undefined, owner: number) => void;
+  focusTrace?: string;
+  focusMessage?: string;
   onChanged: () => void;
 }) {
   const news = useAgentNews(project);
-  const [exchanged, setExchanged] = useState(false);
+  const location = useLocation();
+  const [responding, setResponding] = useState(false);
+  const heading = (
+    <div className="flex min-w-0 max-w-[65%] shrink-0 items-center gap-2 text-sm font-semibold">
+      <AgentMark icon={agent.icon} color={agent.icon_color} size="sm" />
+      <span className="truncate">{agent.name}</span>
+    </div>
+  );
+  return (
+    <ConversationPicker statuses={chatAttention(news)} project={project} agent={agent} agents={agents}
+      responding={responding} value={conversation} select={selectConversation ?? (() => {})} heading={heading}>
+        <ExchangeList
+          key={JSON.stringify([project, agent.id, conversation, focusTrace, focusMessage && location.key])}
+          showWork={false}
+          onResponding={setResponding}
+          conversation={conversation}
+          focusTrace={focusTrace}
+          focusMessage={focusMessage}
+          project={project}
+          agent={agent}
+          empty={tr("Write your first message to {{name}}.", { name: agent.name })}
+        />
+        {agent.status !== "running" && (
+          <StartAgent key={agent.id} agent={agent} onChanged={onChanged} />
+        )}
+    </ConversationPicker>
+  );
+}
+
+function StartAgent({agent, onChanged}: {agent: Agent; onChanged: () => void}) {
   const [busy, lock] = useState(false);
   const [error, warn] = useState("");
   async function start() {
     lock(true);
     warn("");
     try {
-      await instances.start(agent.id);
+      if(agent.kind === "platform_helper") await platformHelper.ensureDefault(); else await instances.start(agent.id);
       window.dispatchEvent(new CustomEvent("apteva:agents-changed"));
       onChanged();
     } catch (e) {
@@ -37,31 +75,17 @@ export function AgentChat({ project, agents, agent, showList, onSelect, onChange
       lock(false);
     }
   }
-  return <div className="flex h-full min-h-0">
-    {showList && <nav aria-label={tr("Agents")} className="hidden w-64 shrink-0 flex-col overflow-y-auto border-r border-border p-2 md:flex">
-      {agents.map(x => {
-        const asks = news.asks(x.id), unread = x.id === agent.id ? 0 : news.unread(x.id);
-        return <button key={x.id} aria-current={x.id === agent.id ? "page" : undefined} onClick={() => onSelect(x)}
-          className={"mb-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left " + (x.id === agent.id ? "bg-bg-hover text-text" : "text-text-muted hover:bg-bg-hover hover:text-text")}>
-          <AgentMark icon={x.icon} color={x.icon_color} size="sm"/>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{x.name}</span>
-            <span className="block truncate text-xs text-text-muted">{asks ? tr("Needs your answer") : unread ? tr("New message") : x.status === "running" ? tr("Ready") : tr("Stopped")}</span>
-          </span>
-          {asks + unread > 0 && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent"/>}
-        </button>;
-      })}
-      <Link to="?new=1" className="mt-1 rounded-lg px-3 py-2 text-sm text-text-muted hover:bg-bg-hover hover:text-text">+ {tr("New agent")}</Link>
-    </nav>}
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4 md:px-6">
-      <ExchangeList key={agent.id} project={project} agent={agent}
-        empty={tr("Write your first message to {{name}}.", { name: agent.name })}
-        onLatest={(time, count) => { markSeen(project, agent.id, time); setExchanged(count > 0); }}/>
-      {agent.status !== "running" && <div className="mt-2 flex items-center gap-3">
-        <button className={button + " inline-flex items-center gap-1.5"} disabled={busy} onClick={() => void start()}><Play size={13}/>{tr("Start {{name}}", { name: agent.name })}</button>
-        {error && <p role="alert" className="text-xs text-red">{error}</p>}
-      </div>}
-      {exchanged && <FirstSteps key={"steps:" + agent.id} project={project} agent={agent} onChanged={onChanged}/>}
+  return (
+    <div className="mt-2 flex items-center gap-3">
+      <button className={button + " inline-flex items-center gap-1.5"} disabled={busy} onClick={() => void start()}>
+        <Play size={13} />
+        {tr("Start {{name}}", { name: agent.name })}
+      </button>
+      {error && (
+        <p role="alert" className="text-xs text-red">
+          {error}
+        </p>
+      )}
     </div>
-  </div>;
+  );
 }

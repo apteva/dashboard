@@ -13,9 +13,8 @@ function LegacyInstanceRedirect() {
   return <Navigate to={`/agents/${id ?? ""}`} replace />;
 }
 import { ProjectProvider, useProjects } from "./hooks/useProjects";
-import { useProjectUILayout } from "./components/apps/contributions";
 import { ThemeProvider } from "./hooks/useTheme";
-import { AudienceProvider, useAudience } from "./hooks/useAudience";
+import { AudienceProvider } from "./hooks/useAudience";
 import { Layout } from "./components/Layout";
 import { ProjectRequired } from "./components/ProjectRequired";
 import { RealtimeVoiceProvider } from "./state/RealtimeVoiceContext";
@@ -83,23 +82,18 @@ function OnboardingGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-// Explicit Home layouts also apply in Personal. Agent/conversation deep links
-// retain the focused conversation surface, as does Personal without a layout.
+function ChatRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: "/conversations", search, hash }} replace />;
+}
+
 function InterfaceHome() {
-  const { audience } = useAudience();
-  const { currentProject, allProjects } = useProjects();
-  const { document, project } = useProjectUILayout(currentProject?.id);
+  const { allProjects, loaded } = useProjects();
   const [params] = useSearchParams();
-  // A project without its own Home inherits the All projects layout.
-  const hasHome = [project.slots, document.global?.slots].some((slots) =>
-    Object.prototype.hasOwnProperty.call(slots || {}, "dashboard.home"));
-  const conversationRequested = params.has("agent") || params.has("chat") || params.has("new");
-  // All projects always opens the All projects Home; a conversation link
-  // still needs a project, so it asks for one.
-  if (allProjects && !(audience === "personal" && conversationRequested)) return <Dashboard />;
-  return audience === "personal" && (!hasHome || conversationRequested)
-    ? <ProjectRequired {...PROJECT_REQUIRED.conversations}><Personal /></ProjectRequired>
-    : <Dashboard />;
+  if (!loaded) return <RouteFallback />;
+  // Chats require a project. Preserve the aggregate dashboard for All projects.
+  const link = ["agent", "chat", "conversation", "trace", "new", "project"].some(key => params.has(key));
+  return allProjects && !link ? <Navigate to="/dashboard" replace /> : <ChatRedirect />;
 }
 
 // What each project-only screen says while the sidebar is on All projects.
@@ -131,8 +125,8 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/setup" element={<Navigate to="/onboarding/setup" replace />} />
-          <Route path="/onboarding/setup" element={<ProtectedRoute><ProjectProvider><RealtimeVoiceProvider><WorkspaceSetup /></RealtimeVoiceProvider></ProjectProvider></ProtectedRoute>} />
+          <Route path="/setup" element={<ChatRedirect />} />
+          <Route path="/onboarding/setup" element={<ChatRedirect />} />
           <Route
             element={
               <ProtectedRoute>
@@ -147,11 +141,14 @@ export default function App() {
             }
           >
             <Route path="/" element={<InterfaceHome />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/setup/presets" element={<ProjectRequired {...PROJECT_REQUIRED.newAgent}><WorkspaceSetup /></ProjectRequired>} />
             <Route path="/conversations" element={<ProjectRequired {...PROJECT_REQUIRED.conversations}><Personal /></ProjectRequired>} />
             <Route path="/pages" element={<Navigate to="/settings?tab=pages" replace />} />
             <Route path="/pages/:pageId" element={<WorkspacePage />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/system" element={<LegacySystemRedirect />} />
+            <Route path="/inbox" element={<ProjectRequired title="Inbox" description="Choose a project to see your inbox."><WorkPage inbox /></ProjectRequired>} />
             <Route path="/work" element={<ProjectRequired title="Work" description="Choose a project to see its open work and questions."><WorkPage /></ProjectRequired>} />
             <Route path="/testing" element={<ProjectRequired title="Testing" description="Choose a project to create scenarios and evaluate agents."><TestingPage /></ProjectRequired>} />
             <Route path="/changes" element={<LegacyChangesRedirect />} />

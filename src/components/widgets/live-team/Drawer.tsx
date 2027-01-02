@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X, ArrowUpRight, Send } from "lucide-react";
 import { AgentMessageWidget } from "../AgentMessageWidget";
 import { AssistantConversation } from "../../chat/AssistantConversation";
-import { ASSISTANT_CHAT_SLOT, useAssistantDirectory } from "../../../hooks/useChatAssistant";
+import { useAssistantDirectory } from "../../../hooks/useChatAssistant";
 import { describe, titles, type Signal, type Member, type Station } from "./activity";
 import { tools, sampleTasks, demoStations } from "./demo";
 import { marks } from "./Cards";
@@ -14,32 +14,9 @@ export type Panel = {
 
 function Conversation({ id, project }: { id: number; project: string }) {
   const { directory, error, loading } = useAssistantDirectory(project, !!project);
-  const contribution = directory?.projectId === project ? directory.contribution : null;
-  if (!directory || !contribution || !directory.choices.some((c) => c.agent.id === id))
-    return <div>{loading ? "Loading…" : error || "Conversations is unavailable for this agent."}</div>;
-  return (
-    <div className="conversation-host">
-      <AssistantConversation
-        projectId={project}
-        agentId={id}
-        apps={directory.rows}
-        slot={ASSISTANT_CHAT_SLOT}
-        onDismissDraft={() => {}}
-        instance={{
-          id: "live-team:" + project + ":" + id,
-          component: contribution.key,
-          contribution,
-          size: "full",
-          settings: {
-            experience: "personal",
-            display_mode: "single",
-            composer_layout: "single-line",
-            show_new_conversation: true,
-          },
-        }}
-      />
-    </div>
-  );
+  const agent = directory?.choices.find(c => c.agent.id === id)?.agent;
+  if (!agent) return <div>{loading ? "Loading…" : error || "Chat is unavailable for this agent."}</div>;
+  return <div className="conversation-host"><AssistantConversation projectId={project} agent={agent} /></div>;
 }
 
 export function Drawer({

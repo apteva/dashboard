@@ -32,20 +32,18 @@ const DASHBOARD_LABELS: Record<string, string> = {
   "native:skills": "Skills",
   "native:agent-activity": "Activity",
   "native:agent-results": "Recent responses",
-  "conversations:agent-conversations": "Conversations",
+  "native:agent-message": "Chat",
   "tasks:agent-tasks": "Agent tasks",
   "native:usage": "Usage summary",
-  "conversations:inbox-overview": "Inbox",
+  "native:inbox": "Inbox",
   "native:activity": "Recent activity",
   "tasks:task-overview": "Tasks",
 };
 
-const HIDDEN_DASHBOARD_COMPONENTS = new Set(["native:inbox"]);
 
 function visibleDashboardComponents(preset: ProjectPreset): string[] {
   const components = preset.layouts?.home?.map((widget) => widget.component) || preset.dashboard_layout?.map((widget) => widget.component) || preset.dashboard || [];
-  const visible = components.filter((component) => !HIDDEN_DASHBOARD_COMPONENTS.has(component));
-  return visible;
+  return components;
 }
 
 export function presetCountSummary(preset: ProjectPreset) {
@@ -283,7 +281,7 @@ export function PresetLayoutPreview({ preset, standalone = false }: { preset: Pr
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h4 className="text-xs font-semibold">Page layout preview</h4>
       <select aria-label="Preview page layout" value={surface} onChange={(event) => setSurface(event.target.value)} className="max-w-full rounded-md border border-border bg-bg-input px-2 py-2 text-xs text-text">
-        <option value="home">Home</option>
+        <option value="home">Dashboard</option>
         {agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.name} · Overview</option>)}
       </select>
     </div>
@@ -340,7 +338,7 @@ export function PresetContentsSummary({ preset }: { preset: ProjectPreset }) {
           ))}
           {dashboardComponents.length > 0 && (
             <div>
-              <div className="text-text-dim text-[10px] uppercase tracking-wide mb-1">Home widgets</div>
+              <div className="text-text-dim text-[10px] uppercase tracking-wide mb-1">Dashboard widgets</div>
               <div className="flex flex-wrap gap-1.5">
                 {dashboardComponents.map((component) => (
                   <span key={component} className="border border-border rounded px-2 py-0.5 text-text-muted text-[11px]">{dashboardLabel(component)}</span>

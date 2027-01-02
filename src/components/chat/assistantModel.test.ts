@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent, AppRow } from "../../api";
-import { selectAssistantContribution } from "../../hooks/useChatAssistant";
 import { ASSISTANT_PREFERENCES_SLOT, allowedAssistantChoices, defaultAssistantPreferences, initialAssistantTarget, readAssistantPreferences, targetKey, type AssistantChoice } from "./assistantModel";
 
 const choices: AssistantChoice[] = [
@@ -36,16 +35,5 @@ describe("chat assistant preferences", () => {
     const result = readAssistantPreferences({ slots: { [ASSISTANT_PREFERENCES_SLOT]: [{ id: "config", component: "config", size: "full", settings: { defaultTarget: { kind: "agent", id: -1 }, targets: [{ kind: "other" }, null, { kind: "agent", id: "2" }] } }] } });
     expect(result.defaultTarget).toEqual({ kind: "helper" });
     expect(result.targets).toEqual([]);
-  });
-});
-describe("Conversations dependency", () => {
-  const app = (project_id: string, status = "running") => ({ name: "conversations", project_id, status, ui_components: [{ name: "agent-conversations", slots: ["dashboard.build"] }] }) as AppRow;
-  test("requires the running Conversations component; prioritizes this project's install", () => {
-    expect(selectAssistantContribution([], "one")).toBeNull();
-    expect(selectAssistantContribution([app("one", "disabled")], "one")).toBeNull();
-    expect(selectAssistantContribution([app("two")], "one")).toBeNull();
-    const project = app("one");
-    expect(selectAssistantContribution([app(""), project], "one")?.app).toBe(project);
-    expect(selectAssistantContribution([app("")], "one")?.app.name).toBe("conversations");
   });
 });

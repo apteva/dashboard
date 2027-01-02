@@ -31,7 +31,7 @@ export function scriptedCheck(
             { response_received: { from: to, to: from, contains: expected } },
           ]
         : []),
-      { response_received: { from, to: "@operator", contains: expected }, critical: true },
+      { response_received: { from, to: "@user", contains: expected }, critical: true },
       { edge: { count: 0 }, critical: true },
     ],
   };

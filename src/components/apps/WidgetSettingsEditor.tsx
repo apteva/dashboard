@@ -46,7 +46,10 @@ function DynamicSetting({
 }) {
   const id = useId();
   const { query, ready } = discoveryQuery(discovery, settings);
+  const loadOptions = !app && typeof discovery.loadOptions === "function" ? discovery.loadOptions : undefined;
+  const available = !!loadOptions || (!!app && !!installId);
   const lookup = useAppDiscovery({
+    loadOptions,
     app,
     route: discovery.route,
     installId,
@@ -55,7 +58,7 @@ function DynamicSetting({
     responsePath: discovery.response_path,
     valueField: discovery.value_field,
     labelField: discovery.label_field,
-    enabled: ready && !!installId,
+    enabled: ready && available,
     maxOptions: 1000,
   });
   const value = settings[name] ?? property.default;
@@ -69,14 +72,14 @@ function DynamicSetting({
   const index = options.findIndex((option) => option.value === value);
   const chosen = value !== undefined && value !== null && value !== "";
   const error =
-    !app || !installId
+    !available
       ? "Widget installation is unavailable"
       : !ready
         ? "Choose the preceding options first"
         : lookup.loading
           ? "Loading options…"
           : lookup.error ||
-            (!options.length
+            (!options.length && !property.emptyLabel
               ? "No options available"
               : chosen && index < 0
                 ? "The current value is unavailable; choose another option"
@@ -94,8 +97,8 @@ function DynamicSetting({
       </label>
       <select
         id={id}
-        value={index < 0 ? "" : String(index)}
-        disabled={!ready || lookup.loading || !installId}
+        value={chosen && index < 0 ? "missing" : index < 0 ? "" : String(index)}
+        disabled={!ready || lookup.loading || !available}
         onChange={(e) =>
           onChange(
             e.target.value === ""
@@ -105,9 +108,8 @@ function DynamicSetting({
         }
         className={input}
       >
-        <option value="">
-          {chosen && index < 0 ? `Current: ${String(value)}` : "Choose…"}
-        </option>
+        {chosen && index < 0 && <option value="missing" disabled>Current: {String(value)}</option>}
+        <option value="">{property.emptyLabel ?? "Choose…"}</option>
         {options.map((option, i) => (
           <option value={i} key={i}>
             {option.label}
@@ -193,6 +195,12 @@ export function WidgetSettingsEditor({
     const next = { ...settings };
     if (value === undefined) delete next[name];
     else next[name] = value;
+    for (const [field, spec] of Object.entries(ui?.fields ?? {})) {
+      const lookup = spec.discovery;
+      if (typeof lookup?.loadOptions === "function" && Object.values(lookup.query ?? {}).some(
+        source => source && typeof source === "object" && source.setting === name
+      )) delete next[field];
+    }
     onChange(next);
   };
   const render = (name: string) => {
@@ -200,6 +208,9 @@ export function WidgetSettingsEditor({
     const label = p.title || name.replaceAll("_", " ");
     const value = settings[name] ?? p.default;
     const discovery = ui?.fields?.[name]?.discovery;
+    const index = p.enum?.findIndex(option => JSON.stringify(option) === JSON.stringify(value)) ?? -1;
+    const missing = index < 0 && value != null && value !== "";
+    if (typeof discovery?.loadOptions === "function" && !value && !discoveryQuery(discovery, settings).ready) return null;
     return (
       <div
         key={name}
@@ -219,23 +230,12 @@ export function WidgetSettingsEditor({
             onChange={(v) => set(name, v)}
             onFieldStatus={onFieldStatus}
           />
-        ) : p.enum?.length ? (
+        ) : p.enum && (p.enum.length > 0 || p.emptyLabel) ? (
           <label className="block text-sm">
             {label}
             <select
               className={`${input} mt-1`}
-              value={
-                p.enum.findIndex(
-                  (option) => JSON.stringify(option) === JSON.stringify(value),
-                ) < 0
-                  ? ""
-                  : String(
-                      p.enum.findIndex(
-                        (option) =>
-                          JSON.stringify(option) === JSON.stringify(value),
-                      ),
-                    )
-              }
+              value={missing ? "missing" : index < 0 ? "" : String(index)}
               onChange={(e) =>
                 set(
                   name,
@@ -245,7 +245,8 @@ export function WidgetSettingsEditor({
                 )
               }
             >
-              <option value="">Choose…</option>
+              {missing && <option value="missing" disabled>Current: {String(value)}</option>}
+              <option value="">{p.emptyLabel ?? "Choose…"}</option>
               {p.enum.map((option, i) => (
                 <option key={i} value={i}>
                   {p.enumNames?.[i] ?? String(option)}

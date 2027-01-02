@@ -1,3 +1,4 @@
+import { widgetSurface } from "../widgets/WidgetSection";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { Agent, CurrentStatusMessageRow, InstanceStats } from "../../api";
@@ -85,7 +86,7 @@ export function HomeAgentOperations({
   ).length;
 
   return (
-    <section className={`flex h-full flex-col overflow-hidden rounded-lg border border-border bg-bg-card ${compact ? "" : "xl:min-h-[360px]"}`}>
+    <section className={`${widgetSurface} flex h-full flex-col overflow-hidden ${compact ? "" : "xl:min-h-[360px]"}`}>
       <AgentActivityHeader active={active} attention={attention} showProjects={showProjects} />
       {visible.length === 0 ? (
         <EmptyState title="No agent activity right now" detail="Running agents and newly reported work will appear here." />
@@ -189,22 +190,20 @@ export function HomeUsageSummary({ agents, stats }: { agents: Agent[]; stats: In
       toolCalls: acc.toolCalls + row.tool_calls,
       tokens: acc.tokens + row.tokens_in + row.tokens_out,
       cost: acc.cost + row.cost,
-      errors: acc.errors + row.errors,
     }),
-    { llmCalls: 0, toolCalls: 0, tokens: 0, cost: 0, errors: 0 },
+    { llmCalls: 0, toolCalls: 0, tokens: 0, cost: 0 },
   );
   const running = agents.filter((agent) => agent.status === "running").length;
 
   return (
-    <section className="rounded-lg border border-border bg-bg-card px-3 py-2.5 sm:px-4">
+    <section className={`${widgetSurface} px-3 py-2.5 sm:px-4`}>
       <div className="grid gap-3 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:items-center">
         <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-text-dim">Last 24 hours</h2>
-        <div className="grid grid-cols-2 gap-x-2 gap-y-2 sm:grid-cols-3 xl:grid-cols-6 xl:gap-x-3">
+        <div className="grid grid-cols-2 gap-x-2 gap-y-2 sm:grid-cols-3 xl:grid-cols-5 xl:gap-x-3">
           <Metric label="Agents" value={`${running} / ${agents.length}`} warn={agents.length > 0 && running === 0} />
           <Metric label="LLM calls" value={formatNumber(totals.llmCalls)} />
           <Metric label="Tool calls" value={formatNumber(totals.toolCalls)} />
           <Metric label="Tokens" value={formatTokens(totals.tokens)} />
-          <Metric label="Errors" value={String(totals.errors)} warn={totals.errors > 0} />
           <Metric label="Cost" value={formatCost(totals.cost)} />
         </div>
         <Link to="/analytics" className="text-[11px] text-text-muted hover:text-text">View usage →</Link>

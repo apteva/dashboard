@@ -99,7 +99,7 @@ export function PresetSettings() {
         <div>
           <h2 className="text-base font-bold text-text">Templates</h2>
           <p className="mt-1 max-w-2xl text-sm text-text-muted">
-            Save a project’s agents, app assignments, and Home widgets as a reusable project-owned setup. Project data and credentials are never included.
+            Save a project’s agents, app assignments, and dashboard widgets as a reusable project-owned setup. Project data and credentials are never included.
           </p>
         </div>
         <button type="button" onClick={() => setCaptureOpen(true)} disabled={projects.length === 0}
@@ -175,7 +175,7 @@ function PresetDetails({ preset }: { preset: Preset }) {
         </div>
       ))}
       <PresetSetupSteps steps={preset.definition.setup} />
-      {widgets.length > 0 && <div className="text-text-muted">Home: {widgets.join(", ")}</div>}
+      {widgets.length > 0 && <div className="text-text-muted">Dashboard: {widgets.join(", ")}</div>}
     </div>
   );
 }
@@ -207,7 +207,7 @@ function CapturePresetModal({ open, projects, onClose, onSaved }: {
     <Modal open={open} onClose={onClose} ariaLabel="Save project as template">
       <form onSubmit={submit} className="space-y-4 p-6">
         <h3 className="text-base font-bold text-text">Save project as template</h3>
-        <p className="text-xs leading-relaxed text-text-muted">Captures agent names, directives, modes, app assignments, and your Home layout. It excludes credentials, connections, memory, conversations, tasks, and runtime state.</p>
+        <p className="text-xs leading-relaxed text-text-muted">Captures agent names, directives, modes, app assignments, and your dashboard layout. It excludes credentials, connections, memory, conversations, tasks, and runtime state.</p>
         <Field label="Project"><select value={projectId} onChange={(event) => setProjectId(event.target.value)} className={inputClass}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></Field>
         <Field label="Name"><input autoFocus value={name} onChange={(event) => setName(event.target.value)} className={inputClass} placeholder="My project setup" /></Field>
         <Field label="Description"><textarea value={description} onChange={(event) => setDescription(event.target.value)} className={inputClass} rows={2} /></Field>

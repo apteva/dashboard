@@ -1,8 +1,9 @@
+import { Settings2 } from "lucide-react";
 import { PresetConnectionGuide } from "../projects/PresetConnectionGuide";
 import { WidgetGallery } from "./WidgetGallery";
 import { WidgetIcon } from "./WidgetIcon";
 import { WidgetConfiguration } from "./WidgetConfiguration";
-import type { WidgetSettingsUI } from "./widgetSettings";
+import { settingProperties, type WidgetSettingsUI } from "./widgetSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -144,7 +145,12 @@ export function WidgetCanvas({
       settings: { ...(definition.defaultSettings || {}) },
     }));
   const configured = useStableWidgetInstances(ensureRequiredWidgets(initialLayout, definitions));
-  const visible = configured.filter((instance) => instance.component !== "native:inbox");
+  const visible = configured.map(instance => {
+    const component = instance.component;
+    if (component === "conversations:inbox-overview") return { ...instance, component: "native:inbox" };
+    if (component === "conversations:agent-conversations" || component === "conversations:project-conversations") return { ...instance, component: "native:agent-message" };
+    return instance;
+  });
   const loadingInstances = configured.filter((instance) =>
     byKey.has(instance.component) || !instance.component.startsWith("native:"),
   );
@@ -267,6 +273,12 @@ export function WidgetCanvas({
   const activeSettings = configuration?.scope === configurationScope ? configuration : null;
   const activeSettingsDefinition = activeSettings ? byKey.get(activeSettings.instance.component) : undefined;
 
+  // Presets bind a built-in widget at the instance level. Show the effective
+  // binding and move it into editable settings only when the user saves.
+  const presetAgent = activeSettingsDefinition?.kind === "builtin" &&
+    settingProperties(activeSettingsDefinition.settingsSchema).agent_id &&
+    activeSettings?.instance.agent_id;
+  const hasPresetAgent = !!presetAgent && presetAgent > 0;
 
   return (
     <section className="space-y-3">
@@ -280,7 +292,7 @@ export function WidgetCanvas({
             Editing layout
           </span>
           <span className={`text-[10px] ${saveState === "error" || saveState === "conflict" ? "text-red" : "text-text-dim"}`} aria-live="polite">
-            {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Could not save" : saveState === "conflict" ? "Changed in another tab. Showing the latest layout." : "Drag a widget to move it. Pull its corner to resize."}
+            {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Could not save" : saveState === "conflict" ? "Changed in another tab. Showing the latest layout." : "Use Settings to edit a widget. Drag to move it or pull its corner to resize."}
           </span>
           <button
             type="button"
@@ -402,14 +414,15 @@ export function WidgetCanvas({
                         </button>
                       ))}
                     </div>
-                    {definition.settingsSchema && (
+                    {!!Object.keys(definition.settingsSchema?.properties ?? {}).length && (
                       <button
                         type="button"
                         onClick={() => setConfiguration({scope:configurationScope,instance:structuredClone(instance),adding:false,installId:definition.sourceInstallId})}
-                        className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded text-[11px] text-text-muted hover:bg-bg-hover hover:text-text"
+                        className="inline-flex min-h-9 sm:min-h-7 items-center gap-1.5 rounded-md border border-border px-2 text-xs font-medium text-text-muted hover:border-accent hover:text-text"
+                        title={`Configure ${definition.label}`}
                         aria-label={`Configure ${definition.label}`}
                       >
-                        ⚙
+                        <Settings2 size={14} aria-hidden /> Settings
                       </button>
                     )}
                     <button
@@ -489,7 +502,8 @@ export function WidgetCanvas({
         <WidgetConfiguration key={`${configurationScope}:${activeSettings.instance.id}:${activeSettings.installId}`}
           label={activeSettingsDefinition.label} schema={activeSettingsDefinition.settingsSchema} ui={activeSettingsDefinition.settingsUI}
           app={activeSettingsDefinition.sourceApp} installId={activeSettingsDefinition.sourceInstallId} projectId={projectId||undefined}
-          settings={activeSettings.instance.settings||{}} adding={activeSettings.adding} context={renderContext.context}
+          settings={hasPresetAgent ? { ...activeSettings.instance.settings, agent_id: presetAgent } : activeSettings.instance.settings || {}}
+          adding={activeSettings.adding} context={renderContext.context}
           renderPreview={(settings,previewContext)=>activeSettingsDefinition.render({...activeSettings.instance,settings},previewContext)}
           onSave={settings => {
             if (!activeSettings.adding && !configured.some(widget => widget.id === activeSettings.instance.id)) {
@@ -497,7 +511,7 @@ export function WidgetCanvas({
             }
             const next = activeSettings.adding
               ? [...configured, { ...activeSettings.instance, settings }]
-              : configured.map(widget => widget.id === activeSettings.instance.id ? { ...widget, settings } : widget);
+              : configured.map(widget => widget.id === activeSettings.instance.id ? { ...widget, ...(hasPresetAgent ? { agent_id: undefined } : {}), settings } : widget);
             return persist(next, true);
           }}
           onClose={()=>setConfiguration(null)}

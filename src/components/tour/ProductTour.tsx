@@ -74,10 +74,8 @@ export function ProductTour({ navPaths, onStart, onPrepare, onEnd }: {
     return () => window.removeEventListener(PRODUCT_TOUR_EVENT, start);
   }, [start]);
   useEffect(() => {
-    // Home is a recovery point if a reload or redirect lost onboarding's
-    // navigation state. Saved skipped/completed preferences still suppress it.
-    if (!PRODUCT_TOUR.enabled || !user || !user.onboarded || offered.current ||
-      (!location.state?.offerProductTour && location.pathname !== "/")) return;
+    // Home redirects to Chat. Never cover its composer on login or reload.
+    if (!PRODUCT_TOUR.enabled || !user || !user.onboarded || offered.current || !location.state?.offerProductTour) return;
     offered.current = true;
     let seen = user.productTours?.[PRODUCT_TOUR.id];
     try { seen ||= localStorage.getItem(storageKey) || undefined; } catch {}

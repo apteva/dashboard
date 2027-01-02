@@ -394,7 +394,7 @@ export function Agents() {
       await instances.create(name.trim(), directive, createMode, projectId, false, {
         icon: createIcon,
         // includeChannels deliberately omitted: the server default is
-        // now false — the conversations app owns the chat surface.
+        // Native Chat is available without channel tools.
         ...(memoryInfo.supported
           ? { memoryLevel: createMemoryLevel || memoryInfo.default }
           : { unconscious: createUnconscious }),

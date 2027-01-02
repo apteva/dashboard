@@ -95,7 +95,7 @@ export function PresetChooser({ catalog, selectedId, category, query, projectId,
 
   return <section className="flex min-h-0 w-full flex-1 flex-col [@media(max-height:550px)]:overflow-y-auto">
     <header className="mb-4 shrink-0 sm:mb-5">
-      <button type="button" disabled={busy} onClick={onBack} className="mb-3 min-h-9 text-sm text-text-muted hover:text-text disabled:opacity-40">← Setup options</button>
+      <button type="button" disabled={busy} onClick={onBack} className="mb-3 min-h-9 text-sm text-text-muted hover:text-text disabled:opacity-40">← Back to Chat</button>
       <h1 className="text-2xl font-semibold sm:text-3xl">Choose your starting point</h1>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-text-muted">Start with one assistant for Personal or Work. You can ask it to create specialists later, or explore more templates.</p>
     </header>

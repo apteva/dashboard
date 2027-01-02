@@ -1,0 +1,30 @@
+name: Dashboard checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: dashboard
+      - uses: actions/checkout@v4
+        with:
+          repository: apteva/ui-kit
+          ref: 392607af1465bba8dc282024008fe739550c0bca
+          path: ui-kit
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: ui-kit
+      - run: bun install --frozen-lockfile
+        working-directory: dashboard
+      - run: bun test
+        working-directory: dashboard
+      - run: bun run build
+        working-directory: dashboard

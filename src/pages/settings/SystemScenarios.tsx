@@ -45,7 +45,7 @@ function checkOf(type: string, agent: string): Expectation {
   if (type === "edge") return { edge: { count: 0 } };
   if (type === "approval_requested") return { approval_requested: { agent, before: "" } };
   if (type.includes("tool")) return { [type]: { agent, tool: "" } };
-  return { [type]: { from: agent, to: type === "response_received" ? "@operator" : undefined } };
+  return { [type]: { from: agent, to: type === "response_received" ? "@user" : undefined } };
 }
 type TextCheck = "contains" | "equals" | "starts_with" | "not_contains";
 const textChecks: Record<TextCheck, string> = {
@@ -325,7 +325,7 @@ function CheckEditor({
             <Field
               label="To"
               placeholder="Any recipient"
-              options={[...agents, "@operator", ...(check.agent_requested || check.response_received || check.message_sent ? ["@owner"] : []), ...(check.response_received ? ["@schedule"] : [])]}
+              options={[...agents, "@user", ...(check.agent_requested || check.response_received || check.message_sent ? ["@owner"] : []), ...(check.response_received ? ["@schedule"] : [])]}
               labels={labels}
               value={pair.to}
               onChange={(to) => patch({ to: to || undefined })}

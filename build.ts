@@ -313,6 +313,12 @@ await Bun.write("./dist/index.html", html);
   copyFileSync("./src/realtime/capture-worklet.js", "./dist/realtime-capture-worklet.js");
 }
 
+// Ship local integration marks alongside the dashboard for offline use.
+{
+  const { cpSync } = await import("fs");
+  cpSync("./integration-icons", "./dist/integration-icons", { recursive: true });
+}
+
 // Copy favicons into dist/ so the server's embedded static tree serves
 // them. Skipped silently if missing so a checkout without the icons
 // still builds.

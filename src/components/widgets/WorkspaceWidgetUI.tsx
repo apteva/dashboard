@@ -9,11 +9,7 @@ export type SystemWidgetProps = NativeWidgetContext & { renderContext?: WidgetRe
 export const widgetButton = "min-h-9 rounded-md border border-border px-3 py-2 text-xs font-semibold text-text-muted hover:border-accent hover:text-accent focus-visible:outline-accent disabled:opacity-50";
 export const widgetInput = "min-h-9 min-w-0 rounded-md border border-border bg-bg-input px-2 text-xs text-text focus:border-accent";
 export function contextFor(props: SystemWidgetProps) { return props.renderContext || { context: props.widgetContext, actions: props.widgetActions }; }
-export function WidgetSection({ title, description, action, children }: { title: string; description: string; action?: ReactNode; children: ReactNode }) {
-  return <section className="@container flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-bg-card">
-    <header className="flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2.5"><div className="min-w-0 flex-1"><h2 className="text-sm font-bold">{title}</h2><p className="mt-0.5 text-[11px] text-text-dim">{description}</p></div>{action && <div className="shrink-0">{action}</div>}</header>{children}
-  </section>;
-}
+export { WidgetSection } from "./WidgetSection";
 export function ResourceMark({ resource }: { resource: WorkspaceResource }) {
   return resource.ref.type === "agent" ? <AgentMark name={resource.name} icon={resource.agentIcon} size="sm" /> : <AppIcon name={resource.name} src={resource.icon} iconStyle={resource.iconStyle} size="sm" />;
 }

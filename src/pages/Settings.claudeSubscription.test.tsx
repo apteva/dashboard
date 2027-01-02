@@ -295,20 +295,22 @@ test("an open Claude card shows every usage window and keeps it current", async 
     ],
   }) as any);
   integrations.connectionUsage = usage;
+  integrations.connectionModels = mock(async () => []);
   claudeSubscription.status = mock(async () => status({ connected: true, connection_id: 1 }));
 
   // Catch the open card's refresh timer instead of waiting a minute.
-  const timers: Array<{ run: () => void; ms: number }> = [];
+  const refreshes: Array<() => void> = [];
   const realSetInterval = window.setInterval;
   window.setInterval = ((run: () => void, ms: number) => {
-    timers.push({ run, ms });
-    return realSetInterval(() => {}, 1e9);
+    // Keep Testing Library's waitFor polling and unrelated timers running.
+    if (ms === 60_000) refreshes.push(run);
+    return realSetInterval(run, ms);
   }) as typeof window.setInterval;
   try {
     render(<ProvidersTab />);
     const region = await waitFor(() => screen.getByRole("region", { name: "Claude subscription global provider" }));
     await waitFor(() => expect(usage).toHaveBeenCalledTimes(1));
-    expect(timers.some((timer) => timer.ms === 60_000)).toBe(false);
+    expect(refreshes).toHaveLength(0);
 
     fireEvent.click(within(region).getByRole("button", { name: "Claude subscription global provider details" }));
     await waitFor(() => expect(usage).toHaveBeenCalledTimes(2));
@@ -318,9 +320,8 @@ test("an open Claude card shows every usage window and keeps it current", async 
     // A plain read: the server's cache decides when to ask claude again.
     expect(usage).toHaveBeenLastCalledWith(1, false);
 
-    const open = timers.filter((timer) => timer.ms === 60_000);
-    expect(open.length).toBe(1);
-    open[0].run();
+    expect(refreshes).toHaveLength(1);
+    refreshes[0]!();
     await waitFor(() => expect(usage).toHaveBeenCalledTimes(3));
   } finally {
     window.setInterval = realSetInterval;

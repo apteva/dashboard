@@ -6,6 +6,8 @@ const weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "satur
 const dayNames = {
   monday: "Monday", tuesday: "Tuesday", wednesday: "Wednesday", thursday: "Thursday", friday: "Friday", saturday: "Saturday", sunday: "Sunday",
 };
+/** The minutes that fit into an hour. */
+const minutes = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30];
 const everyNames = { hour: "Every hour", day: "Every day", week: "Every week", month: "Every month" };
 const zones = (() => {
   try {
@@ -28,16 +30,18 @@ export function ScheduleFields({ name, value, update }: { name: string; value: S
       <div className={grid}>
         <Field
           label={tr("{{name}} repeats", { name })}
-          options={Object.keys(everyNames)}
-          labels={trAll(everyNames)}
+          options={[...minutes.map((n) => n + "m"), ...Object.keys(everyNames)]}
+          labels={{ ...trAll(everyNames), ...Object.fromEntries(minutes.map((n) => [n + "m", n === 1 ? tr("Every minute") : tr("Every {{n}} minutes", { n })])) }}
           value={value.every}
           onChange={(every) => {
+            // Minutes need no time of day.
+            if (every.endsWith("m")) return update({ every });
             const { on, day, ...rest } = value;
-            const { on: weekly, day: monthly } = newSchedule(every as Schedule["every"]);
-            update({ ...rest, every: every as Schedule["every"], ...(weekly ? { on: weekly } : {}), ...(monthly ? { day: monthly } : {}) });
+            const { on: weekly, day: monthly, ...fresh } = newSchedule(every);
+            update({ ...(value.at ? rest : fresh), every, ...(weekly ? { on: weekly } : {}), ...(monthly ? { day: monthly } : {}) });
           }}
         />
-        <label className={muted + " block min-w-0"}>
+        {value.at && <><label className={muted + " block min-w-0"}>
           {value.every === "hour" ? tr("Time (only the minutes count)") : tr("Time")}
           <input
             type="time"
@@ -52,7 +56,7 @@ export function ScheduleFields({ name, value, update }: { name: string; value: S
           options={["UTC", ...listed.filter((z) => z !== "UTC")]}
           value={value.timezone || "UTC"}
           onChange={(z) => update({ ...value, timezone: z === "UTC" ? undefined : z })}
-        />
+        /></>}
         {value.every === "month" && (
           <Amount
             label={tr("{{name}} day of the month", { name })}

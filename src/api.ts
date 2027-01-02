@@ -1001,10 +1001,30 @@ export interface AgentTemplateStatus {
   outcome?: string;
 }
 
+// Resolve by catalog identity, independent of the user-defined connection name.
+// OpenMeteo's catalog URL relies on an external favicon redirect.
+const integrationIcons = new Map([
+  ["openmeteo-weather", "/integration-icons/openmeteo-weather.png"],
+]);
+
+function withIntegrationIcon<T extends AppSummary | ConnectionInfo>(entry: T): T {
+  const logo = integrationIcons.get("app_slug" in entry ? entry.app_slug : entry.slug);
+  return logo ? { ...entry, logo } : entry;
+}
+
+function withTemplateIcons<T extends AgentTemplate>(template: T): T {
+  if (!template.resolved_logos?.length) return template;
+  const resolved_logos = template.resolved_logos.map((item) => {
+    const icon_url = item.kind === "integration" && integrationIcons.get(item.slug);
+    return icon_url ? { ...item, icon_url } : item;
+  });
+  return { ...template, resolved_logos };
+}
+
 export const agentTemplates = {
-  list: () => request<AgentTemplate[]>("GET", "/agent-templates"),
+  list: () => request<AgentTemplate[]>("GET", "/agent-templates").then(rows => (rows ?? []).map(withTemplateIcons)),
   get: (id: string) =>
-    request<AgentTemplateDetail>("GET", `/agent-templates/${encodeURIComponent(id)}`),
+    request<AgentTemplateDetail>("GET", `/agent-templates/${encodeURIComponent(id)}`).then(withTemplateIcons),
   version: (id: string, version: number) =>
     request<{ template_id: string; version: number; content: AgentTemplateVersionContent }>(
       "GET",
@@ -1637,8 +1657,6 @@ export interface PlatformHelperStatus {
   activated: boolean;
   state: "inactive" | "stopped" | "running";
   provider_configured: boolean;
-  conversations_installed: boolean;
-  conversations_install_id?: number;
   agent?: Agent;
   built_in_integrations?: BuiltInIntegration[];
 }
@@ -1647,10 +1665,7 @@ export const platformHelper = {
   get: () => request<Agent>("GET", "/platform/helper"),
   status: () => request<PlatformHelperStatus>("GET", "/platform/helper/status"),
   ensureDefault: () => request<PlatformHelperStatus>("POST", "/platform/helper/ensure-default", {}),
-  activate: (installConversations = false) =>
-    request<PlatformHelperStatus>("POST", "/platform/helper/activate", {
-      install_conversations: installConversations,
-    }),
+  activate: () => request<PlatformHelperStatus>("POST", "/platform/helper/activate", {}),
   deactivate: () =>
     request<PlatformHelperStatus>("POST", "/platform/helper/deactivate", {}),
   capabilities: () =>
@@ -2359,7 +2374,8 @@ export const integrations = {
     // group metadata alongside.
     if (opts?.collapseGroups) qs.set("group", "1");
     const params = qs.toString() ? `?${qs.toString()}` : "";
-    return request<AppSummary[]>("GET", `/integrations/catalog${params}`);
+    return request<AppSummary[]>("GET", `/integrations/catalog${params}`)
+      .then(rows => (rows ?? []).map(withIntegrationIcon));
   },
 
   // Catalog apps that can back an agent runtime — the replacement for
@@ -2524,7 +2540,7 @@ export const integrations = {
   },
 
   app: (slug: string) =>
-    request<AppDetail>("GET", `/integrations/catalog/${slug}`),
+    request<AppDetail>("GET", `/integrations/catalog/${slug}`).then(withIntegrationIcon),
 
   urlProperties: (slug: string, connectionId: number) =>
     request<{ integration: string; properties: IntegrationURLPropertyStatus[] }>(
@@ -2571,7 +2587,7 @@ export const integrations = {
     return request<ConnectionInfo[]>(
       "GET",
       `/connections${qs ? `?${qs}` : ""}`,
-    );
+    ).then(rows => (rows ?? []).map(withIntegrationIcon));
   },
 
   // Owner-only credential reveal. Returns the decrypted token map for
@@ -2747,7 +2763,7 @@ export const integrations = {
     ),
 
   // Single-connection fetch — used by OAuth-flow polling.
-  get: (id: number) => request<ConnectionInfo>("GET", `/connections/${id}`),
+  get: (id: number) => request<ConnectionInfo>("GET", `/connections/${id}`).then(withIntegrationIcon),
 
   reauth: (id: number) =>
     request<ConnectCreateResponse>(
@@ -2759,7 +2775,7 @@ export const integrations = {
   disconnect: (id: number) => request<any>("DELETE", `/connections/${id}`),
 
   rename: (id: number, name: string) =>
-    request<ConnectionInfo>("PATCH", `/connections/${id}`, { name }),
+    request<ConnectionInfo>("PATCH", `/connections/${id}`, { name }).then(withIntegrationIcon),
 
   tools: (id: number) =>
     request<
@@ -5488,9 +5504,48 @@ export interface SystemPreview {
   warnings?: string[];
   problems?: string[];
 }
-export type SystemInput = { document: string } | { restore: number };
+export interface ApprovalAccess {
+  target_kind?: "app" | "connection";
+  target_id?: number;
+  saved_permission?: {scope: "conversation" | "until" | "project"; any_arguments: boolean; expires?: string};
+}
+export interface AccessEdit {
+  revoke?: string;
+  review?: import("./pages/settings/systemTypes").ToolReview;
+  remember?: {id:string; scope:"conversation"|"until"|"project"; expires?:string; any_arguments?:boolean};
+  agent_id: number;
+  install_id?: number;
+  connection_id?: number;
+  remove?: boolean;
+  default?: "allow" | "ask" | "deny";
+  approver?: string;
+  rules?: { permission: string; resource: string; effect: "allow" | "ask" | "deny" | "inherit" }[];
+}
+export type SystemInput = { document: string } | { restore: number } | { access: AccessEdit[]; base: number };
 const systemPath = (id: string) => `/projects/${encodeURIComponent(id)}/system`;
+export interface OperatorUpload { filename: string; mimeType: string; data: string }
+export interface ChatSummary {agent_id:number; last_message_at?:string; collaborators?:string[]; active?:boolean; conversation:string; title:string; archived:boolean; unread:number}
+export type AttentionAlert = {kind: "agent" | "connection" | "app"; id:number; name:string};
+export type InboxNews = {
+  interactions: Interaction[];
+  read?: Record<string,boolean>;
+  dismissed?: Record<string,boolean>;
+  names?: Record<number,string>;
+  icons?: Record<number,string>;
+  titles?: Record<number,Record<string,string>>;
+  unread?: Record<number,number>;
+  problems?: WorkItem[];
+  can_open_work?: boolean;
+};
+export type InboxRequests = {requests:Interaction[]; proposals?:Interaction[]; alerts?:AttentionAlert[]};
 export interface Interaction {
+  install_id?: number;
+  data?: Record<string, unknown>;
+  user_id?:number;
+  can_answer?: boolean;
+  tracked_work_id?: string;
+  work_only?: boolean;
+  work_status?: WorkItem["status"];
   sender_id?: number;
   recipient_id?: number;
   id: string;
@@ -5508,12 +5563,13 @@ export interface Interaction {
   problem?: string;
   created_at: string;
   updated_at: string;
-  steps?: {time: string; type: string; name?: string; success?: boolean}[];
+  steps?: {time: string; type: string; name?: string; success?: boolean; span_id?:string; reason?:string; reason_source?:string}[];
   title?: string;
   due?: string;
   choices?: string[];
   /** One exact tool call that waits for the owner. */
-  approval?: {capability: string; tool: string; arguments?: Record<string, unknown>};
+  approval?: ApprovalAccess & {rememberable?:boolean; allow_any_arguments?:boolean; thread_scope?:string; review_agent?:string; advisory?:boolean; recommendation?:string; reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
+  work_id?: string;
   decision?: "approve" | "reject";
   /** The suggested answer that the owner chose. */
   choice?: string;
@@ -5521,26 +5577,54 @@ export interface Interaction {
   app?: string;
   /** The time trigger that sent this message. */
   trigger?: string;
+  /** What the message belongs to, such as customer=42. */
+  conversation?: string;
+  urgent?: boolean;
+  expires_at?: string;
+  /** The group that was asked. One of its agents got the message. */
+  group?: string;
   files?: MessageFile[];
 }
 export interface MessageFile { ref: string; filename: string; mimeType: string; size: number }
 export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
-/** A delegation or accepted work. Its id is the id of the interaction. */
+type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
+export interface ApprovalRecord extends ApprovalAccess {
+  reason?:string;
+  conversation?:string; agent_id?:number; trace_id?:string;
+  work_id?: string; decided_by?: number; id: string; agent: string; approver: string; capability: string; tool: string;
+  status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;
+  remembered_calls?: number; last_remembered_at?: string;
+}
+/** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {
+  blocked_by?: "approval" | "question";
+  trigger?: string;
+  conversation?:string;
+  install_id?: number;
+  source_id?: string;
+  events?: {action: string; user_id?: number; by: string; note?: string; at: string}[];
   id: string; trace_id: string; parent_id?: string; title: string; instructions?: string;
   owner: string; owner_id?: number; requester: string; requester_id?: number;
   status: "open" | "working" | "waiting" | "done" | "failed" | "cancelled";
   waiting?: string; until?: string; due?: string; overdue?: boolean; problem?: string; result?: string;
   /** Files that came with the work, and files of the result. */
   files?: MessageFile[]; result_files?: MessageFile[];
+  /** The structured part of the result. */
+  data?: Record<string, unknown>;
   /** The latest updates, oldest first. */
   progress?: {message?: string; done?: number; total?: number; created_at: string}[];
   created_at: string; updated_at: string;
 }
-export interface WorkUpdate { id: string; action: "cancel" | "due"; reason?: string; due?: string }
+export type WorkUpdate =
+  | { action: "create"; key: string; source_id?: string; uploads?: OperatorUpload[]; title: string; message?: string; agent?: string; due?: string }
+  | { id: string; action: "assign"; agent: string }
+  | { id: string; action: "finish" | "cancel" | "reopen"; reason: string; agent?: string }
+  | { id: string; action: "due"; due?: string }
 /** A time trigger as it runs now. */
 export interface ScheduleStatus {
+  title?: string;
+  schedule?: import("./pages/settings/systemTypes").Schedule;
   trigger: string; agent: string; paused?: boolean; next_at?: string; last_at?: string; skipped_at?: string;
 }
 export interface BudgetStatus {
@@ -5672,24 +5756,47 @@ export const projectSystems = {
   cancelSimulation: (id:string,run:string) => request<SimulationRun>("POST",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/cancel",{}),
   compareSimulations: (id:string,run:string,base:string) => request<SimulationComparison>("GET",systemPath(id)+"/simulations/"+encodeURIComponent(run)+"/compare?with="+encodeURIComponent(base)),
   runtime: (id: string) => request<SystemRuntime>("GET", systemPath(id) + "/runtime"),
-  work: (id: string, {open, before}: {open?: boolean; before?: string} = {}) => {
-    const q = new URLSearchParams({...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
+  work: (id: string, {open, before, agent, attention, status, owner, timed}: {status?: string; owner?: number; timed?: boolean; open?: boolean; before?: string; agent?: string; attention?: boolean} = {}) => {
+    const q = new URLSearchParams({...(owner ? {owner:String(owner)} : {}), ...(timed ? {timed:"1"} : {}), ...(status ? {status} : {}), ...(agent ? {agent} : {}), ...(attention ? {attention:"1"} : {}), ...(open ? {open: "1"} : {}), ...(before ? {before} : {})});
     return request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work" + (q.size ? "?" + q : ""));
   },
+  workItem: (id: string, item: string) => request<{items: WorkItem[]; next?: string}>("GET", systemPath(id) + "/work?id=" + encodeURIComponent(item)),
+  approvals: (id: string, before?:string) => request<{approvals: ApprovalRecord[]; next?:string}>("GET", systemPath(id) + "/approvals" + (before ? "?before="+encodeURIComponent(before) : "")),
   updateWork: (id: string, input: WorkUpdate) => request<WorkItem>("POST", systemPath(id) + "/work", input),
   /** What waits for an answer of the project owner. */
-  requests: (id: string) => request<{requests: Interaction[]}>("GET", systemPath(id) + "/requests"),
+  answers: (id:string, before="")=>request<{items:{question:Interaction;answer:Interaction}[];next?:string}>("GET",systemPath(id)+"/requests?answered=1&closed=1&after="+encodeURIComponent(before)),
+  requests: async (id: string): Promise<InboxRequests> => {
+    const out: InboxRequests = {requests:[]};
+    let after: string | undefined;
+    do {
+      const page: InboxRequests & {next?:string} = await request("GET", systemPath(id) + "/requests" + (after ? "?after=" + encodeURIComponent(after) : "?attention=1"));
+      if (!after) { out.proposals=page.proposals; out.alerts=page.alerts; }
+      out.requests.push(...(page.requests ?? []));
+      after = page.next;
+    } while (after);
+    return out;
+  },
+  reviewProposal: (id:string, message:string, review:{action:"dismiss"|"reopen"; version:number; values?:Record<string,string>}) =>
+    request<Interaction>("POST", systemPath(id) + "/requests", {id:message,review}),
+  dismissQuestion: (id:string, message:string) => request<Interaction>("POST", systemPath(id) + "/requests", {id:message,dismiss:true}),
   answer: (id: string, input: {id: string; message?: string; decision?: "approve" | "reject"}) => request<Interaction>("POST", systemPath(id) + "/requests", input),
   /** What agents told the owner while nobody waited for it. */
-  news: (id: string) => request<{interactions: Interaction[]}>("GET", systemPath(id) + "/news"),
+  news: (id: string) => request<InboxNews>("GET", systemPath(id) + "/news?inbox=1"),
+  acknowledge: (id:string,message:string,options:{dismiss?:boolean;request?:boolean}={}) => request("POST",systemPath(id)+"/news",{id:message,...options}),
   schedules: (id: string) => request<{schedules: ScheduleStatus[]}>("GET", systemPath(id) + "/schedules"),
   runTrigger: (id: string, trigger: string) => request<Interaction>("POST", systemPath(id) + "/schedules", {trigger}),
   budgets: (id: string) => request<{budgets: BudgetStatus[]}>("GET", systemPath(id) + "/budgets"),
-  interactions: (id: string, trace = "", before = "", mineWith?: number) => request<InteractionHistory>(
+  chatPreview: (id: string, agent: number, conversation: string) =>
+    request<Record<string, string>>("GET", systemPath(id) + "/conversations?" +
+      new URLSearchParams({ agent_id: String(agent), preview: "1", conversation })),
+  conversations: (id:string, agent:number|"all", q="") => request<ChatSummary[]>("GET",systemPath(id)+"/conversations?"+new URLSearchParams({agent_id:String(agent),q})),
+  changeConversation: (id:string, agent:number, change:{action:"create"|"rename"|"archive"|"restore"|"read"|"stop"|"clear"|"delete"; confirm?:boolean; conversation?:string; title?:string; message?:string}) =>
+    request<{conversation:string}>("POST",systemPath(id)+"/conversations?agent_id="+agent,change),
+  interactions: (id: string, trace = "", before = "", mineWith?: number, conversation?:string) => request<InteractionHistory>(
     "GET", systemPath(id) + "/interactions?" + new URLSearchParams({trace_id: trace, before,
-      ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1"})})),
-  receive: (id: string, key: string, target: {agent: string; interface?: never} | {interface: string; agent?: never}, message: string, expectedAgent?: number) => request<Interaction>("POST",
-    systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message}),
+      ...(mineWith === undefined ? {} : {agent_id: String(mineWith), mine: "1", conversation:conversation || (trace ? "" : "default")})})),
+  receive: (id: string, key: string, target: ({agent: string; interface?: never} | {interface: string; agent?: never}) & {conversation?:string}, message: string, expectedAgent?: number, uploads?: OperatorUpload[]) => request<Interaction>("POST",
+    systemPath(id) + "/interactions" + (expectedAgent === undefined ? "" : "?agent_id=" + expectedAgent), {action: "receive", key, ...target, message, uploads}),
   get: (id: string, version?: number) =>
     request<SystemSnapshot>("GET", systemPath(id) + (version ? `/versions/${version}` : "")),
   versions: (id: string) => request<SystemRevision[]>("GET", systemPath(id) + "/versions"),

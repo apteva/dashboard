@@ -5,7 +5,7 @@ export const behaviorDescriptions: Record<RunMode, string> = {
   cautious: "Asks before making changes. Reading within scope, saving requested system proposal drafts and replying to the requester need no approval.",
   learn: "Asks before unfamiliar uses of tools, including reads. Inspecting the project’s agent system, saving requested proposal drafts and replying to the requester need no approval.",
 };
-export const behaviorExplanation = "These choices add behavior instructions; they do not enforce approval gates.";
+export const behaviorExplanation = "Agent access suggests this preset for new assignments. Review existing access under Permissions. Other tools follow behavior instructions.";
 
 
 export const defaultProactivity = 25;

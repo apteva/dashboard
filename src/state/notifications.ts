@@ -28,7 +28,7 @@ export interface Notification {
   latestId: number;
   /** Optional click target. Layout-agnostic — consumers route on it. */
   ref?:
-    | { kind: "app-notification"; notificationId: number; url: string }
+    | { kind: "app-notification"; project?:string; notificationId: number; url: string; requestId?:string; inApp?:boolean; tab?:boolean }
     | { kind: "instance-chat"; instanceId: number }
     | { kind: "inbox"; messageId: number; inboxKind: "approval" | "report" | "alert" };
 }

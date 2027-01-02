@@ -16,6 +16,13 @@ describe("dashboard theme contracts", () => {
     expect(css).toContain("--color-recurring: var(--recurring);");
   });
 
+  test("dropdowns use the active palette and native forced-color indicators", () => {
+    const css = source("./index.css");
+    const rule = css.match(/@media \(forced-colors: none\)\s*\{\s*:where\(select[^{}]+\{([^}]+)\}/)?.[1];
+    expect(rule).toContain("var(--text-muted)");
+    expect(rule).not.toContain("currentColor");
+  });
+
   test("does not use the undefined danger alias in Settings", () => {
     expect(source("./pages/Settings.tsx")).not.toMatch(/\b(?:text|bg|border)-danger\b/);
   });

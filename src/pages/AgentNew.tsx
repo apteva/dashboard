@@ -122,9 +122,7 @@ export const INITIAL: WizardState = {
   mode: "learn",
   proactivity: defaultProactivity,
   unconscious: true,
-  // Replacement default: the conversations app owns the conversation
-  // surface now, so new agents skip the legacy channels/agent-output
-  // MCPs. Explicit opt-in remains possible from the agent detail page.
+  // Native Chat needs no app bindings or legacy channel tools.
   includeChannels: false,
   boundAppInstallIDs: new Set<number>(),
   boundConnectionIDs: new Set<number>(),
@@ -152,7 +150,7 @@ function defaultAppAccessDraft(): AppAccessDraft {
 export function defaultAgentAppInstallIDs(rows: AppRow[]): Set<number> {
   return new Set(
     rows
-      .filter((app) => app.status === "running" && app.default_for_new_agents)
+      .filter((app) => app.name !== "conversations" && app.status === "running" && app.default_for_new_agents)
       .map((app) => app.install_id),
   );
 }
@@ -1233,7 +1231,7 @@ export function SetupStep({
       name={c.app_name || c.app_slug}
       size="md"
       framed={false}
-      className="rounded-md bg-white text-gray-800"
+      className="rounded-md text-accent"
     />
   );
 
@@ -1543,7 +1541,7 @@ export function SetupStep({
                     name={names || "Integration"}
                     size="md"
                     framed={false}
-                    className="rounded-md bg-white text-gray-800"
+                    className="rounded-md text-accent"
                   />
                   <h4 className="text-sm font-semibold text-text">
                     {names || requirement.role || "Integration"}
@@ -1771,7 +1769,7 @@ export function SetupStep({
                     name={app.name}
                     size="md"
                     framed={false}
-                    className="rounded-md bg-white text-gray-800"
+                    className="rounded-md text-accent"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold text-text">
@@ -2165,7 +2163,7 @@ function LogoPill({ logo, isApp }: { logo: import("../api").TemplateLogo; isApp:
         size="sm"
         framed={isApp}
         decorative={false}
-        className={isApp ? "text-accent" : "rounded-md bg-white text-gray-800"}
+        className={isApp ? "text-accent" : "rounded-md text-accent"}
       />
     </span>
   );

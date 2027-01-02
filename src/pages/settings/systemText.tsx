@@ -10,6 +10,29 @@ export function tr(text: string, values?: Record<string, string | number>): stri
 export const trAll = <T extends string>(map: Record<T, string>) =>
   Object.fromEntries(Object.entries<string>(map).map(([k, v]) => [k, tr(v)])) as Record<T, string>;
 
+const workStatusNames: Record<string, string> = {
+  open: "Not started",
+  working: "In progress",
+  waiting: "Waiting",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+export const workStatusName = (status: string) => tr(workStatusNames[status] ?? status);
+
+const senderNames: Record<string, string> = {
+  "@user": "User",
+  "@operator": "User", // The same in older messages.
+  "@owner": "Owner",
+  "@app": "App",
+  "@event": "Event",
+  "@schedule": "Schedule",
+  "@system": "Apteva",
+};
+/** Who sent or got a message, if it is no agent: a fixed name, or a person such as @anna. */
+export const senderName = (key: string) => /^helper:\d+$/.test(key) ? tr("Apteva Helper") : (senderNames[key] ? tr(senderNames[key]) : key);
+export const isUser = (key: string) => senderNames[key] === "User";
+
 const modeNames: Record<string, string> = {
   scripted: "Routing check",
   simulated: "Simulated",

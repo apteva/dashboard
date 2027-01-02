@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName } from "../utils/agentCapabilities";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 import { AppIcon } from "@apteva/ui-kit";
 import { useState, useEffect } from "react";
@@ -66,7 +67,7 @@ export function MCPPanel({ instanceId, running }: Props) {
   // For the picker we hide rows that are already attached, by name,
   // and rows that are clearly not wirable (no proxy_config).
   const attachedNames = new Set(attached.map((s) => s.name));
-  const visibleAttached = attached.filter((s) => !HIDDEN_SYSTEM_MCP_NAMES.has(s.name));
+  const visibleAttached = attached.filter((s) => isVisibleCapabilityName(s.name) && !HIDDEN_SYSTEM_MCP_NAMES.has(s.name));
   const attachable = inventory.filter(
     (s) => !!s.proxy_config && !attachedNames.has(s.proxy_config.name),
   );
@@ -102,7 +103,7 @@ export function MCPPanel({ instanceId, running }: Props) {
     <div className="px-4 py-3 border-b border-border">
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-text-muted font-bold uppercase tracking-wide text-[10px]">
-          MCP Servers ({attached.length})
+          MCP Servers ({visibleAttached.length})
         </h3>
         <button
           onClick={() => setPicker(true)}

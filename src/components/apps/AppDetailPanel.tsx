@@ -1,3 +1,4 @@
+import { AgentAccess } from "../AgentAccess";
 import { AppDeploymentPanel } from "./AppDeploymentPanel";
 import { GuidedAppSetup } from "./GuidedAppSetup";
 // Side panel that slides in from the right when a marketplace or
@@ -395,7 +396,7 @@ function FlatBody({ view }: { view: View }) {
   );
 }
 
-type TabKey = "overview" | "bindings" | "settings" | "imports" | "tools" | "deployment";
+type TabKey = "access" | "overview" | "bindings" | "settings" | "imports" | "tools" | "deployment";
 
 // TabbedBody — installed-mode render. Bindings and Settings each get
 // their own tab so they can spread out without competing with the
@@ -429,6 +430,7 @@ function TabbedBody({ view, onAgentDefaultChanged, onExitGuard, initialTab }: { 
   const showImports = !!view.imports?.sources?.length || importOffers > 0;
   const tabs: { key: TabKey; label: string; visible: boolean }[] = [
     { key: "overview", label: "Overview", visible: true },
+    { key: "access", label: "Agent access", visible: !!view.installId && !!importProject },
     { key: "deployment", label: "Deployment", visible: view.installId !== undefined && view.installId > 0 },
     { key: "bindings", label: "Setup & connections", visible: !!showBindings },
     { key: "settings", label: "Advanced", visible: view.installId !== undefined },
@@ -459,6 +461,9 @@ function TabbedBody({ view, onAgentDefaultChanged, onExitGuard, initialTab }: { 
         ))}
       </div>
       <div className="flex-1 overflow-y-auto px-6 py-6 space-y-7">
+        {active === "access" && view.installId !== undefined && importProject && (
+          <AgentAccess projectId={importProject} resource={{type:"app", name:view.name, id:view.installId, scope:view.projectId ? "project" : "global"}} />
+        )}
         {active === "deployment" && view.installId !== undefined && <AppDeploymentPanel installId={view.installId} projectId={view.projectId} />}
         {active === "overview" && (
           <OverviewTab view={view} onAgentDefaultChanged={onAgentDefaultChanged} />

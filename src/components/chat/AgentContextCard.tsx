@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName } from "../../utils/agentCapabilities";
 import { clearVisibleInterval, setVisibleInterval } from "../../utils/visibleInterval";
 // Right-pane summary of the focused agent — gives the operator
 // situational awareness without leaving the chat.
@@ -62,7 +63,7 @@ export function AgentContextCard({ instance, chatId }: Props) {
         setThreads(t);
         if (cfg) {
           if (cfg.directive !== undefined) setDirective(cfg.directive);
-          setMcpServers(cfg.mcp_servers || []);
+          setMcpServers((cfg.mcp_servers || []).filter(server => isVisibleCapabilityName(server.name)));
         }
       });
     };

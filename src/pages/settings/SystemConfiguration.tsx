@@ -1,3 +1,4 @@
+import { ReviewFields } from "../../components/PermissionReview";
 import { useState } from "react";
 import { QualityFields } from "./SystemQuality";
 import { Bot, Users, LayoutTemplate, Blocks, ShieldCheck, Zap } from "lucide-react";
@@ -259,13 +260,21 @@ function BudgetFields({ value, update }: { value?: Budget; update: (b: Budget | 
 }
 
 /** What an agent may do with one capability. Rules with other permissions stay. */
+/** People by their address, with the name to show. */
+const peopleNames = (doc: System) =>
+  Object.fromEntries(Object.entries(doc.people ?? {}).map(([k, p]) => ["@" + k, p.name || k]));
+
 function Access({
+  agents,
   name,
   value,
+  people,
   update,
 }: {
   name: string;
+  agents:Record<string,string>;
   value?: PermissionSet;
+  people: Record<string, string>;
   update: (p: PermissionSet) => void;
 }) {
   const current: PermissionSet = value ?? { default: "allow" };
@@ -283,6 +292,7 @@ function Access({
   return (
     <div className="space-y-3 border-t border-border pt-3">
       <strong className="text-sm">{name}</strong>
+      <ReviewFields agents={agents} value={current.review} locked={rules.some(r=>r.permission==="tool"&&r.resource==="*"&&r.effect!=="allow")} update={review=>update({...current,review})}/>
       <div className={grid}>
         <Field
           label={tr("{{name}} access", { name })}
@@ -303,6 +313,15 @@ function Access({
           values={tools("deny")}
           update={(names) => setTools("deny", names)}
         />
+        {(keys(people).length > 0 || current.approver) && (
+          <Field
+            label={tr("{{name}}: who approves", { name })}
+            options={["@owner", ...keys(people)]}
+            labels={{ "@owner": tr("Owner"), ...people }}
+            value={current.approver || "@owner"}
+            onChange={(who) => update({ ...current, approver: who === "@owner" ? undefined : who })}
+          />
+        )}
       </div>
       {others > 0 && <p className={muted}>{tr("{{n}} more rules are under View definition.", { n: others })}</p>}
     </div>
@@ -426,6 +445,8 @@ function AgentRole({ doc, edit, agentKey: key }: Props & { agentKey: string }) {
                 key={k}
                 name={k}
                 value={agent.permissions?.[k]}
+                agents={Object.fromEntries(Object.entries(doc.agents).filter(([id])=>id!==key).map(([id,a])=>[id,a.name||id]))}
+                people={peopleNames(doc)}
                 update={(p) => update({ permissions: { ...agent.permissions, [k]: p } })}
               />
             ))}
@@ -469,6 +490,13 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
             value={doc.policies?.communication ?? "deny"}
             options={["deny", "allow"]}
             onChange={(communication) => patchPolicies({ communication: communication as "deny" | "allow" })}
+          />
+          <Amount
+            label="Maximum simultaneous turns"
+            placeholder="No limit"
+            min={1}
+            value={doc.policies?.parallel}
+            update={(parallel) => patchPolicies({ parallel })}
           />
           <Amount
             label="Maximum agents"
@@ -525,30 +553,23 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
       </Section>
       <Section title="Triggers" icon={Zap} description={count(keys(doc.triggers).length, "trigger")}>
         <p className={muted}>
-          {tr("A trigger sends a message at fixed times or an app event to an agent. It does not change how often the agent works by itself. Create webhooks of a connection on the page of the agent.")}
+          {tr("A trigger sends a message at fixed times or an app event to an agent. It does not change how often the agent works by itself. A service that does not register webhooks by itself needs the address of the trigger, which the page of the agent shows.")}
         </p>
         {Object.entries(doc.triggers ?? {}).map(([k, t]) => {
           const set = (patch: Partial<Trigger>) =>
             edit({ ...doc, triggers: { ...doc.triggers, [k]: { ...t, ...patch } } });
-          const isApp = !!t.schedule || (doc.bindings?.capabilities?.[t.capability ?? ""]?.type ?? "app") === "app";
           return (
             <div key={k} className="space-y-3 border-t border-border pt-3">
               <strong className="text-sm">{t.description || k}</strong>
               <div className={settingsGrid}>
                 <Field
                   label={tr("{{name}} agent", { name: k })}
-                  options={agents}
+                  options={[...agents, ...keys(doc.groups)]}
                   labels={names}
                   value={t.agent}
                   onChange={(agent) => set({ agent })}
                 />
-                {t.schedule ? (
-                  <Field
-                    label={tr("{{name}} task name (optional)", { name: k })}
-                    value={t.title}
-                    onChange={(title) => set({ title: title || undefined })}
-                  />
-                ) : (
+                {!t.schedule && (
                   <>
                     <Field
                       label={tr("{{name}} source", { name: k })}
@@ -562,18 +583,43 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
                       values={t.events ?? []}
                       update={(events) => set({ events })}
                     />
+                    <Field
+                      label={tr("{{name}}: one conversation per (optional)", { name: k })}
+                      placeholder="customer"
+                      value={t.conversation}
+                      onChange={(conversation) => set({ conversation: conversation || undefined, conversation_name: conversation ? t.conversation_name : undefined })}
+                    />
+                    {t.conversation && (
+                      <Field
+                        label={tr("Conversation namespace for {{name}}", { name: k })}
+                        placeholder={t.conversation}
+                        value={t.conversation_name}
+                        onChange={(value) => set({ conversation_name: value || undefined })}
+                      />
+                    )}
                   </>
                 )}
+                <Field
+                  label={tr("{{name}} task name (optional)", { name: k })}
+                  value={t.title}
+                  onChange={(title) => set({ title: title || undefined })}
+                />
+                <Field
+                  label={tr("{{name}}: of use for (optional)", { name: k })}
+                  placeholder="2h"
+                  value={t.expires}
+                  onChange={(expires) => set({ expires: expires || undefined })}
+                />
               </div>
+              <Field
+                label={tr("{{name}} message", { name: k })}
+                placeholder={t.schedule ? "What should the agent do at this time?" : undefined}
+                multi
+                value={t.message}
+                onChange={(message) => set({ message: message || (t.schedule ? "" : undefined) })}
+              />
               {t.schedule && (
                 <>
-                  <Field
-                    label={tr("{{name}} message", { name: k })}
-                    placeholder="What should the agent do at this time?"
-                    multi
-                    value={t.message}
-                    onChange={(message) => set({ message })}
-                  />
                   <ScheduleFields name={k} value={t.schedule} update={(schedule) => set({ schedule })} />
                   <p className={muted}>
                     {tr("With a task name each message is a work item. A time is skipped while the last one is still open.")}
@@ -591,14 +637,21 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
                   />
                   {tr("Active")}
                 </label>
-                {isApp && (
-                  <button
-                    className={button}
-                    onClick={() => edit({ ...doc, triggers: omitKey(doc.triggers, k) })}
-                  >
-                    {tr("Remove {{name}}", { name: k })}
-                  </button>
-                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-accent"
+                    checked={!!t.urgent}
+                    onChange={(e) => set({ urgent: e.target.checked || undefined })}
+                  />
+                  {tr("Urgent")}
+                </label>
+                <button
+                  className={button}
+                  onClick={() => edit({ ...doc, triggers: omitKey(doc.triggers, k) })}
+                >
+                  {tr("Remove {{name}}", { name: k })}
+                </button>
                 {t.match && <span className={muted}>{tr("Only when: {{match}}", { match: JSON.stringify(t.match) })}</span>}
               </div>
             </div>
@@ -614,7 +667,7 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
           />
         )}
         {!keys(doc.capabilities).length && (
-          <p className={muted}>{tr("To react to app events, add an app under App and model bindings first.")}</p>
+          <p className={muted}>{tr("Install a project app to make its events available.")}</p>
         )}
         {agents.length > 0 && keys(doc.capabilities).length > 0 && (
           <AddKey
@@ -633,13 +686,17 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
         )}
       </Section>
       <Section title="Groups" icon={Users} description={count(keys(doc.groups).length, "group")}>
-        {Object.entries(doc.groups ?? {}).map(([k, g]) => (
+        {Object.entries(doc.groups ?? {}).map(([k, g]) => g.member ? (
+          <p key={k} className={muted}>
+            {tr("{{name}}: {{n}} agents that are alike. Change their number with count under View definition.", { name: k, n: g.agents.length })}
+          </p>
+        ) : (
           <Choices
             key={k}
             label={tr("Group {{name}}", { name: k })}
             options={agents}
             values={g.agents}
-            update={(agents) => edit({ ...doc, groups: { ...doc.groups, [k]: { agents } } })}
+            update={(agents) => edit({ ...doc, groups: { ...doc.groups, [k]: { ...g, agents } } })}
           />
         ))}
         {agents.length > 0 && (
@@ -651,6 +708,38 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
             }
           />
         )}
+      </Section>
+      <Section title="People" icon={Users} description={tr("Others than you that agents can write to")}>
+        <p className={muted}>
+          {tr("Agents write to them as @name. You answer for everybody without an account in this project.")}
+        </p>
+        {Object.entries(doc.people ?? {}).map(([k, p]) => {
+          const accounts = doc.bindings?.people ?? {};
+          const setPeople = (people: System["people"], accounts: NonNullable<System["bindings"]>["people"]) =>
+            edit({ ...doc, people, bindings: { ...doc.bindings, people: accounts } });
+          return (
+            <div key={k} className={settingsGrid}>
+              <Field
+                label={tr("{{name}} name", { name: "@" + k })}
+                value={p.name}
+                onChange={(name) => setPeople({ ...doc.people, [k]: { ...p, name: name || undefined } }, accounts)}
+              />
+              <Field
+                label={tr("{{name}} email of the account", { name: "@" + k })}
+                value={accounts[k]?.email}
+                onChange={(email) => setPeople(doc.people, email ? { ...accounts, [k]: { email } } : omitKey(accounts, k))}
+              />
+              <button className={button} onClick={() => setPeople(omitKey(doc.people, k), omitKey(accounts, k))}>
+                {tr("Remove {{name}}", { name: "@" + k })}
+              </button>
+            </div>
+          );
+        })}
+        <AddKey
+          label="Person"
+          existing={keys(doc.people)}
+          add={(k) => edit({ ...doc, people: { ...doc.people, [k]: {} } })}
+        />
       </Section>
       <Section title="Named interfaces" icon={Blocks} description="Optional addresses for external callers">
         {Object.entries(doc.interfaces ?? {}).map(([k, x]) => (
@@ -707,12 +796,16 @@ export function TeamConfiguration({ doc, edit, projectId }: Props & Live) {
         }
       >
         <p className={muted}>
-          {tr("Reference installed apps and authorized connections by name. Credentials stay in the project.")}
+          {tr("Project apps and integrations appear automatically. Choose Agent access in Apps or Integrations to assign them. Credentials stay in the project.")}
         </p>
         {keys(doc.capabilities).map((k) => {
           const b = doc.bindings?.capabilities?.[k] ?? ({ type: "app", name: k } as Binding);
+          const assigned = keys(doc.agents).filter(agent => doc.agents[agent].capabilities?.includes(k));
           return (
             <div key={k} className={settingsGrid}>
+              <p className={`col-span-full ${muted}`}>
+                <strong>{b.name}</strong> · {assigned.length ? assigned.map(agent => doc.agents[agent].name || agent).join(", ") : tr("Unassigned")}
+              </p>
               <Field
                 label={tr("{{name}} binding", { name: k })}
                 options={["app", "connection"]}

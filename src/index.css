@@ -611,18 +611,26 @@ input[type="range"]:disabled {
   color-scheme: light;
 }
 
-/* Select dropdowns — chevron color follows text-muted via CSS vars
- * so the indicator stays readable on light + dark surfaces. */
 select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px;
-  padding-right: 30px;
-  cursor: pointer;
   color: var(--text);
+}
+
+/* Hosted panels often set background and padding shorthands. Protect just
+ * the chevron and its space so those rules can't erase it. Custom controls
+ * can opt out with appearance-none. Keep native indicators in forced colors. */
+@media (forced-colors: none) {
+  :where(select:not([multiple], .appearance-none):is(:not([size]), [size="0"], [size="1"])) {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image:
+      linear-gradient(45deg, transparent 35%, var(--text-muted) 43% 57%, transparent 65%),
+      linear-gradient(135deg, transparent 35%, var(--text-muted) 43% 57%, transparent 65%) !important;
+    background-repeat: no-repeat !important;
+    background-position: right 15px center, right 9px center !important;
+    background-size: 6px 6px !important;
+    padding-right: 30px !important;
+    cursor: pointer;
+  }
 }
 
 /* Tool call breathing animation */
@@ -746,6 +754,54 @@ select {
   background: transparent;
 }
 
+/* Keep the reading column aligned with the composer while the scroll
+ * area reaches the edge of the full Chat pane. */
+.chat-pane {
+  --chat-column: 45rem;
+  --chat-gutter: 0.75rem;
+  --chat-inset: max(var(--chat-gutter), (100% - var(--chat-column)) / 2);
+}
+@media (min-width: 48rem) {
+  .chat-pane { --chat-gutter: 1.5rem; }
+}
+@media (min-width: 64rem) {
+  .chat-pane { --chat-column: 50rem; }
+}
+.chat-pane > :not(.chat-history) {
+  margin-inline: var(--chat-inset);
+}
+.chat-pane .chat-log {
+  --chat-thumb: color-mix(in srgb, var(--text) 10%, transparent);
+  padding-inline: var(--chat-inset);
+  scrollbar-gutter: stable;
+}
+@supports selector(::-webkit-scrollbar) {
+  .chat-pane .chat-log {
+    --chat-track: 8px;
+    padding-inline-end: calc(var(--chat-inset) - var(--chat-track));
+  }
+  .chat-pane .chat-log::-webkit-scrollbar {
+    width: var(--chat-track);
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--chat-thumb) padding-box;
+  }
+  .chat-pane .chat-log::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--text) 32%, transparent);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .chat-pane .chat-log {
+    scrollbar-width: thin;
+    scrollbar-color: var(--chat-thumb) transparent;
+  }
+}
+
 /* Chat markdown rendering. Ordinary prose stays compact, while headings and
  * post-list sections retain enough separation to scan like ChatGPT/Codex. */
 .chat-md > *:first-child { margin-top: 0; }
@@ -848,3 +904,24 @@ select {
 [data-widget-cell] > [data-app-contribution] > [data-app-host] > :only-child {
   flex: 1 0 auto;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-hint {
+    animation: sidebar-hint-in 120ms ease-out 90ms backwards;
+  }
+  @keyframes sidebar-hint-in {
+    from { opacity: 0; transform: translateX(-4px); }
+  }
+  [data-sidebar-hint] > svg {
+    transition: transform 140ms ease-out;
+  }
+  [data-sidebar-hint]:is(:hover, :focus-visible) > svg {
+    transform: scale(1.1);
+  }
+}
+
+.chat-md :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) { color: var(--accent); }
+.chat-md :is(.hljs-string, .hljs-attr, .hljs-title) { color: var(--green); }
+.chat-md .hljs-comment { color: var(--text-muted); font-style: italic; }
+.chat-md .hljs-number { color: var(--blue); }
+.chat-md ol { margin-left: 2.5rem; }

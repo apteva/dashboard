@@ -1,3 +1,4 @@
+import { isVisibleCapabilityName, localMCPRowID } from "../utils/agentCapabilities";
 import { BuiltinGlyph, builtinLabel } from "./ProviderBuiltins";
 import { AppIcon } from "@apteva/ui-kit";
 import { useMemo } from "react";
@@ -48,14 +49,16 @@ export function agentCardCapabilities(
   };
   for (const server of attached) {
     const name = normalized(server.name);
+    if (!isVisibleCapabilityName(name)) continue;
     if (name === "apteva-server") {
       add({ key: "mcp:apteva-server", name: "Apteva Server", kind: "mcp", src: "/apteva-server.svg", iconStyle: "monochrome" });
       continue;
     }
-    const row = catalog.inventory.find((candidate) =>
-      (server.url && (candidate.proxy_config?.url === server.url || candidate.url === server.url))
-      || normalized(candidate.proxy_config?.name || candidate.name) === name,
-    );
+    const rowID = localMCPRowID(server.url);
+    const row = rowID
+      ? catalog.inventory.find(candidate => candidate.id === rowID)
+      : catalog.inventory.find(candidate => server.url && (candidate.proxy_config?.url === server.url || candidate.url === server.url))
+        ?? catalog.inventory.find(candidate => normalized(candidate.proxy_config?.name || candidate.name) === name);
     const installId = installIdFromURL(server.url) || row?.owner_app_install_id || 0;
     const slug = normalized(appSlugFromURL(server.url));
     // A project install can have the same slug as a shared install.
@@ -108,7 +111,7 @@ export function AgentCapabilityIcons({ attached, skills, catalog, compact = fals
           className={`${compact && index > 0 ? "hidden sm:inline-flex" : "inline-flex"} h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-bg-input text-accent`}>
           {capability.builtinName ? <BuiltinGlyph name={capability.builtinName} /> : capability.src
             ? <AppIcon src={capability.src} iconStyle={capability.iconStyle} name={capability.name} size="sm"
-                framed={false} className={capability.kind === "integration" ? "rounded bg-white text-gray-800" : "rounded"} />
+                framed={false} className="rounded" />
             : capability.kind === "skill" ? <span aria-hidden="true" className="text-sm">✦</span>
               : <span aria-hidden="true" className="text-xs font-bold">{capability.name.slice(0, 1).toUpperCase()}</span>}
         </span>)}

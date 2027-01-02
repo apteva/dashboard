@@ -13,6 +13,7 @@ interface Props {
   width?: string;
   ariaLabel?: string;
   fullScreen?: boolean;
+  mobileFullScreen?: boolean;
 }
 
 const focusableSelector = [
@@ -29,7 +30,7 @@ function hasFinePointer() {
     && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
-export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel = "Dialog", fullScreen = false }: Props) {
+export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel = "Dialog", fullScreen = false, mobileFullScreen = false }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -52,7 +53,7 @@ export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel 
 
       const focusable = Array.from(
         panelRef.current.querySelectorAll<HTMLElement>(focusableSelector),
-      ).filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
+      ).filter((element) => !element.closest("[hidden], [aria-hidden=true]") && getComputedStyle(element).display !== "none");
       if (focusable.length === 0) {
         e.preventDefault();
         panelRef.current.focus({ preventScroll: true });
@@ -76,8 +77,9 @@ export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel 
       if (!panel) return;
       // Avoid opening the software keyboard just because a sheet appeared.
       // Desktop keyboard users still land on the first useful control.
+      const initial = panel.querySelector<HTMLElement>("[data-initial-focus]");
       const target = hasFinePointer()
-        ? panel.querySelector<HTMLElement>("[autofocus], " + focusableSelector)
+        ? initial && !initial.closest("[hidden]") ? initial : panel.querySelector<HTMLElement>(focusableSelector)
         : panel;
       target?.focus({ preventScroll: true });
     });
@@ -94,7 +96,7 @@ export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel 
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center ${fullScreen ? "" : "modal-safe-frame"}`}
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center ${fullScreen ? "" : mobileFullScreen ? "modal-safe-frame max-sm:p-0!" : "modal-safe-frame"}`}
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-bg/80 backdrop-blur-sm" />
@@ -106,7 +108,7 @@ export function Modal({ open, onClose, children, width = "max-w-2xl", ariaLabel 
         tabIndex={-1}
         className={fullScreen
           ? "relative h-dvh w-full overflow-hidden flex flex-col bg-bg pt-[env(safe-area-inset-top)]"
-          : `modal-safe-panel relative bg-bg-card border border-border rounded-t-lg sm:rounded-lg shadow-lg ${width} w-full overflow-hidden flex flex-col`}
+          : `modal-safe-panel relative bg-bg-card border border-border rounded-t-lg sm:rounded-lg shadow-lg ${mobileFullScreen ? "max-sm:h-dvh max-sm:max-h-dvh! max-sm:rounded-none max-sm:border-none max-sm:pt-[var(--safe-area-top)]" : ""} ${width} w-full overflow-hidden flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

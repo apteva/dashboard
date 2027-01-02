@@ -11,6 +11,7 @@
 // Subscribers are then called on a timer, as the dashboard did before, and the
 // stream is tried again once a minute.
 
+import { sharedUpdates } from "./sharedUpdates";
 import { BASE } from "../api";
 import { clearVisibleInterval, setVisibleInterval } from "../utils/visibleInterval";
 
@@ -29,6 +30,7 @@ interface Channel {
   projectId: string;
   listeners: Map<ProjectChangeTopic, Set<Listener>>;
   source: EventSource | null;
+  leave?: () => void;
   /** Set when changes may have been missed: the next open re-reads everything. */
   stale: boolean;
   timer: ReturnType<typeof setInterval> | undefined;
@@ -66,6 +68,12 @@ function setTimer(channel: Channel, ms: number) {
 }
 
 function closeSource(channel: Channel) {
+  channel.leave?.();
+  channel.leave = undefined;
+  disconnect(channel);
+}
+
+function disconnect(channel: Channel) {
   if (channel.source) {
     channel.source.onopen = null;
     channel.source.onmessage = null;
@@ -80,11 +88,21 @@ function closeSource(channel: Channel) {
 }
 
 function open(channel: Channel) {
-  if (channel.source || hidden() || !channels.has(channel.projectId)) return;
+  if (channel.leave || channel.source || hidden() || !channels.has(channel.projectId)) return;
   if (typeof EventSource === "undefined") {
     setTimer(channel, FALLBACK_POLL_MS);
     return;
   }
+  channel.leave = sharedUpdates("project:" + channel.projectId, broadcast => {
+    connect(channel, broadcast);
+    return () => disconnect(channel);
+  }, () => {
+    setTimer(channel, SAFETY_REFRESH_MS);
+    notify(channel);
+  });
+}
+
+function connect(channel: Channel, broadcast: () => void) {
   const source = new EventSource(
     `${BASE}/changes/stream?project_id=${encodeURIComponent(channel.projectId)}`,
     { withCredentials: true },
@@ -106,7 +124,10 @@ function open(channel: Channel) {
     } catch {
       return;
     }
-    if (topic === "agents" || topic === "apps") notify(channel, topic);
+    if (topic === "agents" || topic === "apps") {
+      broadcast();
+      notify(channel, topic);
+    }
   };
   source.onerror = () => {
     if (channel.source !== source) return;
