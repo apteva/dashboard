@@ -192,21 +192,19 @@ export function ReviewFields({
         <div className="space-y-2">
           <strong>Remembered permissions</strong>
           {r.remembered.map((g, i) => (
-            <div key={g.approval} className="text-xs break-words border-t border-border pt-2">
-              <strong>{g.tool}</strong> · {g.arguments ? "Same arguments" : "Any arguments"} ·{" "}
-              {g.thread ? "One conversation" : "Project"}
-              <div>
-                Approved request · {new Date(g.created).toLocaleString()} · {g.approval.slice(0, 8)}
+            <div key={g.approval} className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-xs">
+              <div className="min-w-0 flex-1 break-words">
+                <strong title={g.tool}>{g.tool.replaceAll("_", " ")}</strong>
+                <div className="text-text-muted">
+                  {g.arguments ? "Same arguments" : "Any arguments"} · {" "}
+                  {g.thread ? "One conversation" : g.expires ?
+                    (Date.parse(g.expires) <= Date.now() ? "Expired " : "Until ") + new Date(g.expires).toLocaleString()
+                    : "Project until revoked"}
+                </div>
               </div>
-              {g.expires && (
-                <span>
-                  {Date.parse(g.expires) <= Date.now() ? "Expired" : "Expires"}{" "}
-                  {new Date(g.expires).toLocaleString()} ·{" "}
-                </span>
-              )}
               <button
                 type="button"
-                className="text-accent"
+                className="min-h-10 px-2 text-accent hover:underline"
                 onClick={() => update({ ...r, remembered: r.remembered?.filter((_, j) => j !== i) })}
               >
                 Revoke

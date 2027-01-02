@@ -611,18 +611,26 @@ input[type="range"]:disabled {
   color-scheme: light;
 }
 
-/* Select dropdowns — chevron color follows text-muted via CSS vars
- * so the indicator stays readable on light + dark surfaces. */
 select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px;
-  padding-right: 30px;
-  cursor: pointer;
   color: var(--text);
+}
+
+/* Hosted panels often set background and padding shorthands. Protect just
+ * the chevron and its space so those rules can't erase it. Custom controls
+ * can opt out with appearance-none. Keep native indicators in forced colors. */
+@media (forced-colors: none) {
+  :where(select:not([multiple], .appearance-none):is(:not([size]), [size="0"], [size="1"])) {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image:
+      linear-gradient(45deg, transparent 35%, var(--text-muted) 43% 57%, transparent 65%),
+      linear-gradient(135deg, transparent 35%, var(--text-muted) 43% 57%, transparent 65%) !important;
+    background-repeat: no-repeat !important;
+    background-position: right 15px center, right 9px center !important;
+    background-size: 6px 6px !important;
+    padding-right: 30px !important;
+    cursor: pointer;
+  }
 }
 
 /* Tool call breathing animation */

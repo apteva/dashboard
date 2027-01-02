@@ -1,5 +1,5 @@
 import { ReviewFields } from "./PermissionReview";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apps, instances, mcpServers, projectSystems, type AccessEdit, type ConnectionInfo, type SystemPreview } from "../api";
 import type { Binding, PermissionSet, System } from "../pages/settings/systemTypes";
 
@@ -81,8 +81,10 @@ async function loadAccess(pid: string, r: AccessResource, agentId?: number): Pro
   return { agents:snapshot.agent_ids || {},revision: snapshot.revision, members, tools, permissions, available, people: Object.keys(d.people || {}) };
 }
 
-export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
+export function AgentAccess({projectId, resource, agentId, onSaved, onClose, onDirty, onBusy, settingsVersion}: {
   projectId: string; resource: AccessResource; agentId?: number; onSaved?: () => void; onClose?: () => void;
+  settingsVersion?: number;
+  onDirty?: (changed: boolean) => void; onBusy?: (busy: boolean) => void;
 }) {
   const [state,setState] = useState<State>();
   const [reload,setReload] = useState(0);
@@ -91,14 +93,34 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [saved,setSaved] = useState(false);
+  const lastVersion = useRef(settingsVersion);
+  const [notice, setNotice] = useState("");
   const {type,id,name,service,scope} = resource;
   useEffect(() => {
     let live = true;
-    setState(undefined); setPreview(undefined); setEdits({});
-    loadAccess(projectId,{type,id,name,service,scope},agentId).then(s => { if (live) setState(s); })
+    // A save in a sibling tab can invalidate the reviewed system revision.
+    // Keep an edit only when the underlying access and eligible targets still match.
+    const retain = settingsVersion !== lastVersion.current && state && Object.keys(edits).length;
+    lastVersion.current = settingsVersion;
+    setState(undefined);
+    setPreview(undefined);
+    setNotice("");
+    if (!retain) setEdits({});
+    loadAccess(projectId,{type,id,name,service,scope},agentId).then(s => {
+      if (!live) return;
+      if (retain) {
+        if (JSON.stringify({...state, revision:s.revision}) === JSON.stringify(s)) {
+          setNotice("Agent settings changed. Review access again before applying.");
+        } else {
+          setEdits({});
+          setNotice("Access settings changed. Check the latest settings and make your changes again.");
+        }
+      }
+      setState(s);
+    })
       .catch(e => { if (live) setError(e.message); });
     return () => { live = false; };
-  },[projectId,type,id,name,service,scope,agentId,reload]);
+  },[projectId,type,id,name,service,scope,agentId,reload,settingsVersion]);
 
   function update(m: Member, delta?: Partial<AccessEdit>) {
     setError(""); setSaved(false);
@@ -109,11 +131,13 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
     setEdits(next);
   }
   const access = Object.values(edits);
+  useEffect(() => onDirty?.(access.length > 0), [access.length, onDirty]);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
   async function submit() {
     if (!state || busy) return;
     const input = {access,base:state.revision};
     const issues: string[] = [];
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice("");
     try {
       if (!preview) {
         const plan = await projectSystems.preview(projectId,input);
@@ -135,6 +159,7 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
   return <section className="space-y-4 text-sm">
     <h3 className="font-bold text-base">Agent access · {name}</h3>
     <p className="text-text-muted">Choose who can use these tools. Changes apply to running agents without restarting them.</p>
+    {notice && <p role="status">{notice}</p>}
     {saved && <p role="status">Agent access saved.</p>}
     {error && <p role="alert" className="text-red break-words">{error} <button type="button" disabled={busy} onClick={() => {setError(""); setReload(n=>n+1);}}>Reload</button></p>}
     {!state && !error && <p>Loading access…</p>}
@@ -201,10 +226,10 @@ export function AgentAccess({projectId, resource, agentId, onSaved, onClose}: {
       {preview.problems?.map(w=><p key={w} className="text-red">{w}</p>)}
       {!preview.can_apply && <p>Only a project owner can apply these changes.</p>}
     </div>}
-    <div className="flex flex-wrap justify-end gap-3">
+    <div className={onDirty ? "sticky bottom-0 flex flex-wrap justify-end gap-3 border-t border-border bg-bg-card py-3" : "flex flex-wrap justify-end gap-3"}>
       {onClose && <button type="button" disabled={busy} onClick={onClose}>Done</button>}
       {preview && <button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>Edit</button>}
-      {!!access.length && <button type="button" className={primary} disabled={busy || !!preview && (!preview.can_apply || !!preview.problems?.length || !preview.changes?.length)} onClick={submit}>
+      {state && !!access.length && <button type="button" className={primary} disabled={busy || !!preview && (!preview.can_apply || !!preview.problems?.length || !preview.changes?.length)} onClick={submit}>
         {busy ? "Working…" : !preview ? "Review access" : "Apply access"}
       </button>}
     </div>

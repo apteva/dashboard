@@ -1,5 +1,6 @@
 import { chatTiming } from "./chatTiming";
 import { WidgetSection } from "./WidgetSection";
+import { SavedAccess } from "../RememberApproval";
 import { ActivitySummary, approvalTitle, traceActivity } from "../ToolActivity";
 import { HelperWelcome } from "../NativeHelper";
 import { ProposalCard } from "../ProposalCard";
@@ -33,6 +34,7 @@ type Recipient = Pick<Agent, "id" | "name" | "status" | "project_id" | "kind" | 
 type Props = { startInList?: boolean; initialChat?: string; project?: string; agents: Recipient[]; pinned?: number; embedded?: boolean };
 const action = "inline-flex items-center gap-1 text-xs text-text-muted hover:text-accent";
 const bubble = "ml-auto w-fit max-w-[88%] space-y-3 rounded-2xl bg-bg-hover px-4 py-2.5 text-sm";
+const replyFrame = "group/reply py-3";
 const replyBody = "text-sm leading-relaxed min-h-[1lh]";
 const replyTools = "flex min-h-8 items-center gap-1 text-text-muted";
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -384,8 +386,8 @@ export function ExchangeList({
   // Inbox, where opening their trace can bring them back into view.
   const { entries, skipped, movedOn } = useMemo(() => {
     const rows = timeline(history ?? []);
-    const answered = new Set(rows.flatMap(({own}) =>
-      own?.note.action === "reply" && own.parent?.action === "receive" ? [own.note.trace_id] : []));
+    const visibleTraces = new Set(rows.flatMap(({exchange}) =>
+      exchange ? [exchange.input.trace_id] : []));
     const skipped = new Set<string>();
     const latest = rows.findLastIndex(({exchange}) => exchange && isUser(exchange.input.from) &&
       (!user || !exchange.input.user_id || exchange.input.user_id === user.id));
@@ -397,7 +399,7 @@ export function ExchangeList({
       // Once the exact authorized retry has a result, its activity carries
       // the approval marker. Until then keep the decision visible.
       const permit = own?.note.approval;
-      if (own && permit?.used_span_id && answered.has(own.note.trace_id) &&
+      if (own && permit?.used_span_id && !permit.saved_permission && visibleTraces.has(own.note.trace_id) &&
           activities.get(own.note.trace_id)?.some(a => a.span === permit.used_span_id && a.state !== "running")) return false;
       if (!own || own.note.action !== "request" || own.note.approval || own.answer) return true;
       const x = own.note;
@@ -762,16 +764,16 @@ export function ExchangeList({
           )}
           {entries.flatMap((entry, index) => {
             const { exchange: x, own } = entry;
+            const replyTo = own?.note.action === "reply" && own.parent?.action === "receive" ? own.parent : undefined;
             const row = own ? (
               <article
                 aria-label={directReply(own) ? agent.name : undefined}
                 data-trace={own.note.trace_id}
                 data-message-id={own.note.id}
-                key={own.note.id}
-                className={"group/reply py-3 " + ((focusMessage ? focusMessage === own.note.id : focusTrace === own.note.trace_id) ? "border-l-2 border-accent pl-3" : "")}
+                key={replyTo ? "reply:" + replyTo.id : own.note.id}
+                className={replyFrame + ((focusMessage ? focusMessage === own.note.id : focusTrace === own.note.trace_id) ? " border-l-2 border-accent pl-3" : "")}
               >
-                {own.parent?.action === "receive" && own.note.action === "reply" &&
-                  <ActivitySummary items={activities.get(own.note.trace_id)} />}
+                {replyTo && <ActivitySummary items={activities.get(own.note.trace_id)} />}
                 <OwnerNote
                   showWork={showWork}
                   {...own}
@@ -802,7 +804,8 @@ export function ExchangeList({
             const pending = statusAfter.get(entry);
             if (!pending) return [row];
             const trace = pending.input.trace_id;
-            return [row, <ExchangeStatus
+            const settled = pending.reply ? undefined : activities.get(trace)?.filter(item => item.state !== "running");
+            const status = <ExchangeStatus
               key={"status:" + pending.input.id}
               exchange={pending}
               project={project}
@@ -816,7 +819,25 @@ export function ExchangeList({
                 )
               )}
               showDetails={setDetailsId}
-            />];
+            />;
+            if (!pending.busy || awaitingOwner(pending)) {
+              return [row, <ActivitySummary key={"calls:" + pending.input.id} items={settled} />, status];
+            }
+            // Keep the activity in the same padded article when the saved
+            // reply replaces the preview. Its open details and focus survive.
+            return [row, (
+              <article
+                key={"reply:" + pending.input.id}
+                className={replyFrame}
+                onToggle={() => {
+                  // Account for expanded details now, before the next delta.
+                  if (list.current) followReply(list.current);
+                }}
+              >
+                <ActivitySummary items={settled} />
+                {status}
+              </article>
+            )];
           })}
           {sending && <>
             <article className="py-3">
@@ -1068,6 +1089,8 @@ function OwnerNote({
     ? note.data?.created_agent as {id:number; name:string} | undefined : undefined;
   if (note.approval) {
     const status = note.approval.status;
+    if (status === "approved" && note.approval.saved_permission)
+      return <SavedAccess project={project} agent={note.sender_id} id={note.id} approval={note.approval} />;
     return <p className="text-xs text-text-muted break-words">
       <strong>{status === "approved" ? tr("Approved") : status === "rejected" ? tr("Rejected") : tr("Closed")}</strong>
       {" · "}<bdi>{approvalTitle(note.approval).replace(/\?$/, "")}</bdi>
@@ -1378,7 +1401,7 @@ function ExchangeStatus({
                             ? "Sending…"
                             : "Waiting for reply…";
   return (
-    <div className={"group/input space-y-2 " + (live ? "py-3" : "pb-3")}>
+    <div className={"group/input space-y-2 " + (live ? "" : "pb-3")}>
       {writing ? (
         <div aria-label={name}><Markdown preview text={writing} /></div>
       ) : live && <ReplyProgress status={status} start={start} />}

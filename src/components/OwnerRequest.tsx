@@ -79,7 +79,9 @@ export function OwnerRequest({
   }
   return (
     <article className={inline ? "space-y-2 px-4 pb-4 text-sm" : x.approval ? card + " max-w-xl !space-y-3 !rounded-xl" : card}>
-      {x.approval ? <ApprovalSummary approval={x.approval} from={from}/> : !inline && <>
+      {x.approval ? <ApprovalSummary approval={x.approval} from={from}>
+        {x.can_answer !== false && <Field label="Note (optional)" value={text} onChange={write}/>}
+      </ApprovalSummary> : !inline && <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {x.to !== "@owner" && <span className={muted}>{x.to}</span>}
         <strong>
@@ -123,11 +125,7 @@ export function OwnerRequest({
         <CardForm spec={spec} busy={busy} onAction={(action,values)=>void answer(JSON.stringify({action,values}))}/>
       ) : (
         <>
-          {x.approval && <RememberApproval key={x.id} x={x} project={projectId} from={from} note={text} busy={busy} lock={lock} done={done}/>}
-          {x.approval ? <details className="text-xs">
-            <summary className="cursor-pointer text-text-muted hover:text-text">{tr("Add a note")}</summary>
-            <Field label="Note (optional)" value={text} onChange={write}/>
-          </details> : <Field
+          {!x.approval && <Field
             label={x.choices?.length ? "Note (optional)" : "Your answer"}
             multi={!x.choices?.length}
             value={text}
@@ -135,14 +133,8 @@ export function OwnerRequest({
           />}
           <div className="flex flex-wrap gap-2">
             {x.approval ? (
-              <>
-                <button disabled={busy} className={strong} onClick={() => void answer(text, "approve")}>
-                  {tr("Approve")}
-                </button>
-                <button disabled={busy} className={button} onClick={() => void answer(text, "reject")}>
-                  {tr("Reject")}
-                </button>
-              </>
+              <RememberApproval key={x.id} x={x} project={projectId} note={text} busy={busy} lock={lock} done={done}
+                decide={decision => void answer(text, decision)} />
             ) : x.choices?.length ? (
               x.choices.map((choice, i) => (
                 <button

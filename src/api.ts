@@ -5504,7 +5504,13 @@ export interface SystemPreview {
   warnings?: string[];
   problems?: string[];
 }
+export interface ApprovalAccess {
+  target_kind?: "app" | "connection";
+  target_id?: number;
+  saved_permission?: {scope: "conversation" | "until" | "project"; any_arguments: boolean; expires?: string};
+}
 export interface AccessEdit {
+  revoke?: string;
   review?: import("./pages/settings/systemTypes").ToolReview;
   remember?: {id:string; scope:"conversation"|"until"|"project"; expires?:string; any_arguments?:boolean};
   agent_id: number;
@@ -5562,7 +5568,7 @@ export interface Interaction {
   due?: string;
   choices?: string[];
   /** One exact tool call that waits for the owner. */
-  approval?: {rememberable?:boolean; target_kind?:"app"|"connection"; target_id?:number; thread_scope?:string; review_agent?:string; advisory?:boolean; recommendation?:string; reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
+  approval?: ApprovalAccess & {rememberable?:boolean; allow_any_arguments?:boolean; thread_scope?:string; review_agent?:string; advisory?:boolean; recommendation?:string; reason?:string; read_only?:boolean; span_id?:string; used_span_id?:string; truncated?:boolean; fingerprint?:string; capability: string; tool: string; status?: ApprovalStatus; arguments?: Record<string, unknown>};
   work_id?: string;
   decision?: "approve" | "reject";
   /** The suggested answer that the owner chose. */
@@ -5583,11 +5589,12 @@ export interface MessageFile { ref: string; filename: string; mimeType: string; 
 export const systemFileURL = (project: string, ref: string, view = false) =>
   BASE + systemPath(project) + "/files/" + encodeURIComponent(ref.replace("blobref://", "")) + (view ? "?view=1" : "");
 type ApprovalStatus = "waiting" | "approved" | "rejected" | "cancelled";
-export interface ApprovalRecord {
+export interface ApprovalRecord extends ApprovalAccess {
   reason?:string;
   conversation?:string; agent_id?:number; trace_id?:string;
   work_id?: string; decided_by?: number; id: string; agent: string; approver: string; capability: string; tool: string;
   status: ApprovalStatus; note?: string; created_at: string; decided_at?: string; used_at?: string;
+  remembered_calls?: number; last_remembered_at?: string;
 }
 /** Messages can refer to an item via work_id. An item need not have a message. */
 export interface WorkItem {

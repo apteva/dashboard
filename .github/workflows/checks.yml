@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: apteva/ui-kit
-          ref: 2c2b846f2ac989112160945422e4944556a432ce
+          ref: 392607af1465bba8dc282024008fe739550c0bca
           path: ui-kit
       - uses: oven-sh/setup-bun@v2
         with:

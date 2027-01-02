@@ -1,3 +1,4 @@
+import { ApprovalUsage, SavedAccess } from "./RememberApproval";
 import { approvalTitle } from "./ToolActivity";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -427,7 +428,11 @@ function InboxHistory({ feed, project }: { feed: Feed; project: string }) {
           title={approvalTitle(x)}
           kind={tr(x.status === "approved" ? "Approved" : x.status === "rejected" ? "Rejected" : "Cancelled")}
           source={(x.agent_id && feed.page?.names?.[x.agent_id]) || senderName(x.agent)}
-          detail={x.note}
+          detail={x.saved_permission || x.used_at || x.remembered_calls ? <>
+            {x.saved_permission && <SavedAccess project={project} agent={x.agent_id} id={x.id} approval={x} />}
+            <ApprovalUsage record={x} />
+            {x.note && <p>{x.note}</p>}
+          </> : x.note}
           link={x.work_id && feed.page?.can_open_work ? workURL(project, x.work_id) : undefined}
         />
       ),
@@ -496,7 +501,7 @@ function HistoryRow({
   time: string;
   kind: string;
   source: string;
-  detail?: string;
+  detail?: ReactNode;
   link?: string;
 }) {
   const [open, toggle] = useState(false);
@@ -513,7 +518,7 @@ function HistoryRow({
     >
       {open && (
         <div className="space-y-2 px-4 pb-4 text-sm">
-          <p className="whitespace-pre-wrap break-words">{detail || title}</p>
+          <div className="whitespace-pre-wrap break-words">{detail || title}</div>
           {link && (
             <a className="text-xs text-accent" href={link}>
               {tr("Open")}

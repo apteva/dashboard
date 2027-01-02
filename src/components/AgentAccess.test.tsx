@@ -103,3 +103,21 @@ test("Learn and mandatory approval share a reviewed access edit", async () => {
   }]});
   expect(projectSystems.apply).not.toHaveBeenCalled();
 });
+
+test("an intervening access change invalidates both the review and the old draft", async () => {
+  const view = (version: number) => <AgentAccess projectId="p" agentId={1} resource={resource} settingsVersion={version} />;
+  const {rerender} = render(view(0));
+  fireEvent.click(await screen.findByLabelText("Planner"));
+  fireEvent.click(screen.getByText("Review access"));
+  await screen.findByText("Apply access");
+  projectSystems.get = mock(async () => ({
+    ...snapshot, revision: 8,
+    definition: {...snapshot.definition, agents: {planner: {mode: "learn"}}},
+  }));
+  rerender(view(1));
+  await screen.findByText(/Access settings changed/);
+  expect((screen.getByLabelText("Planner") as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByText("Apply access")).toBeNull();
+  expect(screen.queryByText("Review access")).toBeNull();
+  expect(projectSystems.apply).not.toHaveBeenCalled();
+});

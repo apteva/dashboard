@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { apps, integrations, projectSystems, type ApprovalRecord } from "../api";
 import type { PermissionSet, System } from "../pages/settings/systemTypes";
-import { AgentAccess, connectionResource, type AccessResource } from "./AgentAccess";
+import { ApprovalUsage } from "./RememberApproval";
+import { connectionResource, type AccessResource } from "./AgentAccess";
 
 function summary(p?: PermissionSet) {
   const wildcard = p?.rules?.filter((r) => r.permission === "tool" && r.resource === "*");
@@ -14,12 +15,11 @@ function summary(p?: PermissionSet) {
 }
 
 type Row = { key: string; name: string; policy?: PermissionSet; resource?: AccessResource };
-export function AgentPermissions({ project, agent }: { project: string; agent: number }) {
+export function AgentPermissions({ project, agent, onManage }: { project: string; agent: number; onManage: (item: AccessResource) => void }) {
   const [rows, setRows] = useState<Row[]>();
   const [history, setHistory] = useState<ApprovalRecord[]>();
   const [error, warn] = useState("");
   const [reload, refresh] = useState(0);
-  const [selected, select] = useState<AccessResource>();
   useEffect(() => {
     let live = true;
     warn("");
@@ -72,16 +72,6 @@ export function AgentPermissions({ project, agent }: { project: string; agent: n
       live = false;
     };
   }, [project, agent, reload]);
-  if (selected)
-    return (
-      <AgentAccess
-        projectId={project}
-        agentId={agent}
-        resource={selected}
-        onClose={() => select(undefined)}
-        onSaved={() => refresh((n) => n + 1)}
-      />
-    );
   return (
     <div className="space-y-4 text-sm">
       <div className="flex items-center justify-between">
@@ -105,7 +95,7 @@ export function AgentPermissions({ project, agent }: { project: string; agent: n
           key={key}
           type="button"
           disabled={!resource}
-          onClick={() => select(resource)}
+          onClick={() => resource && onManage(resource)}
           className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 enabled:hover:bg-bg-hover"
         >
           <strong>{name}</strong>
@@ -129,7 +119,7 @@ export function AgentPermissions({ project, agent }: { project: string; agent: n
           <strong>{x.reason || x.tool}</strong> · {x.status}
           <div className="text-xs text-text-muted">
             {x.capability} · {new Date(x.created_at).toLocaleString()} · {x.id.slice(0, 8)}
-            {x.used_at ? " · Used" : ""}
+            {(x.used_at || x.remembered_calls) && <> · <ApprovalUsage record={x} /></>}
           </div>
           {x.note && <p className="text-xs">{x.note}</p>}
         </div>

@@ -284,11 +284,29 @@ test("approval attempts stay out of activity, and only the authorized retry is c
   ];
   const decision:Interaction = {...answer,id:"decision",from:"@owner",parent_id:"q",decision:"approve",
     message:"Approved.",status:"settled",steps:calls("retry",true)};
-  api.interactions=mock(async()=>({interactions:[done,decision,request,{...item,status:"completed",steps:calls("first",false)}]}));
-  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
-  await screen.findByText("Checked weather in Paris");
+  const root = {...item,steps:calls("first",false)};
+  const live = {...decision,status:"delivered",lifecycle:"event.active"};
+  api.interactions=mock(async()=>({interactions:[live,request,root]}));
+  api.chatPreview=mock(async()=>({input:done.message!}));
+  const view = render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Review required");
+  const receipt = screen.getByText("api_get_weather").closest("details")!;
+  const frame = view.container.querySelector("[data-streaming]")!.closest("article")!;
+  expect(frame.contains(receipt)).toBe(true);
+  expect(screen.queryByText("Approved")).toBeNull();
   expect(screen.getAllByLabelText("Approved")).toHaveLength(1);
-  expect(screen.queryByText(/Failed|Actions ·|private json|Approved ·|api_get_weather|Completed 2/)).toBeNull();
+  expect(receipt.open).toBe(false);
+  fireEvent.click(screen.getByText("Checked weather in Paris").closest("summary")!);
+  expect(receipt.open).toBe(true);
+
+  api.interactions=mock(async()=>({interactions:[done,decision,request,{...root,status:"completed"}]}));
+  window.dispatchEvent(new Event("apteva:inbox"));
+  await screen.findByLabelText("Copy reply");
+  expect(screen.getByText("api_get_weather").closest("details")).toBe(receipt);
+  expect(receipt.open).toBe(true);
+  expect(screen.getByText("Review required").closest("article")).toBe(frame);
+  expect(screen.getAllByLabelText("Approved")).toHaveLength(1);
+  expect(screen.queryByText(/Failed|Actions ·|private json|Approved ·|Completed 2/)).toBeNull();
 });
 
 test("rejection is a decision, even if the agent marks the goal failed", async () => {
@@ -359,4 +377,35 @@ test("the live tool timer uses its execution span and a queued model has no tick
   render(<AgentMessageWidget project="lab" agents={[manager]}/>);
   const waiting = await screen.findByText("Waiting for reply…");
   expect(waiting.nextElementSibling).toBeNull();
+});
+
+test("a fast remembered lookup appears before the next model answer, exactly once", async () => {
+  const request:Interaction = {...item, id:"q", action:"request", from:"manager", to:"@owner", sender_id:42,
+    parent_id:item.id,status:"delivered", approval:{capability:"Weather",tool:"get_weather",span_id:"blocked",
+    read_only:true,status:"approved",saved_permission:{scope:"project",any_arguments:true}}};
+  const retry:Interaction = {...answer,id:"decision",from:"@owner",parent_id:"q",decision:"approve",
+    message:"Approved.",status:"delivered",lifecycle:"event.active",steps:[
+      {type:"tool.call",span_id:"retry",time:"2026-01-01T10:00:02Z",name:"api_get_weather",reason:"Checking weather"},
+      {type:"tool.execution.started",span_id:"retry",time:"2026-01-01T10:00:02.100Z"},
+      {type:"tool.execution.finished",span_id:"retry",time:"2026-01-01T10:00:02.314Z"},
+      {type:"tool.result",span_id:"retry",time:"2026-01-01T10:00:02.320Z",success:true},
+      {type:"llm.request.started",span_id:"next",time:"2026-01-01T10:00:03Z"},
+    ]};
+  const pending = [retry,request,{...item,status:"delivered",lifecycle:"event.settled",steps:[
+    {type:"tool.call",span_id:"blocked",name:"api_get_weather",time:item.created_at},
+    {type:"tool.result",span_id:"blocked",success:false,time:item.created_at},
+  ]}];
+  api.interactions=mock(async()=>({interactions:pending}));
+  render(<AgentMessageWidget project="lab" agents={[manager]}/>);
+  await screen.findByText("Thinking…");
+  expect(screen.getAllByText("Checked weather")).toHaveLength(1);
+  const receipt = screen.getByText("214 ms").closest("details");
+  expect(receipt).toBeTruthy();
+  expect(screen.getByText("Undo")).toBeTruthy();
+  api.interactions=mock(async()=>({interactions:[done,...pending]}));
+  window.dispatchEvent(new Event("apteva:inbox"));
+  await screen.findByText("Review required");
+  expect(screen.getByText("api_get_weather").closest("details")).toBe(receipt);
+  expect(screen.getByText("Undo")).toBeTruthy();
+  expect(screen.queryByText("Thinking…")).toBeNull();
 });

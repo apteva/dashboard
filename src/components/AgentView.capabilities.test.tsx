@@ -2,6 +2,7 @@ import { afterEach, expect, mock, test } from 'bun:test';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { core, instances, projectSystems, integrations, mcpServers, type AppRow, type MCPServer, type MCPServerConfig } from '../api';
+import { AgentAccess, type AccessResource } from './AgentAccess';
 import { CapabilitiesManager } from './AgentView';
 const originals = {get:projectSystems.get,agents:instances.list,list: mcpServers.list, connections: integrations.connections, config: core.config, mutate: core.mutateMCPServers};
 afterEach(() => { cleanup(); projectSystems.get=originals.get; instances.list=originals.agents; mcpServers.list=originals.list; integrations.connections=originals.connections; core.config=originals.config; core.mutateMCPServers=originals.mutate; });
@@ -19,7 +20,9 @@ function setup(initial: MCPServerConfig[] = []) {
  core.mutateMCPServers=mock(async(_id,ids,action)=> {saved= action==='add' ? [inventory.find(r=>r.id===ids[0])!.proxy_config as MCPServerConfig] : []; return {} as any;});
  function Fixture() {
   const [attached,setAttached]=useState(initial); const [rows,setRows]=useState(inventory);
-  return <CapabilitiesManager instanceId={1103} projectId="p" attached={attached} apps={apps} inventory={rows} onAttachedChange={setAttached} onInventoryChange={setRows}/>;
+  const [resource, manage] = useState<AccessResource>();
+  return <><div hidden={!!resource}><CapabilitiesManager onManageAccess={manage} instanceId={1103} projectId="p" attached={attached} apps={apps} inventory={rows} onAttachedChange={setAttached} onInventoryChange={setRows}/></div>
+    {resource && <AgentAccess resource={resource} projectId="p" agentId={1103} onClose={()=>manage(undefined)}/>}</>;
  }
  render(<Fixture/>);
 }

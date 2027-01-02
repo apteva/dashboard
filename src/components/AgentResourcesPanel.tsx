@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { agentResources, type AgentResourceStatus, type AppResourcePolicy } from "../api";
 import { ProcessResourceEditor } from "./apps/AppResourcesPanel";
 
-export function AgentResourcesPanel({agentId}:{agentId:number}) { return <AgentResourceEditor key={agentId} agentId={agentId}/>; }
-function AgentResourceEditor({agentId}:{agentId:number}) {
+interface ResourceProps { agentId: number; onDirty?: (value: boolean) => void; onBusy?: (value: boolean) => void }
+export function AgentResourcesPanel(props: ResourceProps) { return <AgentResourceEditor key={props.agentId} {...props}/>; }
+function AgentResourceEditor({agentId, onDirty, onBusy}: ResourceProps) {
  const [status,setStatus]=useState<AgentResourceStatus|null>(null);
  const [policy,setPolicy]=useState<AppResourcePolicy>({});
  const [error,setError]=useState("");const [busy,setBusy]=useState(false);
  useEffect(()=>{let active=true;agentResources.get(agentId).then(next=>{if(active){setStatus(next);setPolicy(next.policy)}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[agentId]);
+ useEffect(() => onDirty?.(!!status && status.policy.process?.cpu_weight !== policy.process?.cpu_weight), [status, policy, onDirty]);
+ useEffect(() => onBusy?.(busy), [busy, onBusy]);
  const save=async()=>{if(!status||busy)return;setBusy(true);setError("");try{const next=await agentResources.save(agentId,status.revision,policy);setStatus(next);setPolicy(next.policy)}catch(e){setError(e instanceof Error?e.message:"Could not save CPU priority")}finally{setBusy(false)}};
  const inspect=async()=>{setError("");try{const next=await agentResources.get(agentId);setStatus(current=>current?{...current,observed:next.observed,state:next.state,supported:next.supported,capabilities:next.capabilities}:next)}catch(e){setError(e instanceof Error?e.message:"Could not inspect resources")}};
  const labels:Record<string,string>={unsupported:"Unsupported on this host",stopped:"Agent stopped",unavailable:"Effective settings unavailable",inherited_shared:"Shared inherited group",pending_restart:"Pending restart",applied:"Matches requested weight"};

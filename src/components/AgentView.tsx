@@ -66,7 +66,6 @@ import { AgentOverview } from "./AgentOverview";
 import { AgentActivity } from "./AgentActivity";
 import { AgentDiagnostics } from "./AgentDiagnostics";
 import { AgentSummaryBar, useAgentUsage } from "./AgentSummaryBar";
-import { AgentCapabilityIcons } from "./AgentCapabilityIcons";
 import { buildToolVisualRegistry } from "./chat/toolVisuals";
 import type { Audience } from "../hooks/useAudience";
 
@@ -151,7 +150,6 @@ export function AgentView({
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetFeedback, setResetFeedback] = useState<{ tone: "success" | "error"; message: string } | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
   const [providerNotice, setProviderNotice] = useState<ProviderSaveNotice | null>(null);
   const [showTemplate, setShowTemplate] = useState(false);
   const templateLink = useAgentTemplateStatus(instance);
@@ -713,17 +711,6 @@ export function AgentView({
         </div>
       </Modal>
 
-      {/* Config modal */}
-      <ConfigModal
-        open={showConfig}
-        onClose={() => setShowConfig(false)}
-        instance={instance}
-        onSaved={(notice) => {
-          setProviderNotice(notice);
-          onReload();
-        }}
-      />
-
       <ProviderSaveNoticeBar notice={providerNotice} onDismiss={() => setProviderNotice(null)} />
       {/* Right after a restart the next reload clears the flag. */}
       {providerNotice?.tone !== "success" && <AgentRestartNotice agent={instance} onRestarted={onReload} />}
@@ -748,7 +735,7 @@ export function AgentView({
             onPause={async () => { await instances.pause(instance.id); onReload(); }}
             onStop={async () => { await instances.stop(instance.id); onReload(); }}
             onStart={async () => { await instances.start(instance.id); onReload(); }}
-            onConfig={() => setShowConfig(true)}
+            onConfigSaved={(notice) => { setProviderNotice(notice); onReload(); }}
             onTemplate={() => setShowTemplate(true)}
             onAppearanceSaved={onReload}
             onReset={() => setShowResetConfirm(true)}
@@ -789,7 +776,7 @@ export function AgentRuntimePanel({
   onPause,
   onStop,
   onStart,
-  onConfig,
+  onConfigSaved,
   onTemplate,
   onAppearanceSaved,
   onReset,
@@ -809,7 +796,7 @@ export function AgentRuntimePanel({
   onPause: () => void | Promise<void>;
   onStop: () => void | Promise<void>;
   onStart: () => void | Promise<void>;
-  onConfig: () => void;
+  onConfigSaved: (notice: ProviderSaveNotice | null) => void;
   onTemplate?: () => void;
   onAppearanceSaved: () => void;
   onReset: () => void;
@@ -824,7 +811,8 @@ export function AgentRuntimePanel({
   const [installedApps, setInstalledApps] = useState<AppRow[]>([]);
   const [mcpInventory, setMCPInventory] = useState<MCPServer[]>([]);
   const toolRegistry = useMemo(() => buildToolVisualRegistry(installedApps, connections, mcpInventory), [installedApps, connections, mcpInventory]);
-  const [showCapabilitiesManage, setShowCapabilitiesManage] = useState(false);
+  const [editor, setEditor] = useState<EditorTab>();
+  const onConfig = () => setEditor("instructions");
   const [showAppearance, setShowAppearance] = useState(false);
   const [appearanceIcon, setAppearanceIcon] = useState(instance.icon || "robot");
   const [appearanceSaving, setAppearanceSaving] = useState(false);
@@ -1014,41 +1002,17 @@ export function AgentRuntimePanel({
           </div>
         </div>
       </Modal>
-      <Modal
-        open={showCapabilitiesManage}
-        ariaLabel="Apps and MCP servers"
-        onClose={() => setShowCapabilitiesManage(false)}
-        width="max-w-3xl"
-      >
-        <div className="w-full max-h-[80vh] flex flex-col bg-bg-card">
-          <div className="shrink-0 p-5 border-b border-border flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-text text-lg font-bold">Capabilities</h2>
-              <p className="text-text-dim text-xs mt-1">
-                Choose apps, integrations, and MCP servers this agent can use.
-              </p>
-            </div>
-            <button
-              onClick={() => setShowCapabilitiesManage(false)}
-              className="text-text-muted hover:text-text text-sm"
-              title="Close"
-            >
-              ×
-            </button>
-          </div>
-          <CapabilitiesManager
-            instanceId={instance.id}
-            requiredPlatform={instance.kind === "platform_helper"}
-            projectId={instance.project_id || undefined}
-            attached={mcpServers}
-            apps={installedApps}
-            inventory={mcpInventory}
-            onAttachedChange={setMCPServers}
-            onInventoryChange={setMCPInventory}
-            onDone={() => setShowCapabilitiesManage(false)}
-          />
-        </div>
-      </Modal>
+      {editor && <AgentEditor
+        instance={instance}
+        initialTab={editor}
+        onClose={() => setEditor(undefined)}
+        onSaved={onConfigSaved}
+        attached={mcpServers}
+        apps={installedApps}
+        inventory={mcpInventory}
+        onAttachedChange={setMCPServers}
+        onInventoryChange={setMCPInventory}
+      />}
       <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 sm:gap-3 sm:px-4">
         <button type="button" onClick={openAppearance} className="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Change icon for ${instance.name}`}>
           <AgentMark icon={instance.icon} color={instance.icon_color} size="sm" />
@@ -1058,14 +1022,9 @@ export function AgentRuntimePanel({
           <span className={`h-2 w-2 rounded-full ${statusLabel === "Working" ? "bg-accent motion-safe:animate-pulse" : statusLabel === "Ready" ? "bg-green" : statusLabel === "Needs attention" ? "bg-yellow" : "bg-text-dim"}`} />
           <span className="sr-only md:not-sr-only">{statusLabel}</span>
         </span>
-        <button type="button" onClick={() => setShowCapabilitiesManage(true)}
-          className="group flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-bg-card px-2 text-left transition-colors hover:border-accent hover:bg-accent/10 active:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          aria-label="Manage capabilities" aria-haspopup="dialog" aria-expanded={showCapabilitiesManage}
-          title="Manage apps, integrations and MCP servers">
-          <AgentCapabilityIcons builtins={instance.builtins} attached={mcpServers} skills={[]} catalog={{ apps: installedApps, connections, inventory: mcpInventory }} compact />
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-text-muted transition-colors group-hover:text-accent group-focus-visible:text-accent">
-            <path d="m16 3 5 5M4 20l4-1 13-13a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />
-          </svg>
+        <button type="button" aria-haspopup="dialog" aria-label="Edit agent" onClick={onConfig}
+          className="min-h-10 shrink-0 rounded-lg border border-accent/40 px-2 text-xs font-semibold text-accent hover:bg-accent/10 sm:px-3">
+          Edit<span className="hidden sm:inline"> agent</span>
         </button>
         {instance.status === "running" ? (
           <button type="button" disabled={lifecycleBusy} onClick={() => void performLifecycleAction(togglePause)} className="hidden h-9 shrink-0 rounded-md border border-border px-3 text-xs text-text-muted hover:text-text disabled:opacity-50 sm:inline-flex sm:items-center">{lifecycleBusy ? "Updating…" : isPaused ? "Resume" : "Pause"}</button>
@@ -1074,7 +1033,7 @@ export function AgentRuntimePanel({
         )}
         <AgentRuntimeActionsMenu paused={isPaused} presentationAudience={selectedAudience} instance={instance} developerControlsVisible={executionControlsVisible}
           onPause={() => performLifecycleAction(togglePause)} onStop={() => performLifecycleAction(onStop)} onConfig={onConfig} onTemplate={onTemplate} onAppearance={openAppearance}
-          onCapabilities={() => setShowCapabilitiesManage(true)} onDiagnostics={openDiagnostics}
+          onCapabilities={() => setEditor("capabilities")} onDiagnostics={openDiagnostics}
           onToggleDeveloperControls={() => { openDiagnostics(); setShowDeveloperControls((visible) => !visible); }}
           onReset={onReset} onDelete={onDelete} />
       </header>
@@ -1099,10 +1058,10 @@ export function AgentRuntimePanel({
           <AgentOverview key={`${instance.id}:${selectedAudience}`} instance={instance} projectId={instance.project_id || contextProject?.id}
             audience={selectedAudience} toolRegistry={toolRegistry} events={events} loading={runtimeLoading}
             attachmentKey={mcpServers.map((server) => `${server.name}:${server.url}`).join("|")}
-            onDetails={onThreadOpen} onActivity={() => onViewChange("stream")} onCapabilities={() => setShowCapabilitiesManage(true)}
+            onDetails={onThreadOpen} onActivity={() => onViewChange("stream")} onCapabilities={() => setEditor("capabilities")}
             />
         </div> : view === "stream" ? <div className="h-full overflow-y-auto p-3 sm:p-4"><div className="w-full"><AgentActivity toolRegistry={toolRegistry} events={events} threads={threads} loading={runtimeLoading} onDetails={onThreadOpen} /></div></div>
-        : view === "activity" ? <AgentDiagnostics key={instance.id} instance={instance} status={liveStatus} execution={executionControl} connection={telemetryConnection} threads={threads} activeTools={activeTools} thinking={thinking} selectedThreadId={selectedRuntimeThread} onThreadSelect={selectRuntimeThread} onThreadOpen={onThreadOpen} onConfig={onConfig} /> : view === "capabilities" ? <AgentCapabilitiesView onConfigure={onConfig} instance={instance} attached={mcpServers} inventory={mcpInventory} onManage={() => setShowCapabilitiesManage(true)} />
+        : view === "activity" ? <AgentDiagnostics key={instance.id} instance={instance} status={liveStatus} execution={executionControl} connection={telemetryConnection} threads={threads} activeTools={activeTools} thinking={thinking} selectedThreadId={selectedRuntimeThread} onThreadSelect={selectRuntimeThread} onThreadOpen={onThreadOpen} onConfig={onConfig} /> : view === "capabilities" ? <AgentCapabilitiesView onConfigure={() => setEditor("model")} onPermissions={() => setEditor("permissions")} instance={instance} attached={mcpServers} inventory={mcpInventory} onManage={() => setEditor("capabilities")} />
         : advancedContent}
       </div>
       {diagnostics && instance.status === "running" && <details className="shrink-0 border-t border-border"><summary className="cursor-pointer px-3 py-2 text-[11px] text-text-muted hover:text-accent">Inject a developer event</summary><InjectPanel instanceId={instance.id} threads={threads} /></details>}
@@ -1217,6 +1176,7 @@ function AgentRuntimeActionsMenu({
 
 function AgentCapabilitiesView({
   onConfigure,
+  onPermissions,
   instance,
   attached: servers,
   inventory,
@@ -1227,9 +1187,12 @@ function AgentCapabilitiesView({
   inventory: MCPServer[];
   onManage: () => void;
   onConfigure: () => void;
+  onPermissions: () => void;
 }) {
+  const { shows } = useAudience();
+  const canConfigureModel = shows("agent.provider");
   const attached = servers.filter(server => isVisibleCapabilityName(server.name));
-  const [section, setSection] = useState<"connections" | "skills" | "apps" | "permissions">("connections");
+  const [section, setSection] = useState<"connections" | "skills" | "apps">("connections");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1239,11 +1202,11 @@ function AgentCapabilitiesView({
           ["permissions", "Permissions"],
           ["skills", "Skills"],
           ["apps", "App panels"],
-        ] as const).map(([id, label]) => (
+        ] as const).filter(([id]) => id !== "permissions" || instance.project_id).map(([id, label]) => (
           <button
             key={id}
             type="button"
-            onClick={() => setSection(id)}
+            onClick={() => id === "permissions" ? onPermissions() : setSection(id)}
             className={`cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-md px-2.5 py-1.5 text-[11px] ${section === id ? "bg-bg-hover text-text" : "text-text-muted hover:text-text"}`}
           >
             {label}
@@ -1255,11 +1218,11 @@ function AgentCapabilitiesView({
       </div>
 
       <div className="min-h-0 flex-1">
-        {section==="permissions" ? <div className="h-full overflow-y-auto p-4 sm:p-5">{instance.project_id ? <AgentPermissions key={instance.id} project={instance.project_id} agent={instance.id}/> : "Choose a project to view permissions."}</div> : section === "connections" ? (
+        {section === "connections" ? (
           <div className="h-full overflow-y-auto p-4 sm:p-5">
             <section className="mb-5 space-y-2">
-              <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-text">Model capabilities</h2><button type="button" onClick={onConfigure} className="cursor-pointer text-xs text-accent hover:underline">Configure</button></div>
-              {instance.builtins?.length ? <div className="flex flex-wrap gap-2">{instance.builtins.map((item) => <button key={`${item.provider}:${item.name}`} type="button" onClick={onConfigure} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-left hover:border-accent"><span className="text-accent"><BuiltinGlyph name={item.name} /></span><span><span className="block text-xs text-text">{builtinLabel(item.name)}</span><span className="block text-[10px] text-text-muted">{item.provider}</span></span></button>)}</div> : <p className="text-xs text-text-dim">No built-in model capabilities enabled.</p>}
+              <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-text">Model capabilities</h2>{canConfigureModel && <button type="button" onClick={onConfigure} className="cursor-pointer text-xs text-accent hover:underline">Configure</button>}</div>
+              {instance.builtins?.length ? <div className="flex flex-wrap gap-2">{instance.builtins.map((item) => <button key={`${item.provider}:${item.name}`} type="button" disabled={!canConfigureModel} onClick={onConfigure} className="flex cursor-pointer disabled:cursor-default items-center gap-2 rounded-lg border border-border px-3 py-2 text-left hover:border-accent"><span className="text-accent"><BuiltinGlyph name={item.name} /></span><span><span className="block text-xs text-text">{builtinLabel(item.name)}</span><span className="block text-[10px] text-text-muted">{item.provider}</span></span></button>)}</div> : <p className="text-xs text-text-dim">No built-in model capabilities enabled.</p>}
             </section>
             <div className="mb-4">
               <h2 className="text-sm font-semibold text-text">Attached capabilities</h2>
@@ -1601,7 +1564,8 @@ export function CapabilitiesManager({
   inventory: inventoryProp,
   onAttachedChange,
   onInventoryChange,
-  onDone,
+  onManageAccess,
+  onBusy,
 }: {
   instanceId: number;
   requiredPlatform?: boolean;
@@ -1611,9 +1575,9 @@ export function CapabilitiesManager({
   inventory: MCPServer[];
   onAttachedChange: (servers: MCPServerConfig[]) => void;
   onInventoryChange: (servers: MCPServer[]) => void;
-  onDone?: () => void;
+  onManageAccess: (resource: AccessResource) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
-  const [resource,setResource] = useState<AccessResource>();
   const [loading, setLoading] = useState(true);
   const [connections, setConnections] = useState<ConnectionInfo[]>([]);
   useEffect(() => {
@@ -1622,6 +1586,7 @@ export function CapabilitiesManager({
     return () => { cancelled = true; };
   }, [projectId]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  useEffect(() => onBusy?.(!!busyKey), [busyKey, onBusy]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<"all" | "apps" | "integrations" | "custom">("all");
@@ -1735,7 +1700,7 @@ export function CapabilitiesManager({
         enabled, disabled: !row, busy: busyKey === `mcp:${name}`,
         search: [app.display_name, app.name, app.description, row?.name, row?.description],
         onToggle: () => projectId && !requiredPlatform
-          ? setResource({type:"app", name:app.name, id:app.install_id, scope:app.project_id ? "project" : "global"})
+          ? onManageAccess({type:"app", name:app.name, id:app.install_id, scope:app.project_id ? "project" : "global"})
           : row && (enabled ? detachInventory(row, name) : attachInventory(row)),
       };
     }),
@@ -1766,7 +1731,7 @@ export function CapabilitiesManager({
         busy: busyKey === `mcp:${name}`,
         search: [row.name, row.description, name, connection?.app_name, connection?.name],
         onToggle: () => projectConnection
-          ? connection && setResource(connectionResource(connection))
+          ? connection && onManageAccess(connectionResource(connection))
           : enabled ? detachInventory(row, name) : attachInventory(row),
       };
     }),
@@ -1806,14 +1771,6 @@ export function CapabilitiesManager({
     <CapabilityToggleRow key={key} {...option} />
   );
 
-  if (resource && projectId) return (
-    <div className="p-4 overflow-auto">
-      <AgentAccess resource={resource} projectId={projectId} agentId={instanceId}
-        onSaved={() => { refreshAttached().catch(e=>setError(e.message)); loadInventory(); }}
-        onClose={() => setResource(undefined)} />
-    </div>
-  );
-
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       <div className="shrink-0 space-y-2 border-b border-border bg-bg-card px-3 py-3 sm:px-4">
@@ -1845,7 +1802,7 @@ export function CapabilitiesManager({
           ))}
         </div>
       </div>
-      <div ref={capabilityListRef} className="min-h-0 flex-1 overflow-y-auto space-y-4 p-3" style={{ maxHeight: "min(55dvh, 520px)" }}>
+      <div ref={capabilityListRef} className="min-h-0 flex-1 overflow-y-auto space-y-4 p-3">
         {error && <div role="alert" className="rounded-lg border border-red/40 bg-red/10 p-3 text-xs text-red">{error}</div>}
         {attachedOptions.length > 0 && (
           <CapabilitySection title="Attached" count={attachedOptions.length} hint="This agent can use these capabilities">
@@ -1866,7 +1823,6 @@ export function CapabilitiesManager({
       </div>
       <div className="shrink-0 flex items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-5">
         <span className="text-[11px] text-text-dim">{totalAttached} attached</span>
-        {onDone && <button type="button" onClick={onDone} className="cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-lg border border-border px-4 py-2 text-xs font-semibold text-text hover:border-accent hover:text-accent">Done</button>}
       </div>
     </div>
   );
@@ -2496,16 +2452,275 @@ function CapabilityRow({
   );
 }
 
-// --- Config Modal ---
+// --- Agent editor ---
 
-function ConfigModal({ open, onClose, instance, onSaved }: {
-  open: boolean;
-  onClose: () => void;
+const editorTabs = {
+  instructions: "Instructions",
+  capabilities: "Capabilities",
+  permissions: "Permissions",
+  model: "Model & voice",
+  advanced: "Advanced",
+};
+type EditorTab = keyof typeof editorTabs;
+type EditorProps = {
   instance: Agent;
-  /** Receives what saving did to the running agent, if anything. */
+  initialTab: EditorTab;
+  onClose: () => void;
   onSaved: (notice: ProviderSaveNotice | null) => void;
-}) {
+  attached: MCPServerConfig[];
+  apps: AppRow[];
+  inventory: MCPServer[];
+  onAttachedChange: (servers: MCPServerConfig[]) => void;
+  onInventoryChange: (servers: MCPServer[]) => void;
+};
+
+const editorButton = "min-h-10 rounded-lg border border-border px-3 text-xs font-medium text-text hover:bg-bg-hover disabled:opacity-50";
+const editorPrimary = "min-h-10 rounded-lg bg-accent px-4 text-xs font-bold text-bg hover:bg-accent-hover disabled:opacity-50";
+
+export function AgentEditor({instance, initialTab, onClose, onSaved, attached, apps, inventory, onAttachedChange, onInventoryChange}: EditorProps) {
   const auth = useOptionalAuth();
+  const { shows } = useAudience();
+  const project = instance.project_id || undefined;
+  const tabs = (Object.keys(editorTabs) as EditorTab[]).filter(key =>
+    (key !== "model" || shows("agent.provider") || shows("agent.realtimeVoice")) &&
+    (key !== "permissions" || !!project));
+  const [tab, select] = useState<EditorTab>(tabs.includes(initialTab) ? initialTab : "instructions");
+  const [visited, setVisited] = useState(() => new Set([tab]));
+  const [resource, setResource] = useState<AccessResource>();
+  const [settingsVersion, settingsSaved] = useState(0);
+  const [accessDirty, setAccessDirty] = useState(false);
+  const [modelDirty, setModelDirty] = useState(false);
+  const [cpuDirty, setCpuDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [result, setResult] = useState<{tab: EditorTab; text: string; error?: boolean}>();
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [saved, setSaved] = useState({
+    directive: instance.directive || "", mode: instance.mode || "autonomous",
+    proactivity: instance.proactivity ?? defaultProactivity,
+  });
+  const [directive, setDirective] = useState(saved.directive);
+  const [mode, setMode] = useState(saved.mode);
+  const [proactivity, setProactivity] = useState(saved.proactivity);
+  const [showSkills, setShowSkills] = useState(false);
+  const [modelVersion, resetModel] = useState(0);
+  const [modelAgent, setModelAgent] = useState(instance);
+  const directiveEdited = useRef(false);
+
+  // The agent page polls in the background. Only an explicit reload should
+  // replace a draft. Core may also have newer instructions than the listing.
+  useEffect(() => {
+    let active = true;
+    setLoadError(false);
+    core.config(instance.id).then(config => {
+      if (!active) return;
+      const next = {
+        directive: config.directive ?? instance.directive ?? "",
+        mode: config.mode || instance.mode || "autonomous",
+        proactivity: config.proactivity ?? instance.proactivity ?? defaultProactivity,
+      };
+      setSaved(next);
+      if (!directiveEdited.current) setDirective(next.directive);
+      setMode(next.mode);
+      setProactivity(next.proactivity);
+      setLoaded(true);
+    }).catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, [instance.id, attempt]);
+
+  const behaviorDirty = mode !== saved.mode || proactivity !== saved.proactivity;
+  const dirty = {
+    instructions: directive !== saved.directive, capabilities: false, permissions: accessDirty,
+    model: modelDirty, advanced: behaviorDirty || cpuDirty,
+  };
+  const unsaved = tabs.filter(t => dirty[t]);
+  function go(next: EditorTab) {
+    if (saving || !tabs.includes(next)) return;
+    select(next);
+    setVisited(previous => new Set(previous).add(next));
+    setConfirmClose(false);
+  }
+  function close() {
+    if (saving) return;
+    if (unsaved.length) setConfirmClose(true);
+    else onClose();
+  }
+  function manage(item: AccessResource) {
+    if (accessDirty && (item.id !== resource?.id || item.type !== resource?.type)) {
+      setResult({tab:"permissions", text:"Finish or discard the current access changes before editing another capability.", error:true});
+    } else {
+      setResource(item);
+      setResult(undefined);
+    }
+    go("permissions");
+  }
+  function refreshAccess() {
+    if (!modelDirty) resetModel(n => n + 1);
+    core.config(instance.id).then(c => onAttachedChange(c.mcp_servers || [])).catch(() =>
+      setResult({ tab: "permissions", text: "Could not refresh attached capabilities.", error: true }));
+    mcpServersAPI.list(project).then(rows => onInventoryChange(rows || [])).catch(() =>
+      setResult({ tab: "permissions", text: "Could not refresh the capability catalog.", error: true }));
+  }
+  async function saveBehavior() {
+    if (!loaded || saving) return;
+    const instructions = tab === "instructions";
+    const change = instructions ? {directive} : {
+      ...(mode !== saved.mode && {mode}),
+      ...(proactivity !== saved.proactivity && {proactivity}),
+    };
+    setSaving(true);
+    setResult(undefined);
+    try {
+      const updated = await instances.updateConfig(instance.id, change);
+      settingsSaved(n => n + 1);
+      setSaved(current => ({...current, ...change}));
+      onSaved(null);
+      setResult({tab, text: updated.behavior_sync?.pending
+        ? "Saved. Some workers are still applying the change."
+        : instructions ? "Instructions saved." : "Behavior saved."});
+    } catch (e) {
+      setResult({tab, text: e instanceof Error ? e.message : "Could not save changes.", error:true});
+    } finally { setSaving(false); }
+  }
+  const editingBehavior = tab === "instructions" || tab === "advanced";
+  const changed = tab === "instructions" ? dirty.instructions : behaviorDirty;
+  const showAccess = tab === "permissions" && !!resource;
+  const viewport = "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6";
+  const tabLabel = (t: EditorTab) => editorTabs[t] + (dirty[t] ? " •" : "");
+  return (
+    <Modal open onClose={close} width="max-w-5xl" ariaLabel={`Edit ${instance.name}`} mobileFullScreen>
+      <div className="flex h-full min-h-0 flex-col sm:h-[min(84dvh,780px)]">
+        <div className="flex shrink-0 items-center gap-3 px-4 pt-3 sm:px-6 sm:pt-5">
+          <AgentMark icon={instance.icon} color={instance.icon_color} size="sm" />
+          <h2 className="min-w-0 flex-1 truncate text-base font-bold text-text">Edit {instance.name}</h2>
+          <button type="button" aria-label="Close agent editor" disabled={saving} onClick={close}
+            className="h-10 w-10 rounded-lg text-xl text-text-muted hover:bg-bg-hover">×</button>
+        </div>
+        <nav aria-label="Agent editor" className="mt-2 flex shrink-0 items-center gap-3 border-b border-border px-4 sm:gap-5 sm:px-6">
+          {tabs.map(t => <button key={t} type="button" disabled={saving} onClick={() => go(t)}
+            aria-pressed={tab === t} aria-label={editorTabs[t]}
+            className={`min-h-11 border-b-2 text-xs font-semibold ${t === "instructions" ? "" : "hidden sm:block"} ${tab === t ? "border-accent text-accent" : "border-transparent text-text-muted hover:text-text"}`}>
+            {tabLabel(t)}
+          </button>)}
+          <select aria-label="Other agent settings" className="ml-auto min-h-10 min-w-0 max-w-[55%] rounded-lg border border-border bg-bg-input px-2 text-xs text-text sm:hidden"
+            disabled={saving} value={tab} onChange={e => go(e.target.value as EditorTab)}>
+            {tabs.map(t => <option key={t} value={t}>{t === "instructions" ? "More settings" : tabLabel(t)}</option>)}
+          </select>
+        </nav>
+
+        <div hidden={tab !== "instructions"} className={viewport}>
+          <fieldset disabled={saving} className="min-w-0">
+            <AgentInstructionsEditor startInFullText value={directive} agentName={instance.name}
+              onChange={value => { directiveEdited.current = true; setDirective(value); setResult(undefined); }} />
+          </fieldset>
+        </div>
+        {visited.has("capabilities") && <div hidden={tab !== "capabilities"} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs">
+            <button type="button" className={editorButton} aria-pressed={!showSkills} onClick={() => setShowSkills(false)}>Tools</button>
+            <button type="button" className={editorButton} aria-pressed={showSkills} onClick={() => setShowSkills(true)}>Skills</button>
+            {tabs.includes("model") && <button className="ml-auto text-accent" onClick={() => go("model")}>Model tools →</button>}
+          </div>
+          <div hidden={showSkills} className="flex min-h-0 flex-1 flex-col">
+            <CapabilitiesManager instanceId={instance.id} requiredPlatform={instance.kind === "platform_helper"}
+              projectId={project} attached={attached} apps={apps} inventory={inventory}
+              onAttachedChange={rows => {
+                onAttachedChange(rows);
+                settingsSaved(n => n + 1);
+                if (!modelDirty) resetModel(n => n + 1);
+              }} onInventoryChange={onInventoryChange}
+              onBusy={setSaving} onManageAccess={manage} />
+          </div>
+          {showSkills && <div className="min-h-0 flex-1"><SkillsPanel instanceId={instance.id} /></div>}
+        </div>}
+        {visited.has("permissions") && project && <div hidden={tab !== "permissions"} className={viewport}>
+          {resource ? <AgentAccess key={resource.type + resource.id} projectId={project} agentId={instance.id} resource={resource}
+            settingsVersion={settingsVersion} onSaved={refreshAccess} onDirty={setAccessDirty} onBusy={setSaving}
+            onClose={() => {
+              if (accessDirty && !window.confirm("Discard the unsaved access changes?")) return;
+              setResource(undefined); setAccessDirty(false); setResult(undefined);
+            }} /> : <AgentPermissions project={project} agent={instance.id} onManage={manage} />}
+        </div>}
+        {visited.has("model") && <div hidden={tab !== "model"} className="flex min-h-0 flex-1 flex-col">
+          <ModelSettings key={modelVersion} instance={modelAgent} saving={saving} setSaving={setSaving}
+            dirty={modelDirty} onDirty={() => {setModelDirty(true); setResult(undefined);}} onClose={close}
+            onDiscard={() => {setModelDirty(false); resetModel(n => n+1);}}
+            onSaved={(agent, notice) => {
+              settingsSaved(n => n + 1);
+              setModelAgent(agent); setModelDirty(false); onSaved(notice);
+              if (notice?.tone !== "error") resetModel(n => n+1);
+              setResult({tab:"model", text:notice?.message || "Model settings saved.", error:notice?.tone === "error"});
+            }} />
+        </div>}
+        {visited.has("advanced") && <div hidden={tab !== "advanced"} className={viewport}>
+          <fieldset disabled={!loaded || saving} className="min-w-0 space-y-5">
+            {/* Mode */}
+            <div>
+              <label className="text-text-muted text-xs font-bold uppercase tracking-wide block mb-1">Mode</label>
+              <div className="flex flex-wrap gap-2">
+                {(["autonomous", "cautious", "learn"] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => {setMode(m); setResult(undefined);}}
+                    className={`px-2 py-1.5 text-xs rounded-lg border transition-colors flex-1 capitalize ${
+                      mode === m ? "border-accent text-accent bg-accent/10" : "border-border text-text-muted"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-xs text-text-muted">{behaviorDescriptions[mode as keyof typeof behaviorDescriptions]} {behaviorExplanation}</p>
+
+            <ProactivityControl value={proactivity} onChange={value => {setProactivity(value); setResult(undefined);}} />
+          </fieldset>
+          {instance.project_id && <p className="my-4 text-xs text-text-muted">Manage routes, groups and specialist creation in Communication.</p>}
+          {auth?.user && auth.user.role === "admin" && <AgentResourcesPanel agentId={instance.id} onDirty={setCpuDirty} onBusy={setSaving} />}
+        </div>}
+
+        {confirmClose ? <div role="alert" className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border bg-bg-card p-4 text-sm">
+          <span className="mr-auto">Discard unsaved changes in {unsaved.map(t => editorTabs[t]).join(", ")}?</span>
+          <button className={editorButton} onClick={() => setConfirmClose(false)}>Keep editing</button>
+          <button className={editorButton} disabled={saving} onClick={onClose}>Discard changes</button>
+        </div> : <>
+          {result?.tab === tab && <p role={result.error ? "alert" : "status"} className={`shrink-0 px-4 py-2 text-xs ${result.error ? "text-red" : "text-text-muted"}`}>{result.text}</p>}
+          {editingBehavior && loadError && <p role="alert" className="px-4 py-2 text-xs text-red">
+            Could not load the current settings. <button className="underline" onClick={() => retry(n=>n+1)}>Retry</button>
+          </p>}
+          {tab !== "model" && !showAccess && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-6">
+            <span className="mr-auto text-xs text-text-muted">{unsaved.length ? "Unsaved changes" : ""}</span>
+            {editingBehavior && changed ?
+              <button className={editorButton} disabled={saving} onClick={() => {
+                if (tab === "instructions") { setDirective(saved.directive); directiveEdited.current = false; }
+                else { setMode(saved.mode); setProactivity(saved.proactivity); }
+                setResult(undefined);
+              }}>Discard</button>
+              : <button className={editorButton} disabled={saving} onClick={close}>Close</button>}
+            {editingBehavior && <button className={editorPrimary} disabled={!loaded || saving || !changed} onClick={saveBehavior}>
+              {saving ? "Saving…" : tab === "instructions" ? "Save instructions" : "Save behavior"}
+            </button>}
+          </div>}
+        </>}
+      </div>
+    </Modal>
+  );
+}
+
+function ModelSettings({ instance, onSaved, onClose, onDiscard, dirty, onDirty, saving, setSaving }: {
+  instance: Agent;
+  onSaved: (agent: Agent, notice: ProviderSaveNotice | null) => void;
+  onClose: () => void;
+  onDiscard: () => void;
+  dirty: boolean;
+  onDirty: () => void;
+  saving: boolean;
+  setSaving: (value: boolean) => void;
+}) {
+  const [ready, setReady] = useState(false);
+  const [catalogReady, setCatalogReady] = useState(false);
   const { shows } = useAudience();
   const [providerList, setProviderList] = useState<RuntimeConnection[]>([]);
   const [serviceTierOverrides, setServiceTierOverrides] = useState<Record<string, string | null>>({});
@@ -2520,10 +2735,6 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
   const [modelLarge, setModelLarge] = useState("");
   const [modelMedium, setModelMedium] = useState("");
   const [modelSmall, setModelSmall] = useState("");
-  const [directive, setDirective] = useState("");
-  const directiveEdited = useRef(false);
-  const [mode, setMode] = useState("");
-  const [proactivity, setProactivity] = useState(defaultProactivity);
   const [realtimeEnabled, setRealtimeEnabled] = useState(false);
   const [realtimeAvailable, setRealtimeAvailable] = useState(false);
   const [realtimeVoice, setRealtimeVoice] = useState("marin");
@@ -2533,23 +2744,10 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
   const [realtimeExecution, setRealtimeExecution] = useState<RealtimeExecutionConfig>({ mode: "thread" });
   const [realtimeVoiceMCP, setRealtimeVoiceMCP] = useState<string[]>([]);
   const [realtimeCapabilityOptions, setRealtimeCapabilityOptions] = useState<MCPServerConfig[]>([]);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!open) return;
     let active = true;
-    directiveEdited.current = false;
-    // Model catalogs can change while the dashboard stays open (for example
-    // when a provider exposes a newly released model). Do not retain the
-    // previous modal session's list when reopening the editor.
-    setAvailableModels({});
-    setDirective(instance.directive || "");
-    setMode(instance.mode || "autonomous");
-    setProactivity(instance.proactivity ?? defaultProactivity);
-    setError("");
-
-    setDefaultProvider("");
     setReasoning(savedReasoning(instance.config));
     setServiceTierOverrides(agentServiceTiers(instance.config));
     setBuiltinOverrides(agentBuiltins(instance.config));
@@ -2559,9 +2757,6 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
     core.config(instance.id).then((config) => {
       if (!active) return;
       if (config.builtin_overrides) { const saved = JSON.stringify({ builtin_overrides: config.builtin_overrides }); setSavedBuiltinConfig(saved); setBuiltinOverrides(agentBuiltins(saved)); }
-      if (!directiveEdited.current) setDirective(config.directive);
-      setMode(config.mode);
-      setProactivity(config.proactivity ?? instance.proactivity ?? defaultProactivity);
       setDefaultProvider(resolveEffectiveAgentProvider(instance.config || "{}", config.providers));
       const selection = realtimeSelection(config);
       const voiceProviders = selection.providers;
@@ -2582,24 +2777,17 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
       setRealtimeVoice(selection.voice);
       setRealtimeCapabilityOptions(capabilityOptions);
       setRealtimeVoiceMCP((config.realtime_voice_mcp || []).filter((name) => availableNames.has(name)));
+      setReady(true);
     }).catch(() => {
-      if (!active) return;
-      setDefaultProvider(resolveEffectiveAgentProvider(instance.config || "{}"));
-      setRealtimeAvailable(false);
-      setRealtimeEnabled(false);
-      setRealtimeProviders([]);
-      setRealtimeProvider("");
-      setRealtimeModel("");
-      setRealtimeCapabilityOptions([]);
-      setRealtimeVoiceMCP([]);
+      if (active) setError("Could not load the current model settings. Close the editor and try again.");
     });
 
     integrations
       .runtimeConnections(instance.project_id)
-      .then((list) => { if (active) setProviderList((list || []).filter((c, index, rows) => c.role === "llm" && rows.findIndex((row) => row.provider_key === c.provider_key) === index)); })
-      .catch(() => {});
+      .then((list) => { if (!active) return; setCatalogReady(true); setProviderList((list || []).filter((c, index, rows) => c.role === "llm" && rows.findIndex((row) => row.provider_key === c.provider_key) === index)); })
+      .catch(() => { if (active) setError("Could not load provider connections."); });
     return () => { active = false; };
-  }, [open, instance.id]);
+  }, [instance.id]);
 
   // When provider selection changes, load its current model settings
   useEffect(() => { setAgentModel(savedAgentModelOverride(instance.config, defaultProvider)); }, [defaultProvider, instance.config]);
@@ -2685,9 +2873,6 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
         else provs.push({ name: realtimeProvider, default: false, realtime_execution: realtimeExecution });
       }
       const result = await instances.updateConfig(instance.id, {
-        directive,
-        mode: mode || undefined,
-        proactivity,
         providers: provs,
         ...(defaultProvider && agentModel.trim() !== savedAgentModelOverride(instance.config, defaultProvider) ? { modelOverride: agentModel.trim() } : {}),
         ...(reasoning !== savedReasoning(instance.config) ? { reasoning } : {}),
@@ -2701,16 +2886,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
       });
       // A failed restart stays in this dialog; the agent then shows Restart needed.
       const notice = providerSaveNotice(instance.name, result);
-      onSaved(notice?.tone === "success" ? notice : null);
-      if (notice?.tone === "error") {
-        setError(notice.message);
-        return;
-      }
-      if (result.behavior_sync?.pending) {
-        setError("Saved. Behavior is still pending for some workers; active voice sessions will continue until they can accept the change.");
-        return;
-      }
-      onClose();
+      onSaved(result, notice);
     } catch (err: any) {
       setError(err.message || "Failed to save");
     } finally { setSaving(false); }
@@ -2738,7 +2914,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
         <select
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-bg-input border border-border rounded-lg px-2 py-1.5 text-xs text-text font-mono focus:outline-none focus:border-accent"
+          className="min-w-0 flex-1 bg-bg-input border border-border rounded-lg px-2 py-1.5 text-xs text-text font-mono focus:outline-none focus:border-accent"
         >
           <option value="">— not set —</option>
           {uniqueModels.map((m) => (
@@ -2754,11 +2930,9 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
   );
 
   return (
-    <Modal open={open} onClose={onClose}>
-      <div className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-        <h3 className="text-text text-base font-bold">Agent Config</h3>
-        {instance.project_id && <p className="text-xs text-text-muted">Manage routes, groups and specialist creation in this agent’s Communication tab.</p>}
-
+    <>
+      <fieldset disabled={saving || !ready || !catalogReady} onChangeCapture={onDirty}
+        className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
         {/* Default provider. Gated with Models below: which LLM powers an
             agent is one concern, and showing the model pickers without the
             provider they belong to reads as an orphan. */}
@@ -2783,7 +2957,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
             model={agentModel} setModel={setAgentModel} reasoning={reasoning} setReasoning={setReasoning} sharedModel={modelLarge} disabled={saving} />
         </div>}
         {shows("agent.provider") && <ServiceTierSelect connection={selectedDetail} inherit value={serviceTierOverrides[defaultProvider]} disabled={saving} onChange={(value) => setServiceTierOverrides((current) => ({ ...current, [defaultProvider]: value }))} />}
-        {shows("agent.provider") && <ProviderBuiltinsEditor key={defaultProvider} connection={selectedDetail} inherit value={builtinOverrides[defaultProvider] || {}} disabled={saving} onValidityChange={setBuiltinsValid} onChange={(value) => setBuiltinOverrides((current) => ({ ...current, [defaultProvider]: value }))} />}
+        {shows("agent.provider") && <ProviderBuiltinsEditor key={defaultProvider} connection={selectedDetail} inherit value={builtinOverrides[defaultProvider] || {}} disabled={saving} onValidityChange={setBuiltinsValid} onChange={(value) => { onDirty(); setBuiltinOverrides((current) => ({ ...current, [defaultProvider]: value })); }} />}
 
         {/* Models */}
         {shows("agent.provider") && selectedDetail && (
@@ -2806,28 +2980,6 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
           </div>
         )}
 
-        {/* Mode */}
-        <div>
-          <label className="text-text-muted text-xs font-bold uppercase tracking-wide block mb-1">Mode</label>
-          <div className="flex gap-2">
-            {["autonomous", "cautious", "learn"].map((m) => (
-              <button
-                key={m}
-                onClick={() => setMode(m)}
-                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors flex-1 capitalize ${
-                  mode === m ? "border-accent text-accent bg-accent/10" : "border-border text-text-muted"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <p className="text-xs text-text-muted">{behaviorDescriptions[mode as keyof typeof behaviorDescriptions]} {behaviorExplanation}</p>
-
-        <ProactivityControl value={proactivity} onChange={setProactivity} />
-
         {/* Realtime voice */}
         {shows("agent.realtimeVoice") && (
         <div className="rounded-lg border border-border p-3">
@@ -2843,7 +2995,7 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
               role="switch"
               aria-checked={realtimeEnabled}
               disabled={!realtimeAvailable}
-              onClick={() => setRealtimeEnabled((value) => !value)}
+              onClick={() => { onDirty(); setRealtimeEnabled((value) => !value); }}
               className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${realtimeEnabled ? "bg-accent" : "bg-border"}`}
               title={realtimeAvailable ? "Enable realtime voice" : "No realtime provider is configured"}
             >
@@ -2939,9 +3091,9 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
                         <button
                           key={server.name}
                           type="button"
-                          onClick={() => setRealtimeVoiceMCP((current) => selected
+                          onClick={() => { onDirty(); setRealtimeVoiceMCP((current) => selected
                             ? current.filter((name) => name !== server.name)
-                            : [...current, server.name])}
+                            : [...current, server.name]); }}
                           className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] ${selected ? "border-accent/60 bg-accent/10 text-text" : "border-border text-text-muted hover:text-text"}`}
                         >
                           <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${selected ? "border-accent bg-accent text-bg" : "border-border"}`}>{selected ? "✓" : ""}</span>
@@ -2957,23 +3109,15 @@ function ConfigModal({ open, onClose, instance, onSaved }: {
         </div>
         )}
 
-        {auth?.user && auth.user.role === "admin" && <AgentResourcesPanel key={instance.id} agentId={instance.id} />}
-
-        <AgentInstructionsEditor value={directive} onChange={(next) => { directiveEdited.current = true; setDirective(next); }} agentName={instance.name} />
-
-        {error && <p className="text-red text-xs">{error}</p>}
-
-        <div className="flex justify-end gap-3 pt-1">
-          <button onClick={onClose}
-            className="px-4 py-2 border border-border rounded-lg text-sm text-text-muted hover:text-text transition-colors">
-            Cancel
-          </button>
-          <button onClick={handleSave} disabled={saving || !builtinsValid}
-            className="px-4 py-2 bg-accent text-bg rounded-lg text-sm font-bold hover:bg-accent-hover transition-colors disabled:opacity-50">
-            {saving ? "Saving..." : "Save"}
-          </button>
-        </div>
+      </fieldset>
+      {error && <p role="alert" className="px-4 py-2 text-xs text-red">{error}</p>}
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-6">
+        {dirty && <span className="mr-auto text-xs text-text-muted">Unsaved changes</span>}
+        <button className={editorButton} disabled={saving} onClick={dirty ? onDiscard : onClose}>{dirty ? "Discard" : "Close"}</button>
+        <button className={editorPrimary} disabled={!ready || !catalogReady || !dirty || saving || !builtinsValid} onClick={handleSave}>
+          {saving ? "Saving…" : "Save model settings"}
+        </button>
       </div>
-    </Modal>
+    </>
   );
 }

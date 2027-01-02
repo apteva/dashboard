@@ -31,14 +31,15 @@ interface Props {
   agentName?: string;
   compact?: boolean;
   inputLabel?: string;
+  startInFullText?: boolean;
   placeholder?: string;
 }
 
 // Both modes operate on one authored directive. Section edits replace only the
 // selected source slice; displaying/switching modes never serializes the text.
-export function AgentInstructionsEditor({ value, onChange, agentName, compact, inputLabel, placeholder }: Props) {
+export function AgentInstructionsEditor({ value, onChange, agentName, compact, inputLabel, placeholder, startInFullText }: Props) {
   const id = useId();
-  const [mode, setMode] = useState<"sections" | "manual">(compact ? "manual" : "sections");
+  const [mode, setMode] = useState<"sections" | "manual">(compact || startInFullText ? "manual" : "sections");
   const [selected, setSelected] = useState(0);
   const [mobileCollapsed, setMobileCollapsed] = useState(false);
   const [emptySection, setEmptySection] = useState("Role");
@@ -132,11 +133,11 @@ export function AgentInstructionsEditor({ value, onChange, agentName, compact, i
     </div>
 
     {mode === "manual" ? <div className="space-y-2">
-      <label htmlFor={`${id}-full-text`} className={compact ? "sr-only" : "block text-xs text-text-muted"}>Edit the entire authored directive</label>
-      <textarea id={`${id}-full-text`} aria-label={inputLabel} rows={compact ? 3 : 14} value={value} onChange={(event) => change(event.target.value)} spellCheck={false}
+      <label htmlFor={`${id}-full-text`} className={compact || startInFullText ? "sr-only" : "block text-xs text-text-muted"}>Edit the entire authored directive</label>
+      <textarea id={`${id}-full-text`} data-initial-focus={startInFullText || undefined} aria-label={inputLabel} rows={compact ? 3 : startInFullText ? 11 : 14} value={value} onChange={(event) => change(event.target.value)} spellCheck={false}
         placeholder={placeholder || "# Role\nYou are…\n\n# Working instructions\nDescribe how to handle requests."}
         className={`${textInput} ${compact ? "min-h-20" : "min-h-64"} resize-y font-mono leading-relaxed`} />
-      {!compact && <p className="text-xs leading-relaxed text-text-dim">Use any Markdown or custom headings. Returning to Sections preserves your text. Goals are optional.</p>}
+      {!compact && !startInFullText && <p className="text-xs leading-relaxed text-text-dim">Use any Markdown or custom headings. Returning to Sections preserves your text. Goals are optional.</p>}
     </div> : <div className="rounded-lg border border-border">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
         {hasGoals ? <span className="text-xs text-text-muted">Goals section · optional</span> : <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span className="text-text-muted">No standing goals</span><button type="button" onClick={() => add("Goals")} className="min-h-9 text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Add goals</button></div>}

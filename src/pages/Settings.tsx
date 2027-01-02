@@ -141,10 +141,9 @@ export function Settings() {
       <div className="relative w-full md:hidden">
         <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center"><SectionIcon section={section.id} /></span>
         <label className="sr-only" htmlFor="mobile-settings-section">Settings section</label>
-        <select id="mobile-settings-section" value={section.id} onChange={event => openSection(event.target.value)} className="min-h-11 w-full appearance-none rounded-lg border border-border bg-bg-input py-2 pl-11 pr-10 text-base text-text focus:border-accent focus:outline-none">
+        <select id="mobile-settings-section" value={section.id} onChange={event => openSection(event.target.value)} className="min-h-11 w-full rounded-lg border border-border bg-bg-input py-2 pl-11 text-base text-text focus:border-accent focus:outline-none">
           {SETTINGS_SECTIONS.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
-        <svg className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-muted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
       </div>
     </header>
     <div className="flex min-h-0 flex-1">
